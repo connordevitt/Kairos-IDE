@@ -13,6 +13,7 @@ import { uuidv7 } from "../uuid.js";
 import type { WorkbenchIntents } from "../workbench/intents.js";
 import { MarkdownView } from "../viewers/MarkdownView.js";
 import { IconDocument } from "./icons.js";
+import { remoteHost } from "@kairos/domain/host";
 
 export type NoticeFile = { name: string; path: string; bytes: number; sha256: string; source_path: string };
 export type Notice = { title: string; body: string; file: NoticeFile | null; auto_clear_minutes?: number | null; viewed_at?: string | null; clear_unseen?: boolean };
@@ -141,7 +142,7 @@ function NoticeRow(props: { bridge: KairosBridge; task: Pick<TaskView, "task_id"
       {shown !== null ? (
         <div className="fq-notice-file">
           {shown.loading ? <p className="muted">Loading…</p>
-            : shown.text === null ? <p className="muted">The attached file is no longer on the Mac.</p>
+            : shown.text === null ? <p className="muted">The attached file is no longer on the {remoteHost()}.</p>
             : <MarkdownView source={shown.text} documentPath={file?.path ?? ""} />}
         </div>
       ) : null}

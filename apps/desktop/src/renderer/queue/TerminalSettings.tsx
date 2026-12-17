@@ -12,6 +12,7 @@ import {
   fontRenders, onAppearanceChange, primaryFontFamily, readAppTokens, readAppearance, resetAppearance, resolveTheme, unavailableFontChoices, watchAppTheme, writeAppearance,
   type ColorKey, type CursorStyle, type TerminalAppearance, type TerminalTheme,
 } from "../terminal-appearance.js";
+import { remoteHost } from "@kairos/domain/host";
 
 const CURSOR_CHOICES: readonly { id: CursorStyle; label: string }[] = [
   { id: "block", label: "Block" },
@@ -104,7 +105,7 @@ export function TerminalSettings() {
   const fontChoice = customFont ? "custom" : (FONT_CHOICES.find((f) => f.value === appearance.fontFamily)?.value ?? "custom");
 
   return (
-    <SettingsSection title="Terminal" id="terminal-settings" detail="How agent terminals look on this Mac. Changes apply to open terminals at once.">
+    <SettingsSection title="Terminal" id="terminal-settings" detail={`How agent terminals look on this ${remoteHost()}. Changes apply to open terminals at once.`}>
       <Preview appearance={appearance} theme={theme} />
 
       <label className="appearance-field">
@@ -167,7 +168,7 @@ export function TerminalSettings() {
             onChange={(e) => { setFontDraft(e.target.value); change({ fontFamily: e.target.value }); }}
             onBlur={() => setFontDraft(null)}
             onKeyDown={(e) => { if (e.key === "Enter") setFontDraft(null); }} />
-          <SettingCaption>A CSS font list. Name a font installed on this Mac, and end with a fallback such as Menlo, monospace.</SettingCaption>
+          <SettingCaption>A CSS font list. Name a font installed on this {remoteHost()}, and end with a fallback such as Menlo, monospace.</SettingCaption>
         </label>
       ) : null}
 
@@ -180,7 +181,7 @@ export function TerminalSettings() {
         detail="A click on the line you are typing moves the cursor there. Drag to select text, Shift-click to extend a selection, double-click for a word, triple-click for a line. ⌘C copies and ⌘A selects all. Hold Option to select inside apps that use the mouse." />
       <SettingToggle label="Use GPU (WebGL) rendering for visible terminals" ariaLabel="Use GPU rendering for terminals" checked={!forceDom}
         onChange={(next) => { writeForceDom(!next); setForceDom(!next); }}
-        detail="Off draws every terminal with the slower DOM renderer. Try it if terminal text looks wrong or the GPU misbehaves. This Mac only." />
+        detail={`Off draws every terminal with the slower DOM renderer. Try it if terminal text looks wrong or the GPU misbehaves. This ${remoteHost()} only.`} />
       <div className="settings-actions">
         <button type="button" onClick={() => { const next = resetAppearance(); setAppearance(next); setFontDraft(null); setCustomFont(!FONT_CHOICES.some((f) => f.value === next.fontFamily)); }}>Restore default look</button>
       </div>

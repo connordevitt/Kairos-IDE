@@ -42,6 +42,7 @@ import { terminalColorVars, useTerminalTheme } from "./terminal-theme.js";
 import { useMarkViewed } from "../viewed.js";
 import { GridIcon, usePinch } from "./SessionGrid.js";
 import { hostBadge, hostStateText, hostTagOf, ownerBlocked } from "../peer-host.js"; // KAI-193 L5
+import { remoteHost } from "@kairos/domain/host";
 
 /** The send button's text; its accessible name is SEND_NAME. */
 export const SEND_LABEL = "⏎";
@@ -148,7 +149,7 @@ function PromptLine(props: { handle: TerminalViewHandle | null; ended: boolean; 
       <span className="m-prompt" aria-hidden="true">❯</span>
       <span ref={boxRef} className="m-send-box">
         <textarea ref={fieldRef} value={text} onChange={(e) => { setText(e.target.value); props.onSent(null); }}
-          placeholder={props.ended ? "The session ended" : props.macDraft != null ? `On the Mac: ${props.macDraft}` : "Message the agent"} aria-label="Message to the agent"
+          placeholder={props.ended ? "The session ended" : props.macDraft != null ? `On the ${remoteHost()}: ${props.macDraft}` : "Message the agent"} aria-label="Message to the agent"
           rows={1} autoCapitalize="sentences" disabled={props.ended} enterKeyHint="send"
           style={scale === 1 ? { fontSize: `${font}px` } : { fontSize: `${font}px`, width: `${100 / scale}%`, transform: `scale(${scale})` }}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) send(e); }} />
@@ -167,7 +168,7 @@ function OperateBar(props: { handle: TerminalViewHandle | null; leaseHeld: boole
       <div className="m-control-row">
         {props.leaseHeld ? (
           <>
-            <span className="m-dim">You have the keyboard. The Mac's terminal can take it back.</span>
+            <span className="m-dim">You have the keyboard. The {remoteHost()}'s terminal can take it back.</span>
             <button onClick={() => props.handle?.release()}>Release</button>
           </>
         ) : (

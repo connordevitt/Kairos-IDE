@@ -8,6 +8,7 @@
 import { spawnSync } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
+import { THIS_HOST } from "@kairos/domain/host";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
 
@@ -56,7 +57,7 @@ function executable(path: string): boolean {
 export type ShellLookup = (name: string) => string | null;
 
 /** Where a message says the program is missing. */
-const THIS_COMPUTER = process.platform === "darwin" ? "this Mac" : "this computer";
+const THIS_COMPUTER = `this ${THIS_HOST}`;
 
 /**
  * On macOS, zsh's `$commands` table holds only external programs on the login PATH, so an alias

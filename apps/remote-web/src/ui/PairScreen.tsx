@@ -4,6 +4,7 @@
 // (KAI-094 lane D): the `kairos://pair` link opens the app's pair screen.
 import { useState } from "react";
 import { LABEL_MAX, normalizeCode, pairErrorText, type PairResult } from "../pairing.js";
+import { remoteHost } from "@kairos/domain/host";
 
 export function PairScreen(props: {
   initialCode: string | null;
@@ -36,7 +37,7 @@ export function PairScreen(props: {
     <main className="screen pair">
       <img className="logo" src="./icons/icon.svg" alt="" width={56} height={56} />
       <h1>Pair this device</h1>
-      <p className="dim">Connect this phone to Kairos on your Mac. Use the code shown on your Mac.</p>
+      <p className="dim">Connect this phone to Kairos on your {remoteHost()}. Use the code shown on your {remoteHost()}.</p>
       {props.alreadyPaired ? <p className="note">This device is already paired. Pairing again replaces its key.</p> : null}
       <form onSubmit={(e) => void submit(e)}>
         <label>
@@ -52,7 +53,7 @@ export function PairScreen(props: {
         <button className="primary" type="submit" disabled={!valid || busy}>{busy ? "Pairing…" : "Pair this device"}</button>
       </form>
       {props.appLink != null ? <a className="app-link" href={props.appLink}>Open in the Kairos app</a> : null}
-      <p className="fine dim">Your phone must be signed in to the same Tailscale account as your Mac. The key this creates never leaves this browser.</p>
+      <p className="fine dim">Your phone must be signed in to the same Tailscale account as your {remoteHost()}. The key this creates never leaves this browser.</p>
     </main>
   );
 }

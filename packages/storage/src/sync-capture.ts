@@ -72,7 +72,7 @@ export class SyncCapture {
   constructor(db: Database.Database, options: SyncCaptureOptions = {}) {
     this.db = db;
     this.#now = options.now ?? Date.now;
-    this.#label = options.label ?? "Mac";
+    this.#label = options.label ?? (process.platform === "darwin" ? "Mac" : process.platform === "win32" ? "PC" : "computer");
     db.function("kairos_sync_on", { deterministic: false }, () => (this.#hostId !== null && this.#suppressed === 0 ? 1 : 0));
     db.function("kairos_sync_host", { deterministic: false }, () => this.#hostId);
     db.function("kairos_sync_tick", { deterministic: false }, () => this.tick());

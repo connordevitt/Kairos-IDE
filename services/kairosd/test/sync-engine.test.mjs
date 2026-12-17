@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ALL, TestHost, linkPair } from "./sync-helpers.mjs";
+import { THIS_HOST } from "@kairos/domain/host";
 
 test("a project and task made on one host reach the other, and edits flow both ways", async () => {
   const a = await TestHost.create({ label: "MacBook" });
@@ -242,7 +243,7 @@ test("removeProject drops only this host's copy; the catalog stays and addProjec
     assert.ok(b.task(task.task_id));
     // R1 B3: B's own task in the project comes back from A after the remove.
     const own = b.createTask(project.project_id, "made on B");
-    const noCopy = /No other Mac has a full copy of this project yet; removing it here would delete its only copy\./;
+    const noCopy = new RegExp(String.raw`No other ${THIS_HOST} has a full copy of this project yet; removing it here would delete its only copy\.`);
     // Sync off on B, or A not an approved member: refused, nothing removed.
     await assert.rejects(b.engine.removeProject(project.project_id), noCopy);
     b.trust(a, { enabled: false });

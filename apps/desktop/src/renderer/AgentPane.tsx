@@ -23,6 +23,7 @@ import { useMarkViewed } from "./viewed.js";
 import { endCauseText, loadEndCause, pausedCause, pausedText, type SessionEndCause } from "./session-end-cause.js";
 import { RUN_WORD, resumableRuntime, runAgent, runControl, runFailure, useRunState } from "./agent-run.js"; // KAI-220
 import { HostBadge, hostStateText, hostTagOf, ownerBlocked } from "./peer-host.js"; // KAI-193 L5
+import { remoteHost } from "@kairos/domain/host";
 
 const RESUMABLE = new Set(["sleeping", "failed", "cancelled"]);
 const TERMINATE_GRACE_MS = 5_000; // M15 section 8
@@ -337,7 +338,7 @@ export function AgentPane(props: { bridge: KairosBridge; agentId: string; loads:
           }}
         />
       ) : host !== null ? (
-        <div className="pane-empty fq-host-note">{blocked ?? `This agent runs on ${host.label}. Its terminal opens on ${host.label}; this Mac shows the state ${host.label} last sent.`}</div>
+        <div className="pane-empty fq-host-note">{blocked ?? `This agent runs on ${host.label}. Its terminal opens on ${host.label}; this ${remoteHost()} shows the state ${host.label} last sent.`}</div>
       ) : (
         <div className="pane-empty">{status !== null ? formatStateAge(status, now, records) : "No runtime"}</div>
       )}

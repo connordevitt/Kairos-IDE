@@ -19,6 +19,7 @@ import { FakeBridge } from "./fake-bridge.mjs";
 import {
   CATALOG, CONFLICTS, DEVICES, GITHUB_OUT, L2_PEER_LIST_1, L2_PEER_LIST_2, L2_PEER_STATE_1, NOW, PEERS_APPROVED, PEERS_DARK, PEERS_MEMBER, PEERS_NEW_MAC, PEERS_OFF, PEERS_REQUEST, PEERS_WAITING, PROPOSAL, STATUS, answerAll, L3_CONFLICTS_1,
 } from "./devices-sync-fixtures.mjs";
+import { THIS_HOST, THIS_HOST_PLURAL } from "@kairos/domain/host";
 
 function manualClock(start = NOW) {
   const timers = new Map();
@@ -65,7 +66,7 @@ test("readers keep what they recognize and drop the rest", () => {
   assert.equal(parsePeers({}), null, "no SyncSwitch, no peer.list");
   assert.equal(parsePeers({ sync: { enabled: true, remote_phase: "warp" } }).phase, "starting", "an unknown phase with the switch on reads Starting");
   assert.equal(parsePeers({ sync: { enabled: true, remote_phase: "degraded" } }).phase, "degraded");
-  assert.equal(parsePeers(PEERS_OFF).member, false, "only this Mac in members: not a member yet");
+  assert.equal(parsePeers(PEERS_OFF).member, false, `only this ${THIS_HOST} in members: not a member yet`);
   // Candidates: same account, in a set, and not already a member, grouped by set.
   assert.deepEqual(parsePeers(PEERS_NEW_MAC).joinable, [{ peerSetId: "set-1", hosts: ["MacBook Pro", "Mac mini"], githubLogin: null }]);
   assert.deepEqual(parsePeers(PEERS_WAITING).myJoin, { joinId: "j-2", code: "305771", state: "pending", memberLabel: "MacBook Pro" });
@@ -88,11 +89,11 @@ test("Keep all evidence on this Mac: L2's keep_all_evidence, written as a peer.c
 
   const before = await loaded({ "peer.list": PEERS_MEMBER });
   const h1 = screen(before.store);
-  assert.match(h1, /Keep all evidence on this Mac: not available yet/);
-  assert.doesNotMatch(h1, /aria-label="Keep all evidence on this Mac"/);
+  assert.match(h1, new RegExp(String.raw`Keep all evidence on this ${THIS_HOST}: not available yet`));
+  assert.doesNotMatch(h1, new RegExp(String.raw`aria-label="Keep all evidence on this ${THIS_HOST}"`));
 
   const { bridge, store } = await loaded({ "peer.list": withKeep });
-  assert.match(screen(store), /role="switch" aria-label="Keep all evidence on this Mac"/);
+  assert.match(screen(store), new RegExp(String.raw`role="switch" aria-label="Keep all evidence on this ${THIS_HOST}"`));
   bridge.on("peer.configure", async (body) => ({ sync: { ...withKeep.sync, keep_all_evidence: body.keep_all_evidence }, receipt: {} }));
   bridge.on("peer.list", async () => structuredClone({ ...withKeep, sync: { ...withKeep.sync, keep_all_evidence: true } }));
   assert.equal((await store.setKeepAllEvidence(true)).ok, true);
@@ -128,7 +129,7 @@ test("columns: this Mac first, other Macs by name, then phones naming their Mac"
   assert.deepEqual(cols.map((c) => [c.label, c.kind]), [["MacBook Pro", "this"], ["Mac mini", "mac"], ["Mac Studio", "mac"], ["iPhone", "phone"]]);
   assert.equal(cols[3].pairedWith, "MacBook Pro");
   const bare = columns(null, []);
-  assert.deepEqual(bare.map((c) => c.kind), ["this"], "this Mac shows even before sync.status exists");
+  assert.deepEqual(bare.map((c) => c.kind), ["this"], `this ${THIS_HOST} shows even before sync.status exists`);
 });
 
 test("each cell is exactly one M21 state, with its wording", () => {
@@ -210,7 +211,7 @@ test("the pill: hidden while off or missing; join, paused, degraded, syncing, of
   assert.deepEqual(syncPill(phase("starting"), "ready", null), { text: "Syncing…", tone: "busy" }, "sync.status not landed yet");
   assert.deepEqual(syncPill(peers, "ready", s({ hosts: same, pending_changes: 0 })), { text: "Mac Studio offline", tone: "off" });
   const twoOff = same.map((h) => (h.self ? h : { ...h, online: false }));
-  assert.equal(syncPill(peers, "ready", s({ hosts: twoOff, pending_changes: 0 })).text, "2 Macs offline");
+  assert.equal(syncPill(peers, "ready", s({ hosts: twoOff, pending_changes: 0 })).text, `2 ${THIS_HOST_PLURAL} offline`);
   const allOn = same.map((h) => ({ ...h, online: true }));
   assert.deepEqual(syncPill(peers, "ready", s({ hosts: allOn, pending_changes: 0 })), { text: "Synced", tone: "ok" });
   // R3 L4-m1: without L1's sync.status there is no basis for "Synced".
@@ -220,9 +221,9 @@ test("the pill: hidden while off or missing; join, paused, degraded, syncing, of
 test("the live line under the switch", () => {
   const p = (over) => ({ ...parsePeers(PEERS_MEMBER), ...over });
   assert.equal(syncLiveLine(p({})), "On");
-  assert.equal(syncLiveLine(p({ peerSetId: null })), "On, no other Macs yet");
+  assert.equal(syncLiveLine(p({ peerSetId: null })), `On, no other ${THIS_HOST_PLURAL} yet`);
   assert.equal(syncLiveLine(p({ phase: "starting" })), "Starting…");
-  assert.match(syncLiveLine(p({ phase: "paused" })), /^Paused until every Mac/);
+  assert.match(syncLiveLine(p({ phase: "paused" })), new RegExp(String.raw`^Paused until every ${THIS_HOST}`));
   assert.match(syncLiveLine(p({ phase: "degraded" })), /cannot reach this one/);
   assert.equal(syncLiveLine(p({ enabled: false, phase: "off" })), "Off");
   assert.equal(syncLiveLine(p({ enabled: false, phase: "on" })), "Turning off sync…");
@@ -252,7 +253,7 @@ test("missing rows read as missing, never failed; the screen says not available 
   assert.deepEqual([v.statusRow, v.catalogRow, v.peersRow, v.githubRow], ["missing", "missing", "missing", "missing"]);
   assert.equal(v.error, null);
   const html = screen(store);
-  assert.match(html, /Syncing between Macs is not available yet on this Mac/);
+  assert.match(html, new RegExp(String.raw`Syncing between ${THIS_HOST_PLURAL} is not available yet on this ${THIS_HOST}`));
   assert.match(html, /The device matrix is not available yet/);
   assert.match(html, /Account status not available yet/);
   assert.doesNotMatch(html, /role="alert"|aria-modal/, "no error, no dialog");
@@ -350,15 +351,15 @@ test("mutations send command ids and bodies; a missing row is reported as missin
 test("the screen: Your Macs, a matrix showing all seven states, Add only in this Mac's column, phones", async () => {
   const { store } = await loaded();
   const html = screen(store, { onOpenPhones() {} });
-  assert.match(html, /<h3>Your Macs<\/h3>/);
-  assert.match(html, /role="switch" aria-label="Sync projects with my other Macs" checked=""/);
+  assert.match(html, new RegExp(String.raw`<h3>Your ${THIS_HOST_PLURAL}<\/h3>`));
+  assert.match(html, new RegExp(String.raw`role="switch" aria-label="Sync projects with my other ${THIS_HOST_PLURAL}" checked=""`));
   assert.match(html, /data-phase="on">On</, "live health beside the saved switch");
   assert.match(html, /Signed in as octo-user/);
   const seen = new Set(states(html));
   for (const kind of ["up_to_date", "syncing", "data_only", "not_here", "conflict", "needs_update", "offline"]) assert.ok(seen.has(kind), `${kind} cell`);
-  const adds = [...html.matchAll(/Add to this Mac<\/button>/g)];
-  assert.equal(adds.length, 1, "Recipes is the only project missing from this Mac");
-  assert.match(html, /MacBook Pro \(this Mac\)/);
+  const adds = [...html.matchAll(new RegExp(String.raw`Add to this ${THIS_HOST}<\/button>`, "g"))];
+  assert.equal(adds.length, 1, `Recipes is the only project missing from this ${THIS_HOST}`);
+  assert.match(html, new RegExp(String.raw`MacBook Pro \(this ${THIS_HOST}\)`));
   assert.match(html, /Paired with MacBook Pro/);
   assert.match(html, /Clock 7 min ahead/);
   assert.match(html, /Open Remote access/);
@@ -381,7 +382,7 @@ test("sign-in guidance and join prompts", async () => {
   const missingGh = await loaded({ "peer.list": { ...PEERS_NEW_MAC, github: { state: "missing", login: null, user_id: null, guidance: "Sign in to GitHub" } } });
   const h2 = screen(missingGh.store);
   assert.match(h2, /brew install gh/);
-  assert.match(h2, /Your other Macs are syncing/);
+  assert.match(h2, new RegExp(String.raw`Your other ${THIS_HOST_PLURAL} are syncing`));
   assert.match(h2, />Join<\/button>/);
   const failed = await loaded({ "peer.list": { ...PEERS_MEMBER, github: { state: "failed", login: null, user_id: null, guidance: "gh timed out" } } });
   assert.match(screen(failed.store), /gh timed out/);
@@ -415,10 +416,10 @@ test("project detail: repositories per Mac with heads and counts, running agents
   assert.match(html, /from MacBook Pro/);
   assert.equal(opened.length, 0);
   assert.equal([...html.matchAll(/Open copy<\/button>/g)].length, 2);
-  assert.match(html, />Remove from this Mac<\/button>/);
+  assert.match(html, new RegExp(String.raw`>Remove from this ${THIS_HOST}<\/button>`));
   const missingConflicts = screen(store, { initial: { detail: "p-recipes", conflicts: "missing" } });
   assert.match(missingConflicts, /Conflict copies are not available yet/);
-  assert.match(missingConflicts, /class="primary">Add to this Mac<\/button>/, "detail offers Add when the project is not here");
+  assert.match(missingConflicts, new RegExp(String.raw`class="primary">Add to this ${THIS_HOST}<\/button>`), "detail offers Add when the project is not here");
 });
 
 test("Matrix and MatrixCell render alone", () => {
@@ -430,7 +431,7 @@ test("Matrix and MatrixCell render alone", () => {
   assert.match(html, /Show copies/);
   const other = renderToStaticMarkup(createElement("table", null, createElement("tbody", null, createElement("tr", null,
     createElement(MatrixCell, { cell: emptyCell("not_here"), host: cols[1], now: NOW, onAdd() {} })))));
-  assert.doesNotMatch(other, /Add to this Mac/, "only this Mac's column offers Add");
+  assert.doesNotMatch(other, new RegExp(String.raw`Add to this ${THIS_HOST}`), `only this ${THIS_HOST}'s column offers Add`);
 });
 
 // ------------------------------------------------------------------ sheets
@@ -442,30 +443,30 @@ test("Add to this Mac: editable proposed folders, an existing clone kept, missin
   assert.match(choose, /aria-label="Folder for octo-user\/recipe-data" value="~\/Documents\/Github\/recipe-data"/);
   assert.match(choose, /disabled="" aria-label="Folder for octo-user\/recipe-data"|aria-label="Folder for octo-user\/recipe-data"[^>]*disabled=""/);
   assert.match(choose, /Already cloned here/);
-  assert.match(choose, /class="primary">Add to this Mac<\/button>/);
+  assert.match(choose, new RegExp(String.raw`class="primary">Add to this ${THIS_HOST}<\/button>`));
   const empty = renderToStaticMarkup(createElement(AddSheetBody, { project: { name: "Recipes" }, state: { phase: "choose", repos: [{ ...repos[0], path: " " }] }, onClose() {} }));
-  assert.match(empty, /class="primary" disabled="">Add to this Mac/, "a blank folder blocks Add");
+  assert.match(empty, new RegExp(String.raw`class="primary" disabled="">Add to this ${THIS_HOST}`), "a blank folder blocks Add");
   const miss = renderToStaticMarkup(createElement(AddSheetBody, { project: { name: "Recipes" }, state: { phase: "missing" }, onClose() {} }));
-  assert.match(miss, /not available yet on this Mac/);
+  assert.match(miss, new RegExp(String.raw`not available yet on this ${THIS_HOST}`));
   assert.doesNotMatch(miss, /role="alert"/);
   const going = renderToStaticMarkup(createElement(AddSheetBody, { project: { name: "Recipes" }, state: { phase: "adding", progress: { projectId: "p", step: "Cloning recipes", done: 1, total: 2, finished: false, error: null } }, onClose() {} }));
   assert.match(going, /Cloning recipes/);
   assert.match(going, /<progress max="100" value="50"/);
   const done = renderToStaticMarkup(createElement(AddSheetBody, { project: { name: "Recipes" }, state: { phase: "adding", progress: { projectId: "p", step: "Added", done: 2, total: 2, finished: true, error: null } }, onClose() {} }));
-  assert.match(done, /Recipes is on this Mac/);
+  assert.match(done, new RegExp(String.raw`Recipes is on this ${THIS_HOST}`));
   assert.match(done, />Done<\/button>/);
 });
 
 test("Remove from this Mac confirms that clones are kept", () => {
   const html = renderToStaticMarkup(createElement(RemoveSheetBody, { project: { name: "Thesis" }, busy: false, result: null, onRemove() {}, onClose() {} }));
-  assert.match(html, /Your repository clones stay where they are, and your other Macs keep their copies/);
-  assert.match(html, /class="danger">Remove from this Mac<\/button>/);
+  assert.match(html, new RegExp(String.raw`Your repository clones stay where they are, and your other ${THIS_HOST_PLURAL} keep their copies`));
+  assert.match(html, new RegExp(String.raw`class="danger">Remove from this ${THIS_HOST}<\/button>`));
   const miss = renderToStaticMarkup(createElement(RemoveSheetBody, { project: { name: "Thesis" }, busy: false, result: { ok: false, missing: true, message: "x" }, onRemove() {}, onClose() {} }));
   assert.match(miss, /Removing projects is not available yet/);
 });
 
 test("Remove: L1's only-copy refusal (B3) shows its sentence and turns Remove off", async () => {
-  const B3 = "No other Mac has a full copy of this project yet; removing it here would delete its only copy.";
+  const B3 = `No other ${THIS_HOST} has a full copy of this project yet; removing it here would delete its only copy.`;
   const { bridge, store } = await loaded();
   // A KSP error as kairosd sends it; the code is L1's, the sentence is what the user reads.
   bridge.on("sync.project.remove", async () => { const e = new Error(B3); e.code = "E_CONFLICT"; e.retryable = false; throw e; });
@@ -477,9 +478,9 @@ test("Remove: L1's only-copy refusal (B3) shows its sentence and turns Remove of
   const html = renderToStaticMarkup(createElement(RemoveSheetBody, { project: { name: "Thesis" }, busy: false, result, onRemove() {}, onClose() {} }));
   assert.ok(html.includes(B3.replace("'", "&#x27;")), "L1's sentence, without the error code");
   assert.doesNotMatch(html, /E_CONFLICT/);
-  assert.doesNotMatch(html, /your other Macs keep their copies/, "no other Mac has a copy here");
-  assert.match(html, /Add it on another Mac and let it finish syncing, then remove it here\./);
-  assert.match(html, /<button[^>]*disabled=""[^>]*class="danger">Remove from this Mac<\/button>|<button[^>]*class="danger"[^>]*disabled="">Remove from this Mac<\/button>/);
+  assert.doesNotMatch(html, new RegExp(String.raw`your other ${THIS_HOST_PLURAL} keep their copies`), `no other ${THIS_HOST} has a copy here`);
+  assert.match(html, new RegExp(String.raw`Add it on another ${THIS_HOST} and let it finish syncing, then remove it here\.`));
+  assert.match(html, new RegExp(String.raw`<button[^>]*disabled=""[^>]*class="danger">Remove from this ${THIS_HOST}<\/button>|<button[^>]*class="danger"[^>]*disabled="">Remove from this ${THIS_HOST}<\/button>`));
   // Any other failure keeps its code and lets the user try again.
   const other = { ok: false, missing: false, message: "E_INTERNAL: disk full", code: "E_INTERNAL", detail: "disk full" };
   assert.equal(isOnlyCopyRefusal(other), false);
@@ -494,12 +495,12 @@ test("join on a new Mac: peer sets, the six-digit code, then Add all checked by 
   assert.match(list, /MacBook Pro, Mac mini/);
   assert.match(list, /Ask to join<\/button>/);
   const none = renderToStaticMarkup(createElement(JoinSheetBody, { ...base, joinable: [], myJoin: null }));
-  assert.match(none, /No Mac signed in to your GitHub account is syncing/);
+  assert.match(none, new RegExp(String.raw`No ${THIS_HOST} signed in to your GitHub account is syncing`));
   const waiting = renderToStaticMarkup(createElement(JoinSheetBody, { ...base, joinable: [], myJoin: parsePeers(PEERS_WAITING).myJoin }));
   assert.match(waiting, /<div class="ds-code" aria-label="Code 305771">305 771<\/div>/);
   const approved = renderToStaticMarkup(createElement(JoinSheetBody, { ...base, joinable: [], myJoin: parsePeers(PEERS_APPROVED).myJoin }));
   assert.match(approved, /type="checkbox" checked=""/);
-  assert.match(approved, /Add all projects to this Mac and clone their repositories \(5 not here yet\)/);
+  assert.match(approved, new RegExp(String.raw`Add all projects to this ${THIS_HOST} and clone their repositories \(5 not here yet\)`));
   assert.match(approved, />Close<\/button><button type="button" class="primary">Add 5 projects<\/button>/, "adding is an explicit button");
   const unchecked = renderToStaticMarkup(createElement(JoinSheetBody, { ...base, addAll: false, joinable: [], myJoin: parsePeers(PEERS_APPROVED).myJoin }));
   assert.match(unchecked, /class="primary">Done<\/button>/);
@@ -520,7 +521,7 @@ test("approve on a member: the same code with Approve and Deny", () => {
 test("revoke: member Macs offer Stop syncing on other Macs' headers, with a confirming sheet", async () => {
   const { store } = await loaded();
   const html = screen(store);
-  assert.equal([...html.matchAll(/>Stop syncing<\/button>/g)].length, 2, "Mac mini and Mac Studio, never this Mac or a phone");
+  assert.equal([...html.matchAll(/>Stop syncing<\/button>/g)].length, 2, `Mac mini and Mac Studio, never this ${THIS_HOST} or a phone`);
   const newMac = await loaded({ "peer.list": PEERS_NEW_MAC });
   assert.doesNotMatch(screen(newMac.store), />Stop syncing</, "a Mac outside the set cannot revoke");
   assert.match(screen(store, { initial: { sheet: { kind: "revoke", hostId: "h-mini" } } }), /aria-label="Stop syncing with Mac mini\?"/);
@@ -528,7 +529,7 @@ test("revoke: member Macs offer Stop syncing on other Macs' headers, with a conf
   assert.match(body, /must ask to join and be approved, with a new code/);
   assert.match(body, /class="danger">Stop syncing with Mac mini<\/button>/);
   const miss = renderToStaticMarkup(createElement(RevokeSheetBody, { label: "Mac mini", busy: false, result: { ok: false, missing: true, message: "x" }, onRevoke() {}, onClose() {} }));
-  assert.match(miss, /Revoking Macs is not available yet/);
+  assert.match(miss, new RegExp(String.raw`Revoking ${THIS_HOST_PLURAL} is not available yet`));
 });
 
 test("a peer_join attention item deep-links to its approval sheet by attention_id", async () => {
@@ -586,9 +587,9 @@ test("App routes a task-less notification click through the sync store first", (
 test("screen seeds open each sheet", async () => {
   const { store } = await loaded({ "peer.list": PEERS_REQUEST });
   assert.match(screen(store, { initial: { sheet: { kind: "approve", joinId: "j-1" } } }), /aria-label="Let MacBook Air join\?"/);
-  assert.match(screen(store, { initial: { sheet: { kind: "remove", projectId: "p-thesis" } } }), /aria-label="Remove Thesis from this Mac\?"/);
-  assert.match(screen(store, { initial: { sheet: { kind: "add", projectId: "p-recipes" } } }), /aria-label="Add Recipes to this Mac"/);
-  assert.match(screen(store, { initial: { sheet: { kind: "join" } } }), /aria-label="Join your other Macs"/);
+  assert.match(screen(store, { initial: { sheet: { kind: "remove", projectId: "p-thesis" } } }), new RegExp(String.raw`aria-label="Remove Thesis from this ${THIS_HOST}\?"`));
+  assert.match(screen(store, { initial: { sheet: { kind: "add", projectId: "p-recipes" } } }), new RegExp(String.raw`aria-label="Add Recipes to this ${THIS_HOST}"`));
+  assert.match(screen(store, { initial: { sheet: { kind: "join" } } }), new RegExp(String.raw`aria-label="Join your other ${THIS_HOST_PLURAL}"`));
 });
 
 // ------------------------------------------------------------------ mounts and allowlists

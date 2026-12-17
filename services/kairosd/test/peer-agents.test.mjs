@@ -20,6 +20,7 @@ import { parseDevices } from "@kairos/remote";
 import { STORAGE_CODES } from "@kairos/storage";
 import { openIdentityStore, seed, toRunning } from "./identity-helpers.mjs";
 import { socketPath } from "./helpers.mjs";
+import { THIS_HOST, THIS_HOST_PLURAL } from "@kairos/domain/host";
 
 const dist = (path) => import(new URL(`../dist/${path}`, import.meta.url).href);
 const { HandlerRegistry, KspFailure } = await dist("ksp/handlers.js");
@@ -160,7 +161,7 @@ test("task.get keeps this host's agents first and unchanged, then adds the MacBo
   const mirrored = task.agents.at(-1);
   assert.equal(mirrored.agent_id, mirroredAgent);
   assert.equal(mirrored.title, "MacBook agent");
-  assert.equal(mirrored.runtime, null, "no attach key for another Mac's process");
+  assert.equal(mirrored.runtime, null, `no attach key for another ${THIS_HOST}'s process`);
   assert.equal(mirrored.status, null, "no live status from a mirror");
   assert.deepEqual(mirrored.host, { host_id: MACBOOK, label: "MacBook", online: true, last_seen: new Date(ago(4)).toISOString(), state: "running", state_at: new Date(ago(4)).toISOString(), disabled_reason: null });
   assert.ok(task.attention.some((r) => r.attention_id === agentRecord && r.host.host_id === MACBOOK));
@@ -197,7 +198,7 @@ test("session.list merges mirrored sessions in its order across pages; a hook co
   const byTask = await call("session.list", { task_id: taskB.task_id });
   assert.deepEqual(byTask.sessions.map((s) => s.session_id), [otherProjectSession]);
   const hook = await call("session.list", {}, "hook");
-  assert.ok(!hook.sessions.some((s) => s.host), "an agent's own token never lists other Macs");
+  assert.ok(!hook.sessions.some((s) => s.host), `an agent's own token never lists other ${THIS_HOST_PLURAL}`);
 });
 
 test("attention.list adds open host records from other Macs in raised_at order across pages", async () => {
@@ -314,7 +315,7 @@ test("Device box: a peer is selectable only online, connected, with the project 
   assert.match(rowFor(mini({ install: "data_only" })).reason, /no repository clone on owner’s Mac mini/);
   assert.equal(rowFor(mini({ online: false })).reason, "Kairos on owner’s Mac mini is not connected");
   assert.equal(rowFor(mini({ dns_name: null, label: "Studio" })).launchable, false, "an unmatched peer is not this device");
-  assert.equal(rowFor(null).reason, "Not syncing with this Mac: set it up in Settings › Devices");
+  assert.equal(rowFor(null).reason, `Not syncing with this ${THIS_HOST}: set it up in Settings › Devices`);
   assert.equal(peerReason(mini(), false, { id: project.projectId, name: "Kairos" }), "Offline");
   assert.equal(peerReason(mini(), true, { id: null, name: null }), "Choose a project to launch on owner’s Mac mini");
   const linux = devicesView(tailnet(), "mac", NOW, { targets: [mini()], ...project }).devices.find((d) => d.name === "linux-tower");

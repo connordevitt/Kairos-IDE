@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { agentBudget, capacityTrend, compactTokens, gigabytes, headroomOf, launchAdvice, launchReadiness, meterTone, READINESS_HEADLINES } from "../dist/capacity.js";
+import { THIS_HOST } from "../dist/host.js";
 
 const snapshot = ({ cpu, memory, cores = 12, totalGB = 24, swapGB = 0, agents = 2, tokens = 100_000 }) => {
   const total = totalGB * 1_000_000_000;
@@ -51,7 +52,7 @@ test("advice always carries a recommendation and detail tips", () => {
     "Room for about 4 more agents.",
     "CPU 20% of 12 cores.",
     "Memory 9.6 of 24 GB used.",
-    "3 agents are live on this Mac.",
+    `3 agents are live on this ${THIS_HOST}.`,
     "About 2.5M tokens used in the last 5 hours.",
   ]);
   const strained = launchAdvice(snapshot({ cpu: 0.97, memory: 0.95, swapGB: 2, agents: 1, tokens: 0 }), "rising");
@@ -59,7 +60,7 @@ test("advice always carries a recommendation and detail tips", () => {
     "Saturated right now. Wait, or schedule the launch for later.",
     "CPU 97% of 12 cores and climbing.",
     "Memory 23 of 24 GB used; swap 2.0 GB.",
-    "1 agent is live on this Mac.",
+    `1 agent is live on this ${THIS_HOST}.`,
   ]);
 });
 

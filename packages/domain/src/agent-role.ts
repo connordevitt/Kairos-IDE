@@ -9,6 +9,7 @@ import { isId } from "./ids.js";
 import { getAgent, type AgentRow, type SessionRow } from "./identity.js";
 import { isLive } from "./states.js";
 import type { DomainQueryDb, DomainTx } from "./tx.js";
+import { THIS_HOST } from "./host.js";
 
 export const AGENT_ROLES = ["engineering", "orchestrator"] as const;
 export type AgentRole = (typeof AGENT_ROLES)[number];
@@ -35,7 +36,7 @@ export function roleChange(tx: DomainTx, agent: AgentRow, args: Record<string, u
   if (role !== "orchestrator") return refuse("E_INVALID_ARGUMENT", "role_from needs role: orchestrator", { field: "role_from" });
   if (!isId(from)) return refuse("E_INVALID_ARGUMENT", "role_from must be a UUIDv7", { field: "role_from" });
   if (from === agent.id) return refuse("E_INVALID_ARGUMENT", "role_from is the same agent", { field: "role_from" });
-  const holder = getAgent(tx, from) ?? refuse("E_NOT_FOUND", "no agent on this Mac with the role_from id", { field: "role_from" });
+  const holder = getAgent(tx, from) ?? refuse("E_NOT_FOUND", `no agent on this ${THIS_HOST} with the role_from id`, { field: "role_from" });
   if (holder.task_id !== agent.task_id) return refuse("E_INVALID_ARGUMENT", "the orchestrator role moves between agents of one task", { field: "role_from" });
   if (holder.role !== "orchestrator") return refuse("E_INVALID_ARGUMENT", "that agent is not the orchestrator anymore", { field: "role_from" });
   return { role, from: holder };

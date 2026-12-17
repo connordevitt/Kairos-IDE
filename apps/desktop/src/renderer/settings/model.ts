@@ -9,6 +9,7 @@ import type { ListModel } from "../load.js";
 import type { WorkbenchIntents } from "../workbench/intents.js";
 import type { SyncStore } from "../devices-sync/store.js";
 import type { UpdatesStore } from "../updates/store.js";
+import { remoteHostPlural } from "@kairos/domain/host";
 
 /** Focus Queue's QueueSettingsTab, in its order, plus KAI-193's Devices (M21 section 10) before Harness. */
 export const SETTINGS_TABS = ["agents", "appearance", "general", "devices", "harness"] as const;
@@ -23,7 +24,7 @@ export const SETTINGS_TAB_INFO: Readonly<Record<SettingsTabId, { title: string; 
   agents: { title: "Agent Configs", help: "Sign-in, permissions, and how the agents you launch behave" },
   appearance: { title: "Appearance", help: "Light or dark, accent colors, and the look of agent terminals" },
   general: { title: "General", help: "Updates, projects, Supervise, shortcuts, notifications, reports, and diagnostics" },
-  devices: { title: "Devices", help: "Your Macs and phones: which projects each one holds, and whether it is in sync" },
+  devices: { title: "Devices", help: `Your ${remoteHostPlural()} and phones: which projects each one holds, and whether it is in sync` },
   harness: { title: "Harness Configs", help: "Default and core agents, project contracts, and Kairos's built-in prompts" },
 };
 

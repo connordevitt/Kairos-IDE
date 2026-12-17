@@ -15,13 +15,14 @@
 // check still proves the network path. Nothing here stores or logs a key,
 // ticket, or challenge.
 import { GatewayClient, GatewayError, remoteOpener, type DeviceCredentials, type Fetch, type SocketFactory } from "@kairos/remote-web/client";
+import { remoteHost } from "@kairos/domain/host";
 
 export type CheckStepId = "reach" | "auth" | "socket" | "latency";
 export type CheckState = "pending" | "running" | "ok" | "fail" | "skipped";
 export type CheckStep = { id: CheckStepId; label: string; state: CheckState; detail: string; ms: number | null };
 
 export const CHECK_LABELS: Record<CheckStepId, string> = {
-  reach: "Tailscale reaches the Mac",
+  get reach() { return `Tailscale reaches the ${remoteHost()}`; },
   auth: "This phone's key is accepted",
   socket: "Secure WebSocket opens",
   latency: "Round trip",
@@ -66,7 +67,7 @@ export function median(values: readonly number[]): number {
 /** Why nothing answered, in terms the person can act on. */
 export function unreachableDetail(host: string, error: string, blocked: string | null): string {
   if (blocked !== null) return `This app's content policy blocked the request to ${blocked}; the app build is at fault, not Tailscale. (${error})`;
-  return `Nothing answered at ${host} (${error}). Check that Tailscale is connected on this phone, the Mac is awake, and Remote access is on in Kairos on the Mac.`;
+  return `Nothing answered at ${host} (${error}). Check that Tailscale is connected on this phone, the ${remoteHost()} is awake, and Remote access is on in Kairos on the ${remoteHost()}.`;
 }
 
 /**
@@ -105,13 +106,13 @@ export async function runConnectionCheck(deps: CheckDeps, onUpdate: (steps: Chec
   } catch (error) {
     off();
     set("reach", { state: "fail", ms: Math.round(now() - start), detail: unreachableDetail(host, (error as Error).message, blocked) });
-    skipRest("auth", "Skipped: the Mac is not reachable.");
+    skipRest("auth", `Skipped: the ${remoteHost()} is not reachable.`);
     return steps.map((s) => ({ ...s }));
   }
   off();
 
   if (deps.device === null) {
-    skipRest("auth", "Skipped: this phone is not paired. Pair it from Remote access on the Mac.");
+    skipRest("auth", `Skipped: this phone is not paired. Pair it from Remote access on the ${remoteHost()}.`);
     return steps.map((s) => ({ ...s }));
   }
 
@@ -128,7 +129,7 @@ export async function runConnectionCheck(deps: CheckDeps, onUpdate: (steps: Chec
     set("auth", {
       state: "fail",
       ms: Math.round(now() - start),
-      detail: gone ? "The Mac no longer accepts this phone (revoked or forgotten). Pair again from Remote access on the Mac."
+      detail: gone ? `The ${remoteHost()} no longer accepts this phone (revoked or forgotten). Pair again from Remote access on the ${remoteHost()}.`
         : `${error instanceof GatewayError ? `${error.code}: ` : ""}${(error as Error).message}`,
     });
     skipRest("socket", "Skipped: the phone could not sign in.");
@@ -166,7 +167,7 @@ export async function runConnectionCheck(deps: CheckDeps, onUpdate: (steps: Chec
       if (response.ok) who = response.body;
     }
     const ms = Math.round(median(samples));
-    const as = who === null ? "" : ` The Mac knows this phone as "${String(who["label"] ?? "?")}" with ${String(who["access"] ?? "?")} access.`;
+    const as = who === null ? "" : ` The ${remoteHost()} knows this phone as "${String(who["label"] ?? "?")}" with ${String(who["access"] ?? "?")} access.`;
     set("latency", { state: "ok", ms, detail: `Median ${ms} ms over ${samples.length} round trips.${as}` });
   } catch (error) {
     set("latency", { state: "fail", detail: (error as Error).message });
@@ -186,6 +187,6 @@ export function checkSummary(steps: readonly CheckStep[]): { tone: "ok" | "warn"
   const failed = steps.find((s) => s.state === "fail");
   if (failed !== undefined) return { tone: "bad", text: `Failed: ${failed.label.toLowerCase()}.` };
   if (steps.every((s) => s.state === "ok")) return { tone: "ok", text: "Connected end to end over Tailscale." };
-  if (steps[0]?.state === "ok") return { tone: "warn", text: "Tailscale reaches the Mac; this phone is not paired." };
+  if (steps[0]?.state === "ok") return { tone: "warn", text: `Tailscale reaches the ${remoteHost()}; this phone is not paired.` };
   return { tone: "warn", text: "Not checked yet." };
 }

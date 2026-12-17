@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { LIBRARY_HANDLER_MODULE } from "@kairos/library";
 import { TestHost, linkPair } from "./sync-helpers.mjs";
+import { THIS_HOST } from "@kairos/domain/host";
 
 const library = await import(LIBRARY_HANDLER_MODULE);
 
@@ -40,7 +41,7 @@ test("R1 B2 (repro A): the same task prefix on two Macs: the earlier project kee
     assert.equal(task.renamed_from, "KAI-001");
     assert.ok(b.closed !== undefined);
     const notes = b.db.prepare("SELECT summary FROM attention WHERE dedupe_key = ?").all(`sync-prefix:${pb.project_id}`);
-    assert.deepEqual(notes.map((n) => n.summary), ["Project Other now uses prefix KAIB because another Mac already uses KAI. You can rename it in project settings."]);
+    assert.deepEqual(notes.map((n) => n.summary), [`Project Other now uses prefix KAIB because another ${THIS_HOST} already uses KAI. You can rename it in project settings.`]);
     assert.equal(a.db.prepare("SELECT count(*) AS n FROM attention WHERE dedupe_key LIKE 'sync-prefix:%'").get().n, 0, "the attention item is on the loser's Mac only");
     assert.deepEqual(a.dump().projects, b.dump().projects);
     link.cut();

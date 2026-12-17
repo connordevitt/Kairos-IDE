@@ -12,7 +12,7 @@ import type { ListModel } from "../load.js";
 import type { TerminalViewHandle } from "../TerminalView.js";
 import { AgentScreen } from "./AgentScreen.js";
 import { GearIcon, ScheduleIcon, TabIcon } from "./common.js";
-import { DEMO_MESSAGE } from "./demo-bridge.js";
+import { demoMessage } from "./demo-bridge.js";
 import type { DraftData } from "./draft-sources.js";
 import type { MobileTab } from "./parity.js";
 import { PlansScreen } from "./PlansScreen.js";
@@ -161,7 +161,7 @@ export function MobileShell(props: {
           <GearIcon />
         </button>
       </header>
-      {props.demo && tab === "tasks" && !settings && !schedule ? <div className="m-demo">{DEMO_MESSAGE}</div> : null}
+      {props.demo && tab === "tasks" && !settings && !schedule ? <div className="m-demo">{demoMessage()}</div> : null}
       <main className="m-body" ref={bodyRef}>{screen}</main>
       <nav className="m-tabs" aria-label="Views">
         {MOBILE_TABS.map((t) => (

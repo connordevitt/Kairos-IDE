@@ -45,6 +45,7 @@ import {
   type FileScope,
 } from "./paths.js";
 import type { ConflictEntry, ConflictView, FileRow, RecordEntry, StatusRow, SyncedEntry } from "./store.js";
+import { THIS_HOST } from "@kairos/domain/host";
 
 /** Watcher hints wait this long for the burst to end, and never longer than HINT_MAX_WAIT_MS in total. */
 export const HINT_DELAY_MS = 750;
@@ -1007,13 +1008,13 @@ export class SyncFilesService {
       this.#owners = null;
       const owners = await this.#loadOwners();
       const located = this.#locateRow(owners, row);
-      if (located === null) return { file_id: id, state: "failed", detail: "the file's task is not on this Mac yet" };
+      if (located === null) return { file_id: id, state: "failed", detail: `the file's task is not on this ${THIS_HOST} yet` };
       const action = await this.#reconcileOne(located, row, owners, null, true);
       const after = await this.#o.storage.query<FileRow | null>("sync_files.get", { id });
       if (after !== null && after.has_local === 1 && after.synced_sha256 === after.sha256 && after.fetch_state === null) {
         return { file_id: id, state: action === "take_remote" ? "fetched" : "in_step", detail: null };
       }
-      return { file_id: id, state: "failed", detail: after?.fetch_state === "failed" ? "no connected Mac has this file" : `not fetched (${action})` };
+      return { file_id: id, state: "failed", detail: after?.fetch_state === "failed" ? `no connected ${THIS_HOST} has this file` : `not fetched (${action})` };
     });
   }
 

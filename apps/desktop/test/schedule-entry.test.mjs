@@ -16,6 +16,7 @@ import { openReportsSettings, ProcessScheduleCard, ScheduleRowCard, SCHEDULE_HEL
 import { scheduleModelFor } from "../dist/renderer/schedule/model.js";
 import { appCommands, commandTitle, IDLE_CONTEXT } from "../dist/renderer/commands/app-commands.js";
 import { FakeBridge, PROJECT, taskView } from "./fake-bridge.mjs";
+import { THIS_HOST } from "@kairos/domain/host";
 
 const noIntents = { openAgent() {}, openDocument() {}, openFiles() {}, setMode() {} };
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -37,7 +38,7 @@ test("the rail's map-views row carries a Schedule toggle with Focus Queue's help
   assert.match(row, />Tree<|> Tree</);
   assert.match(row, /aria-label="Open schedule"[^>]*>.*Schedule<\/button>/s);
   assert.ok(row.includes(`title="${esc(SCHEDULE_HELP)}"`));
-  assert.equal(SCHEDULE_HELP, "A timeline of scheduled launches, existing-agent resumes, scheduled reports, and heavy builds on this Mac. Drag to retime.");
+  assert.equal(SCHEDULE_HELP, `A timeline of scheduled launches, existing-agent resumes, scheduled reports, and heavy builds on this ${THIS_HOST}. Drag to retime.`);
   assert.ok(row.indexOf("Grid") < row.indexOf("Schedule"), "after Tree, Board, and Grid");
   // Open: selected, and its title says where a click goes.
   const open = renderToStaticMarkup(createElement(ScheduleToggle, { open: true, onToggle() {} }));

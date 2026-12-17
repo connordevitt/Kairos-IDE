@@ -6,6 +6,7 @@
 import type { DeviceStore, StoredDevice } from "./device-store.js";
 import { GatewayError, type Access, type GatewayClient, type ProjectScope } from "./gateway.js";
 import { exportPublicJwk, generateDeviceKey } from "./signing.js";
+import { remoteHost } from "@kairos/domain/host";
 
 /** Crockford base32, 8 symbols in two groups (strategy 6.3 `device.pair_begin`). */
 const CODE_PATTERN = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
@@ -56,11 +57,11 @@ export type PairResult = { device: StoredDevice; access: Access; project_scope: 
 /** The pair screen's copy for each refusal (strategy 4.3 item 1). */
 export function pairErrorText(error: unknown): string {
   const code = error instanceof GatewayError ? error.code : "";
-  if (code === "E_PAIRING_EXPIRED") return "This code expired. Make a new one on your Mac.";
+  if (code === "E_PAIRING_EXPIRED") return `This code expired. Make a new one on your ${remoteHost()}.`;
   if (code === "E_RATE_LIMITED" || (error instanceof GatewayError && error.status === 429)) return "Too many tries. Make a new code.";
   if (code === "E_PAIRING_INVALID") return "That code did not match. Check it and try again.";
-  if (code === "E_UNREACHABLE") return "Your Mac is unreachable. It may be asleep or off Tailscale.";
-  if (error instanceof GatewayError && error.status === 403) return "This Mac only accepts devices signed in to its own Tailscale account.";
+  if (code === "E_UNREACHABLE") return `Your ${remoteHost()} is unreachable. It may be asleep or off Tailscale.`;
+  if (error instanceof GatewayError && error.status === 403) return `This ${remoteHost()} only accepts devices signed in to its own Tailscale account.`;
   return `Pairing failed: ${(error as Error).message}`;
 }
 

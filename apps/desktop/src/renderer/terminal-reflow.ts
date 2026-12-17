@@ -25,6 +25,7 @@
 // - Box-drawing and table rows never wrap on the phone: each stays one line and
 //   scrolls sideways (the .art class), so a panel or input box drawn at the
 //   Mac's width does not turn into stacks of broken rules.
+import { remoteHost } from "@kairos/domain/host";
 
 /** The parts of an xterm IBufferCell this reads (@xterm/xterm 6). */
 export type CellLike = {
@@ -330,7 +331,7 @@ export type FollowLayout = {
   resizePty: boolean;
 };
 
-export const KEYBOARD_NOTE = "Typing into the terminal: showing the Mac's layout until you release it.";
+export const keyboardNote = (): string => `Typing into the terminal: showing the ${remoteHost()}'s layout until you release it.`;
 
 /**
  * The phone's follow-mode layout for the Line breaks setting (wrap: "Wrap for
@@ -344,7 +345,7 @@ export const KEYBOARD_NOTE = "Typing into the terminal: showing the Mac's layout
  */
 export function followLayout(o: { wrap: boolean; leaseHeld: boolean; keyboard: boolean }): FollowLayout {
   if (!o.wrap) return { view: "grid", note: null, fitMac: !o.leaseHeld, resizePty: o.leaseHeld };
-  if (o.keyboard) return { view: "grid", note: KEYBOARD_NOTE, fitMac: true, resizePty: false };
+  if (o.keyboard) return { view: "grid", note: keyboardNote(), fitMac: true, resizePty: false };
   return { view: "wrap", note: null, fitMac: true, resizePty: false };
 }
 

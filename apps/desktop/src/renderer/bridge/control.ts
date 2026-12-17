@@ -20,6 +20,7 @@
 // A kairosd without event.subscribe refuses it with E_UNKNOWN_TYPE; the
 // connection then runs degraded, still forwarding kairosd's broadcast events
 // (session.state, daemon.state) and never polling (M16-C4).
+import { setRemoteHost } from "@kairos/domain/host";
 import { BridgeError, type LoadMessage } from "../bridge.js";
 import { uuidv7 } from "../uuid.js";
 import type { KspConnection, KspEvent, KspResponse, OpenConnection } from "./link.js";
@@ -87,6 +88,7 @@ export class ControlConnection {
       const previousEpoch = this.epoch;
       this.epoch = opened.hello["daemon_epoch"] as number;
       this.daemonState = opened.hello["daemon_state"] as string;
+      setRemoteHost(opened.hello["host_os"]);
       this.reconnectDelay = BACKOFF_MIN_MS;
       this.client = client;
       const connected = client;

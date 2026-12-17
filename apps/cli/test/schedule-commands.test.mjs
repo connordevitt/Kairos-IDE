@@ -10,6 +10,7 @@ import { ksp } from "@kairos/ksp";
 import { KspFailure } from "@kairos/kairosd";
 import { uuidv7 } from "@kairos/storage";
 import { startFake } from "./fake-kairosd.mjs";
+import { THIS_HOST } from "@kairos/domain/host";
 
 const NOW = Date.parse("2026-12-03T20:00:00Z"); // 15:00 EST
 const MIN = 60_000;
@@ -519,7 +520,7 @@ test("KAI-246: list names the Mac's heavy builds, who runs them, why, and rough 
     { ...base, id: "2-1", title: "Drain", kind: "drain", state: "waiting", ahead: 1, why: "Installs merged changes", queued_at: iso(NOW), started_at: null, expected_start: iso(NOW + 420_000), expected_end: iso(NOW + 720_000), estimate: "none" },
   ];
   const { out } = await command(fake, ["schedule", "list"]);
-  assert.match(out, /heavy builds on this Mac \(one at a time\)/);
+  assert.match(out, new RegExp(String.raw`heavy builds on this ${THIS_HOST} \(one at a time\)`));
   assert.match(out, /Running +≈ .* – .* +KAI-236 iPhone app build {2}\(Claude: Lane A\)/);
   assert.doesNotMatch(out, /Orchestrator controls/, "the task title is not a reason");
   assert.match(out, /Next +Starts ≈ .*, length unknown +Drain {2}\(Kairos \(Drain now\)\)\n +why +Installs merged changes/);

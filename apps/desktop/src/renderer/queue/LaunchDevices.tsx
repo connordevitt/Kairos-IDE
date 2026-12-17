@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { KairosBridge } from "../bridge.js";
 import { errorCode, isUnavailable } from "../api/analytics.js";
 import { uuidv7 } from "../uuid.js";
+import { LOCAL_HOST, THIS_HOST } from "@kairos/domain/host";
 
 export type LaunchDevice = {
   deviceId: string; name: string; dnsName: string | null; os: string; online: boolean; self: boolean;
@@ -26,9 +27,7 @@ export type LaunchDevicesState =
 
 export const DEVICE_KEY = "kairos.launch.device";
 /** The row shown before the first answer, and alone when kairosd cannot list devices. */
-const NAV = `${globalThis.navigator?.platform ?? ""} ${globalThis.navigator?.userAgent ?? ""}`;
-const LOCAL_OS = /Mac/i.test(NAV) ? "macOS" : /Win/i.test(NAV) ? "windows" : /Linux/i.test(NAV) ? "linux" : "";
-export const THIS_MAC: LaunchDevice = { deviceId: "local", name: LOCAL_OS === "macOS" ? "This Mac" : "This computer", dnsName: null, os: LOCAL_OS, online: true, self: true, lastSeen: null, launchable: true, reason: null };
+export const THIS_MAC: LaunchDevice = { deviceId: "local", name: `This ${THIS_HOST}`, dnsName: null, os: LOCAL_HOST, online: true, self: true, lastSeen: null, launchable: true, reason: null };
 
 const str = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
 

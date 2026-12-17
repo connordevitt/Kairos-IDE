@@ -10,6 +10,7 @@
 import { useSyncExternalStore } from "react";
 import type { KairosBridge } from "../bridge.js";
 import { isDemoBridge } from "./demo-bridge.js";
+import { remoteHost } from "@kairos/domain/host";
 
 export type AccessLevel = "observe" | "respond" | "operate";
 
@@ -63,9 +64,9 @@ const LEVEL_NAME: Record<AccessLevel, string> = { observe: "Observe", respond: "
  */
 export function accessReason(device: DeviceAccess, needed: AccessLevel, what?: string): string | null {
   if (allows(device, needed)) return null;
-  if (device.kind === "demo") return "Demo data: pair with your Mac to use this.";
-  if (device.access === null) return "Connecting to your Mac…";
-  return `${what === undefined ? "Needs" : `${what} needs`} ${LEVEL_NAME[needed]} access: change it under Devices on your Mac.`;
+  if (device.kind === "demo") return `Demo data: pair with your ${remoteHost()} to use this.`;
+  if (device.access === null) return `Connecting to your ${remoteHost()}…`;
+  return `${what === undefined ? "Needs" : `${what} needs`} ${LEVEL_NAME[needed]} access: change it under Devices on your ${remoteHost()}.`;
 }
 
 /** Projects a device may pick from: the loaded list, cut to its scope. */

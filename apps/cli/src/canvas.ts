@@ -19,6 +19,7 @@ import { EXIT, type ExitCode, KspRequestError, TransportError, describeError } f
 import type { Io } from "./render.js";
 import type { RunOptions, RunResult } from "./runner.js";
 import { runMutation } from "./runner.js";
+import { THIS_HOST } from "@kairos/domain/host";
 
 export const CANVAS_USAGE = `  kairos canvas open <file.html> [--viewport mobile|desktop|custom|WxH] [--title <text>] [--reopen] [--task <KEY>]
   kairos canvas await <file.html> [--reply <message>] [--timeout-ms <n>] [--task <KEY>]
@@ -261,7 +262,7 @@ export async function canvasCommand(verb: string | undefined, argv: readonly str
       if (typeof answer === "number") return answer;
       emit(io, {
         status: "ok", key, file, url: answer["url"], opened: open ? answer["opened"] === true : undefined,
-        next_step: open && answer["opened"] !== true ? "Open the url in a browser on this Mac." : undefined,
+        next_step: open && answer["opened"] !== true ? `Open the url in a browser on this ${THIS_HOST}.` : undefined,
       });
       return EXIT.ok;
     }

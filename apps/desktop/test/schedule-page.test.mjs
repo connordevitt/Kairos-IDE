@@ -10,6 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { jobs } from "@kairos/domain/schedule";
 import { ClipDetail } from "../dist/renderer/schedule/ClipDetail.js";
 import { EMPTY_TEXT, ScheduleView, UNSUPPORTED_TEXT } from "../dist/renderer/schedule/SchedulePage.js";
+import { THIS_HOST } from "@kairos/domain/host";
 
 const HOUR = 3_600_000, MINUTE = 60_000;
 const NOW = Date.parse("2026-12-03T15:00:00Z"); // a Thursday
@@ -217,8 +218,8 @@ const queuedDrain = (over = {}) => build({
 test("builds top the timeline in every project's view, with their state, agent and rough times", () => {
   const html = render({ selectedProjectId: PROJECT_FQ, data: data({ builds: [build(), queuedDrain()] }) });
   assert.match(html, /1 build running, 1 waiting/);
-  assert.match(html, /sch-group-title">This Mac</);
-  assert.ok(html.indexOf('sch-group-title">This Mac<') < html.indexOf('sch-group-title">App<'));
+  assert.match(html, new RegExp(String.raw`sch-group-title">This ${THIS_HOST}<`));
+  assert.ok(html.indexOf(`sch-group-title">This ${THIS_HOST}<`) < html.indexOf('sch-group-title">App<'));
   assert.match(html, /sch-clip-title">KAI-236 iPhone app build</);
   assert.match(html, /Running · Claude: Lane A/);
   assert.match(html, /sch-clip-title">Drain</);

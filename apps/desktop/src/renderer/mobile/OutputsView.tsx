@@ -11,6 +11,7 @@ import { MarkdownView } from "../viewers/MarkdownView.js";
 import { OUTPUTS_DIR, OutputsPoller, formatModified, isMarkdown, outputFolder, outputRows } from "../viewers/outputs.js";
 import { isMissingService } from "../viewers/service-note.js";
 import { Empty, formatBytes } from "./common.js";
+import { remoteHost } from "@kairos/domain/host";
 
 /** The list alone, for tests: Markdown rows are buttons, other rows are plain and say where they open. */
 export function OutputsListView(props: { listing: OutputsListing; now?: number; onOpenMarkdown: (path: string) => void }) {
@@ -28,7 +29,7 @@ export function OutputsListView(props: { listing: OutputsListing; now?: number; 
               <span className="m-list-main">
                 <span>{entry.name}</span>
                 {outputFolder(entry.path) !== "" ? <span className="muted m-path">{outputFolder(entry.path)}</span> : null}
-                {isMarkdown(entry.path) ? null : <span className="muted m-out-note">Open it on your Mac</span>}
+                {isMarkdown(entry.path) ? null : <span className="muted m-out-note">Open it on your {remoteHost()}</span>}
               </span>
               <span className="muted m-out-meta">{formatBytes(entry.size)}<br />{formatModified(entry.mtime_ms, props.now)}</span>
             </>
@@ -95,7 +96,7 @@ export function OutputsView(props: { bridge: KairosBridge; taskId: string }) {
   if (open !== null) return <OutputDocument bridge={props.bridge} taskId={props.taskId} path={open} onBack={() => setOpen(null)} />;
   if (state.listing === null) {
     if (state.error === null) return <Empty>Loading outputs…</Empty>;
-    return <Empty>{isMissingService(state.error) ? "Outputs need the updated Kairos service on the Mac." : `Could not list the outputs: ${errorMessage(state.error)}`}</Empty>;
+    return <Empty>{isMissingService(state.error) ? `Outputs need the updated Kairos service on the ${remoteHost()}.` : `Could not list the outputs: ${errorMessage(state.error)}`}</Empty>;
   }
   return <OutputsListView listing={state.listing} onOpenMarkdown={setOpen} />;
 }

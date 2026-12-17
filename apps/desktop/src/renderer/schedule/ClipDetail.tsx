@@ -6,6 +6,7 @@ import {
   buildStateText, buildTimesText, clipTime, cronDescription, intervalDescription, KIND_COLORS, KIND_INFO, OUTCOME_INFO, type TimelineClip, type TimelineJob, type TimelineOutcome,
 } from "@kairos/domain/schedule";
 import { KIND_ICONS } from "./icons.js";
+import { remoteHost } from "@kairos/domain/host";
 
 const lower = (text: string): string => text.toLowerCase();
 
@@ -31,7 +32,7 @@ export function detailRows(clip: TimelineClip, zone: string, zoneText: string, r
   if (clip.outcome !== null) rows.push(["Outcome", joinDisplayParts([OUTCOME_INFO[clip.outcome].label, lower(OUTCOME_INFO[clip.outcome].explanation)])]);
   rows.push([clip.outcome === null ? "This run" : "Scheduled", clipTime(clip.start, zone)]);
   if (clip.outcome === null) rows.push(["Expected", job.expectedMs > 0 ? `${run} (estimate)` : "Instant"]);
-  if (job.cron !== null) rows.push(["Repeats", `${cronDescription(job.cron)} on this Mac`]);
+  if (job.cron !== null) rows.push(["Repeats", `${cronDescription(job.cron)} on this ${remoteHost()}`]);
   else if (job.repeatMs !== null) rows.push(["Repeats", intervalDescription(job.repeatMs)]);
   if (job.taskId !== null) rows.push(["Task", job.taskKey ?? job.taskId.slice(0, 8)]);
   if (job.actionLabel !== null) rows.push(["Action", job.actionLabel]);

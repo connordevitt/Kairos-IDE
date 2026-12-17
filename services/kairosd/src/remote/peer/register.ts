@@ -6,9 +6,10 @@
 import { kspError } from "@kairos/ksp/ksp";
 import { failWith, type HandlerRegistry, type RequestContext } from "../../ksp/handlers.js";
 import type { PeerService } from "./service.js";
+import { THIS_HOST, THIS_HOST_PLURAL } from "@kairos/domain/host";
 
 function local(request: RequestContext, write: boolean): string {
-  if (request.role !== "desktop" && request.role !== "cli") return failWith(kspError("E_ROLE_FORBIDDEN", "only this Mac's desktop and cli manage sync with other Macs"));
+  if (request.role !== "desktop" && request.role !== "cli") return failWith(kspError("E_ROLE_FORBIDDEN", `only this ${THIS_HOST}'s desktop and cli manage sync with other ${THIS_HOST_PLURAL}`));
   if (write && request.readonly) return failWith(kspError("E_PROTOCOL_MAJOR", "sync settings need a compatible writable connection"));
   return request.role;
 }

@@ -18,6 +18,7 @@
 //   Floods         FloodGate delivers a short burst at once and folds the rest of a window into one
 //                  summary, so a flood never becomes a wall of banners ("floods coalesce").
 import { attentionWord, formatCompletion, isProviderErrorChannel, joinDisplayParts, type CompletionDetail } from "./format-status.js";
+import { THIS_HOST } from "./host.js";
 
 export const NOTIFY_CLASSES = ["completed", "blocked", "idle", "requested", "orchestrator", "notice"] as const;
 export type NotifyClass = (typeof NOTIFY_CLASSES)[number];
@@ -43,7 +44,7 @@ export const NOTIFY_CLASS_HELP: Readonly<Record<NotifyClass, string>> = {
   orchestrator: "The QChat orchestrator watching your agents needs a decision, an answer, or help it cannot give.",
   notice: "An agent or a script sent you a message with kairos notify, often with a report attached.",
 };
-export const NOTIFY_CHANNEL_LABELS: Readonly<Record<NotifyChannel, string>> = { os: "This Mac", email: "Email", imessage: "iMessage" };
+export const NOTIFY_CHANNEL_LABELS: Readonly<Record<NotifyChannel, string>> = { os: `This ${THIS_HOST}`, email: "Email", imessage: "iMessage" };
 
 /** The fields of an AttentionRecord (M20 section 3.5) that device delivery reads. */
 export interface NotifyRecord {
@@ -330,7 +331,7 @@ export function emailMessage(record: NotifyRecord, context: NotifyContext = {}):
     ...(context.agent_label ? [`Agent: ${context.agent_label}`] : []),
     `Raised: ${record.raised_at}`,
     "",
-    "Open Kairos on your Mac to answer or review it.",
+    `Open Kairos on your ${THIS_HOST} to answer or review it.`,
   ];
   return { subject: joinDisplayParts([title, noticeWord(record)]), text: lines.join("\n") };
 }

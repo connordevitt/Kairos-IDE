@@ -15,6 +15,7 @@ import {
   dayLabel, minuteOfDay, offsetLabel, processTimeZone, shiftDay, startOfDay, startOfHour, timeLabel,
   wallClock, weekdayShort, zoneAbbreviation, zonedTime, zoneOffset, zoneShortName,
 } from "./timeline-calendar.js";
+import { THIS_HOST } from "../host.js";
 
 export {
   dayLabel, isTimeZone, minuteOfDay, offsetLabel, processTimeZone, startOfDay, timeLabel, wallClock, zoneAbbreviation, zoneShortName,
@@ -518,7 +519,7 @@ export function groups(
     const ra = rank(a), rb = rank(b);
     return ra[0] - rb[0] || cmp(ra[1], rb[1]);
   }).map((key) => {
-    const title = key === "~builds" ? "This Mac" : key === "~app" ? "App" : key === "~other" ? "Other" : projectNames[key] ?? key;
+    const title = key === "~builds" ? `This ${THIS_HOST}` : key === "~app" ? "App" : key === "~other" ? "Other" : projectNames[key] ?? key;
     const ordered = (byGroup.get(key) ?? []).map((t) => ({ ...t, jobs: [...t.jobs].sort((a, b) => a.anchor - b.anchor) }))
       .sort((a, b) => {
         const fa = a.jobs[0]?.anchor ?? Number.POSITIVE_INFINITY, fb = b.jobs[0]?.anchor ?? Number.POSITIVE_INFINITY;

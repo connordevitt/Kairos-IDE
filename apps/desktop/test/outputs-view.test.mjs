@@ -13,6 +13,7 @@ import { PlansScreen } from "../dist/renderer/mobile/PlansScreen.js";
 import { demoBridge } from "../dist/renderer/mobile/demo-bridge.js";
 import { FakeBridge } from "./fake-bridge.mjs";
 import { FakeTimers, settle } from "./workbench-fakes.mjs";
+import { THIS_HOST } from "@kairos/domain/host";
 
 const TASK = "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708192";
 // A fixed local "now": 2026-12-06 17:40 local time, so labels do not depend on the clock or zone.
@@ -218,7 +219,7 @@ test("phone: Markdown outputs are buttons, other files say to open them on the M
   const html = renderToStaticMarkup(createElement(OutputsListView, { listing: LISTING, now: NOW, onOpenMarkdown: (p) => (opened = p) }));
   assert.match(html, /<li data-markdown="true"><button type="button">/);
   assert.match(html, /<li data-markdown="false"><div class="m-list-row">/);
-  assert.equal((html.match(/Open it on your Mac/g) ?? []).length, 2);
+  assert.equal((html.match(new RegExp(String.raw`Open it on your ${THIS_HOST}`, "g")) ?? []).length, 2);
   assert.ok(html.indexOf(">REPORT.md<") < html.indexOf(">LEDGER.md<"), "newest first");
   assert.match(html, /runs\/2026-12-07\//);
   assert.match(html, /Today 02:40/);

@@ -18,6 +18,7 @@ import { antigravityOpenQuestion, antigravityQuestionShown, antigravityTranscrip
 import { resumeMode } from "./lifecycle-module.js";
 import { HOST_MAX_SESSIONS } from "./slots.js";
 import type { StopMarker } from "../state.js";
+import { THIS_HOST } from "@kairos/domain/host";
 
 // ---------------------------------------------------------------- constants
 
@@ -76,9 +77,9 @@ export const PAUSE_HOLD = { min: 60_000, max: PAUSE_RESUME_MAX_AGE_MS } as const
 export const PAUSE_SPARES_PROVIDER = "generic";
 
 /** D5: the one note an agent that was mid-turn receives after its auto-resume. */
-export const MID_TURN_NOTE = "A Mac restart interrupted your last turn; check what was running (tests, builds, git state) and continue.";
+export const MID_TURN_NOTE = `A ${THIS_HOST} restart interrupted your last turn; check what was running (tests, builds, git state) and continue.`;
 /** An agent that was waiting on the user's answer to its question asks again. */
-export const QUESTION_NOTE = "A Mac restart interrupted your session while you were waiting for the user's answer to your question; ask the question again.";
+export const QUESTION_NOTE = `A ${THIS_HOST} restart interrupted your session while you were waiting for the user's answer to your question; ask the question again.`;
 /** KAI-220: the same two notes after a pause. */
 export const PAUSE_MID_TURN_NOTE = "Kairos paused your session during your last turn (an install drain or a pause); check what was running (tests, builds, git state) and continue.";
 export const PAUSE_QUESTION_NOTE = "Kairos paused your session while you were waiting for the user's answer to your question; ask the question again.";

@@ -21,6 +21,7 @@ import {
   type NotifyRecord,
   type NotifySettings,
 } from "@kairos/domain/notifications";
+import { THIS_HOST } from "@kairos/domain/host";
 
 /** The storage calls the dispatcher makes: reads on the reader worker, writes through `apply`. */
 export interface DispatchStorage {
@@ -161,7 +162,7 @@ export class NotificationDispatcher {
       message = channel === "email" ? emailMessage(record, context) : { subject: "", text: imessageText(record, context) };
     } else {
       const { title, body } = floodText(items.map((i) => i.record));
-      message = { subject: title, text: channel === "email" ? `${body}\n\nOpen Kairos on your Mac to answer or review them.` : `${title}\n${body}` };
+      message = { subject: title, text: channel === "email" ? `${body}\n\nOpen Kairos on your ${THIS_HOST} to answer or review them.` : `${title}\n${body}` };
     }
     let outcome: "sent" | "failed" = "sent";
     let detail: string | null = null;

@@ -18,6 +18,7 @@
 // sync.repositories_without_origin.
 import { NOTICE_REASON, nextTaskKey, raiseAttention, type DomainTx } from "@kairos/domain";
 import { type CaptureSpec, type QueryDb, type SyncCapture, type Tx, HLC_SKEW_LIMIT_MS, baseHlc, captureRowId, faultPoint, parseHlc } from "@kairos/storage";
+import { THIS_HOST } from "@kairos/domain/host";
 
 /** Pass this in `openStorage`'s `handlerModules`. */
 export const SYNC_HANDLER_MODULE = new URL("./store.js", import.meta.url).href;
@@ -613,7 +614,7 @@ function clockAhead(capture: SyncCapture, hlcs: (string | null)[]): string | nul
   const limit = capture.now() + HLC_SKEW_LIMIT_MS;
   for (const hlc of hlcs) {
     const ms = hlc === null ? null : (parseHlc(hlc)?.ms ?? null);
-    if (ms !== null && ms > limit) return `HLC ${hlc} is ${Math.round((ms - capture.now()) / 1000)} s ahead of this Mac's clock; it applies within 5 min of its time`;
+    if (ms !== null && ms > limit) return `HLC ${hlc} is ${Math.round((ms - capture.now()) / 1000)} s ahead of this ${THIS_HOST}'s clock; it applies within 5 min of its time`;
   }
   return null;
 }
@@ -1001,7 +1002,7 @@ function mergeSnapshotRow(tx: Tx, capture: SyncCapture, subs: Set<string>, r: Sn
   return markLocal(tx, out);
 }
 
-const PARKABLE = /constraint|UNIQUE|CHECK|NOT NULL|FOREIGN KEY|immutable|ahead of this Mac's clock/i;
+const PARKABLE = /constraint|UNIQUE|CHECK|NOT NULL|FOREIGN KEY|immutable|ahead of this (?:Mac|PC|computer)'s clock/i;
 
 class ClockAhead extends Error {}
 
@@ -1171,7 +1172,7 @@ const PROJECT_TABLES = ["artifacts", "library_links", "tasks"] as const;
 
 /** Stops syncing a project and drops its local copy (never clones). Refuses while local agents used it. */
 /** R1 B3: the answer L4 shows when no other Mac could give the project back. */
-export const NO_FULL_COPY = "No other Mac has a full copy of this project yet; removing it here would delete its only copy.";
+export const NO_FULL_COPY = `No other ${THIS_HOST} has a full copy of this project yet; removing it here would delete its only copy.`;
 
 /**
  * R1 B3: a member Mac that keeps the project, or null. Removing is allowed only while sync is on
@@ -1213,7 +1214,7 @@ function unsubscribe(tx: Tx, raw: unknown): { project_id: string; removed: Recor
   const capture = captureOf(tx);
   if (projectId === ALL_PROJECT_ID) return { refused: "the All project is always kept" };
   const localAgents = tx.get("SELECT count(*) AS n FROM agents a JOIN tasks t ON t.id = a.task_id WHERE t.project_id = ?", projectId) as { n: number };
-  if (localAgents.n > 0) return { refused: `${localAgents.n} agents of this project ran on this Mac; their records stay` };
+  if (localAgents.n > 0) return { refused: `${localAgents.n} agents of this project ran on this ${THIS_HOST}; their records stay` };
   if (keeperOf(tx, capture.hostId, projectId) === null) return { refused: NO_FULL_COPY, code: "E_REFUSED" };
   return capture.suppress(() => {
     const removed: Record<string, number> = {};
@@ -1440,7 +1441,7 @@ function moveLoser(tx: Tx, capture: SyncCapture, table: string, loserId: string,
         keyChanges.push({ task_id: t.id, old_key: t.key, new_key: key });
         tx.appendEvent("task.updated", { type: "task", id: t.id }, { task_id: t.id, changed: { key, renamed_from: base }, cause: "sync.prefix" });
       }
-      const summary = `Project ${project.name} now uses prefix ${next} because another Mac already uses ${String(contested)}. You can rename it in project settings.`;
+      const summary = `Project ${project.name} now uses prefix ${next} because another ${THIS_HOST} already uses ${String(contested)}. You can rename it in project settings.`;
       raiseAttention(tx as unknown as DomainTx, {
         scope: "host",
         agent_id: null,

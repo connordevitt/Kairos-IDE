@@ -4,6 +4,7 @@
 // mirrored agent never carries a live status, runtime, or attach key of its own: the owner is the
 // only host that may claim a live process (the M12 and Focus Queue rule M21 keeps).
 import type { MirrorAgent, MirrorHost, MirrorSession } from "./queries.js";
+import { THIS_HOST } from "@kairos/domain/host";
 
 /** The owner tag on every mirrored row (identity.schema.json HostTag). */
 export type HostTag = {
@@ -23,7 +24,7 @@ export type HostTag = {
 /** What this host knows about one other Mac right now. */
 export type PeerHostState = { host_id: string; label: string; online: boolean; last_seen: string | null };
 
-export const UNKNOWN_HOST_LABEL = "another Mac";
+export const UNKNOWN_HOST_LABEL = `another ${THIS_HOST}`;
 
 /** Merge the known hosts (peer_hosts and mirror owners) with the live links. */
 export function hostStates(known: readonly MirrorHost[], online: readonly { hostId: string; label: string }[]): Map<string, PeerHostState> {

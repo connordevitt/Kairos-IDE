@@ -19,6 +19,7 @@ import {
 } from "@kairos/domain/qchat";
 import { errorCode } from "../api/analytics.js";
 import { uuidv7 } from "../uuid.js";
+import { remoteHost } from "@kairos/domain/host";
 
 /** Under the bridge's 10 s request timeout, and kairosd's 8000 ms cap. */
 export const QCHAT_WAIT_MS = 8_000;
@@ -229,7 +230,7 @@ export function qchatNote(error: unknown): { text: string; stop: boolean } {
   switch (errorCode(error)) {
     case "E_UNKNOWN_TYPE": return { text: "This kairosd has no QChat. Update Kairos to use QChat.", stop: true };
     case "E_IPC_DENIED": return { text: "This Kairos app does not pass QChat requests to kairosd. Update Kairos to use QChat.", stop: true };
-    case "E_ROLE_FORBIDDEN": case "E_ACCESS_LEVEL": return { text: "QChat runs only in the Kairos app on the Mac that runs kairosd.", stop: true };
+    case "E_ROLE_FORBIDDEN": case "E_ACCESS_LEVEL": return { text: `QChat runs only in the Kairos app on the ${remoteHost()} that runs kairosd.`, stop: true };
     default: return { text: "Kairos is not connected to kairosd. QChat reconnects on its own.", stop: false };
   }
 }

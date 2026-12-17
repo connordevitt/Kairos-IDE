@@ -4,6 +4,7 @@
 import { isAppVariant, type TailscaleBinary } from "./locate.js";
 import { normalizeTarget, type ServeRoute } from "./serve.js";
 import type { TailscaleStatus } from "./status.js";
+const THIS_HOST = process.platform === "darwin" ? "Mac" : process.platform === "win32" ? "PC" : "computer";
 
 export type CheckId =
   | "tailscale_installed"
@@ -46,7 +47,7 @@ const RULES: Rule[] = [
     id: "tailscale_installed",
     title: "Tailscale is installed",
     ok: ({ bin }) => (bin === null ? null : `Tailscale is installed (${bin.variant})`),
-    fail: () => ({ summary: "Tailscale is not installed on this Mac", fix: { kind: "open_url", label: "Download Tailscale", value: DOWNLOAD_URL } }),
+    fail: () => ({ summary: `Tailscale is not installed on this ${THIS_HOST}`, fix: { kind: "open_url", label: "Download Tailscale", value: DOWNLOAD_URL } }),
   },
   {
     id: "daemon_running",
@@ -64,18 +65,18 @@ const RULES: Rule[] = [
     fail: (input) => ({
       summary:
         input.status?.backendState === "Stopped"
-          ? "Tailscale is disconnected on this Mac"
+          ? `Tailscale is disconnected on this ${THIS_HOST}`
           : input.status?.backendState === "NeedsMachineAuth"
-            ? "This Mac is waiting for approval in the Tailscale admin console"
-            : "This Mac is not signed in to Tailscale",
+            ? `This ${THIS_HOST} is waiting for approval in the Tailscale admin console`
+            : `This ${THIS_HOST} is not signed in to Tailscale`,
       fix: appLike(input) ? openApp : { kind: "copy_command", label: "Copy command", value: "tailscale up" },
     }),
   },
   {
     id: "node_online",
     title: "Connected to the tailnet",
-    ok: ({ status }) => (status !== null && status.backendState === "Running" && status.online ? "This Mac is connected to Tailscale" : null),
-    fail: () => ({ summary: "This Mac is not connected to Tailscale", fix: null }),
+    ok: ({ status }) => (status !== null && status.backendState === "Running" && status.online ? `This ${THIS_HOST} is connected to Tailscale` : null),
+    fail: () => ({ summary: `This ${THIS_HOST} is not connected to Tailscale`, fix: null }),
   },
   {
     id: "magicdns",
@@ -91,10 +92,10 @@ const RULES: Rule[] = [
   },
   {
     id: "not_tagged",
-    title: "This Mac is not a tagged device",
+    title: `This ${THIS_HOST} is not a tagged device`,
     // Serve sends no identity headers for tagged nodes, so the owner-only filter would refuse everyone.
-    ok: ({ status }) => (status !== null && !status.tagged ? "This Mac belongs to a person, not a tag" : null),
-    fail: () => ({ summary: "This Mac is a tagged device, so Tailscale cannot say who is connecting", fix: { kind: "open_url", label: "Open Machines", value: ADMIN_MACHINES_URL } }),
+    ok: ({ status }) => (status !== null && !status.tagged ? `This ${THIS_HOST} belongs to a person, not a tag` : null),
+    fail: () => ({ summary: `This ${THIS_HOST} is a tagged device, so Tailscale cannot say who is connecting`, fix: { kind: "open_url", label: "Open Machines", value: ADMIN_MACHINES_URL } }),
   },
   {
     id: "port_available",

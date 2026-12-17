@@ -13,6 +13,7 @@ import type { KairosBridge } from "../bridge-types.js";
 import type { Access } from "../gateway.js";
 import { ageSince, StatusLine, useNow } from "./common.js";
 import { TerminalPane, type ControlState, type TerminalHandle } from "./TerminalPane.js";
+import { remoteHost } from "@kairos/domain/host";
 
 export const KEYS: readonly { label: string; bytes: string; aria: string }[] = [
   { label: "Esc", bytes: "\x1b", aria: "Escape" },
@@ -63,8 +64,8 @@ function useMarkViewed(bridge: KairosBridge, records: readonly AttentionRecord[]
 }
 
 const CONTROL_NOTICE: Partial<Record<ControlState, string>> = {
-  "held-elsewhere": "Your Mac is using this terminal.",
-  returned: "Control returned to your Mac.",
+  get "held-elsewhere"() { return `Your ${remoteHost()} is using this terminal.`; },
+  get returned() { return `Control returned to your ${remoteHost()}.`; },
   unavailable: "Typing is not available for this terminal.",
 };
 
@@ -126,7 +127,7 @@ export function AgentScreen(props: {
                   <button className="link" onClick={() => terminal.current?.release()}>Give control back</button>
                 </>
               ) : control === "held-elsewhere" ? (
-                <button className="primary wide" onClick={() => terminal.current?.takeControl(true)}>Take over from your Mac</button>
+                <button className="primary wide" onClick={() => terminal.current?.takeControl(true)}>Take over from your {remoteHost()}</button>
               ) : (
                 <button className="primary wide" disabled={control === "requesting" || control === "unavailable" || props.linkGeneration === null} onClick={() => terminal.current?.takeControl(false)}>
                   {control === "requesting" ? "Taking control…" : "Take control"}

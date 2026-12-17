@@ -19,6 +19,7 @@ import { EXIT, type ExitCode, KspRequestError } from "./errors.js";
 import { type Io, printResult } from "./render.js";
 import { runMutation } from "./runner.js";
 import type { WorkspaceDeps } from "./workspace.js";
+import { THIS_HOST } from "@kairos/domain/host";
 
 export const SCHEDULE_USAGE = `  kairos schedule add <TASK> <title> <prompt> --in <minutes> | --at "<HH:mm|yyyy-MM-dd HH:mm|ISO 8601>"
                       [--every <minutes>] [--provider <claude|codex|kimi|copilot|gemini|antigravity>]
@@ -36,7 +37,7 @@ export const SCHEDULE_USAGE = `  kairos schedule add <TASK> <title> <prompt> --i
   kairos schedule list [<TASK>] [--json]
   kairos schedule cancel <ID>
   kairos schedule retime <ID> --in <minutes> | --at "<time>"
-                      (<TASK> is a task key or task_id; times are this Mac's zone)`;
+                      (<TASK> is a task key or task_id; times are this ${THIS_HOST}'s zone)`;
 
 export type ScheduleDeps = WorkspaceDeps & {
   findTask(connection: Connection, value: string): Promise<Record<string, unknown>>;
@@ -168,7 +169,7 @@ function listLines(all: Schedule[], zone?: string): string[] {
 function buildLines(builds: TimelineBuildInput[], now: number, zone = processTimeZone()): string[] {
   if (builds.length === 0) return [];
   const reasons = new Set(builds.filter((b) => b.why !== null).map((b) => b.id));
-  return ["", "heavy builds on this Mac (one at a time)", ...buildJobs(builds, now).flatMap((job) => [
+  return ["", `heavy builds on this ${THIS_HOST} (one at a time)`, ...buildJobs(builds, now).flatMap((job) => [
     `  ${buildStateText(job.build!).padEnd(20)} ${buildTimesText(job, job.anchor, zone).padEnd(34)} ${job.title}  (${job.build!.who})`,
     // Without a reason the job's detail is its task's title, which is no answer to "why".
     ...(reasons.has(job.source.id) ? [`    why         ${job.detail}`] : []),

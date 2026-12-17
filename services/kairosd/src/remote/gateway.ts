@@ -27,6 +27,7 @@ import { canonicalJwk, publicJwk, randomToken, sameSecret, thumbprint, verifySig
 import { peerTicketMessage, verifyEs256 } from "./peer/crypto.js";
 import { deviceOf, type DeviceRecord, type RemoteStore } from "./store.js";
 import { CLOSE, KspFrameSplitter, WebSocketConnection, acceptKey, validKey } from "./websocket.js";
+import { THIS_HOST } from "@kairos/domain/host";
 
 /** Where the gateway is published right now; null while it is not (every request then gets 503). */
 export type Publication = { dnsName: string; httpsPort: number; ownerLogin: string | null; ownerOnly: boolean };
@@ -276,7 +277,7 @@ export class RemoteGateway {
       return { status: 403, title: "Tailscale identity required", text: "This request did not come through Tailscale from a signed-in user (a tagged device or a public Funnel cannot reach Kairos)." };
     }
     if (p.ownerOnly && login !== p.ownerLogin) {
-      return { status: 403, title: "Not this Mac's owner", text: "Only the Tailscale account signed in on this Mac can reach Kairos. Turn on \"Allow other people on my tailnet\" in the Mac's Remote access settings to change that." };
+      return { status: 403, title: `Not this ${THIS_HOST}'s owner`, text: `Only the Tailscale account signed in on this ${THIS_HOST} can reach Kairos. Turn on "Allow other people on my tailnet" in the ${THIS_HOST}'s Remote access settings to change that.` };
     }
     const origin = req.headers.origin;
     if (write && origin !== `https://${expected}` && !isAppOrigin(origin)) return { status: 403, title: "Cross-site request refused", text: "Kairos accepts changes only from its own page." };
@@ -398,9 +399,9 @@ export class RemoteGateway {
     const label = typeof body["label"] === "string" ? body["label"].trim().slice(0, 64) : "";
     if (typeof body["code"] !== "string" || key === null || label.length === 0) return fail(400, "E_PAIRING_INVALID", "send code, a P-256 public_key_jwk, and a label");
     const outcome = await this.#options.store.pairComplete({ code: body["code"], public_key_jwk: canonicalJwk(key), key_thumbprint: thumbprint(key), label, tailscale_login: login, tailscale_node: null });
-    if (outcome.outcome === "invalid") return fail(400, "E_PAIRING_INVALID", "That code is not right. Check it on your Mac.");
+    if (outcome.outcome === "invalid") return fail(400, "E_PAIRING_INVALID", `That code is not right. Check it on your ${THIS_HOST}.`);
     if (outcome.outcome === "expired") {
-      return fail(410, "E_PAIRING_EXPIRED", outcome.state === "burned" ? "Too many tries. Make a new code." : "This code expired. Make a new one on your Mac.");
+      return fail(410, "E_PAIRING_EXPIRED", outcome.state === "burned" ? "Too many tries. Make a new code." : `This code expired. Make a new one on your ${THIS_HOST}.`);
     }
     const device = deviceOf(outcome.device);
     this.#options.paired(device);
@@ -412,8 +413,8 @@ export class RemoteGateway {
   async #liveDevice(deviceId: unknown): Promise<DeviceRecord> {
     if (typeof deviceId !== "string") throw new HttpRefusal(400, "E_PAIRING_INVALID", "device_id is required");
     const device = await this.#options.device(deviceId);
-    if (device === null) throw new HttpRefusal(401, "E_PAIRING_INVALID", "this device is not paired; pair it again from your Mac");
-    if (device.revoked_at !== null) throw new HttpRefusal(401, "E_DEVICE_REVOKED", "This device's access was removed. Pair again from your Mac.");
+    if (device === null) throw new HttpRefusal(401, "E_PAIRING_INVALID", `this device is not paired; pair it again from your ${THIS_HOST}`);
+    if (device.revoked_at !== null) throw new HttpRefusal(401, "E_DEVICE_REVOKED", `This device's access was removed. Pair again from your ${THIS_HOST}.`);
     return device;
   }
 
@@ -464,7 +465,7 @@ export class RemoteGateway {
   async #peerRoute(path: string, body: Record<string, unknown>, login: string): Promise<object> {
     const hooks = this.#peerHooks();
     const origin = this.origin();
-    if (hooks === null || origin === null) throw new HttpRefusal(404, "E_NOT_FOUND", "sync is off on this Mac");
+    if (hooks === null || origin === null) throw new HttpRefusal(404, "E_NOT_FOUND", `sync is off on this ${THIS_HOST}`);
     if (path === "/api/peer/join") {
       const now = this.#now();
       if (this.#joinTries.count(now) >= this.#limits.pairFailuresPerMinute) throw new HttpRefusal(429, "E_TOO_MANY_REQUESTS", "too many join requests; wait a minute");
@@ -486,7 +487,7 @@ export class RemoteGateway {
     if (typeof hostId !== "string" || hostId.length === 0 || hostId.length > 64) throw new HttpRefusal(400, "E_INVALID_ARGUMENT", "host_id is required");
     const member = hooks.member(hostId);
     // One answer for unknown, unapproved, and revoked hosts: nothing past .well-known.
-    if (member === null) throw new HttpRefusal(401, "E_DEVICE_REVOKED", "this Mac is not an approved member of the peer set");
+    if (member === null) throw new HttpRefusal(401, "E_DEVICE_REVOKED", `this ${THIS_HOST} is not an approved member of the peer set`);
     const id = peerSocketId(hostId);
     this.#rate(id);
     if (path === "/api/peer/challenge") {
@@ -505,7 +506,7 @@ export class RemoteGateway {
       if (held === undefined || held.peer !== true || held.deviceId !== id || held.expires <= this.#now()) throw new HttpRefusal(401, "E_PAIRING_INVALID", "that challenge is unknown or expired; ask for a new one");
       if (!verifyEs256(member.publicKeyJwk, peerTicketMessage(origin, hostId, challenge), signature)) {
         this.#options.trace("remote.peer.bad_signature", { host: hostId });
-        throw new HttpRefusal(401, "E_PAIRING_INVALID", "the signature does not match this Mac's host key");
+        throw new HttpRefusal(401, "E_PAIRING_INVALID", `the signature does not match this ${THIS_HOST}'s host key`);
       }
       this.#prune(this.#tickets);
       const ticket = randomToken();

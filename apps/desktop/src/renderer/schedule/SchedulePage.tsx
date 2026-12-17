@@ -22,6 +22,7 @@ import { clipText, Lane, type ClipHandlers, type ClipState } from "./Lane.js";
 import { arrange, METRICS } from "./layout.js";
 import { readSchedulePrefs, saveSchedulePrefs, type SchedulePrefs } from "./prefs.js";
 import { Grid, Ruler } from "./Ruler.js";
+import { remoteHost } from "@kairos/domain/host";
 
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
@@ -279,7 +280,7 @@ export function ScheduleView(props: Props & { now: number }) {
     { label: "All projects", checked: prefs.allProjects, onSelect: () => changeScope(true) },
   ];
   const zoneItems = (): MenuItem[] => [
-    { label: `This Mac · ${zoneLabel(macZone, now)}`, checked: prefs.zone === "", onSelect: () => setPrefs({ zone: "" }) },
+    { label: joinDisplayParts([`This ${remoteHost()}`, zoneLabel(macZone, now)]), checked: prefs.zone === "", onSelect: () => setPrefs({ zone: "" }) },
     { kind: "separator" },
     ...ZONE_CHOICES.map((id): MenuItem => ({ label: joinDisplayParts([id.replaceAll("_", " "), zoneLabel(id, now)]), checked: prefs.zone === id, onSelect: () => setPrefs({ zone: id }) })),
   ];
@@ -320,7 +321,7 @@ export function ScheduleView(props: Props & { now: number }) {
           <div className="sch-row sch-ruler-row">
             <div className="sch-head sch-zone-head" style={{ height: METRICS.rulerHeight }}>
               <span className="sch-zone-title">Times in {zoneShortName(now, zone)}</span>
-              <span className="sch-zone-sub">{prefs.zone === "" ? zoneLabel(zone, now) : `This Mac: ${zoneLabel(macZone, now)}`}</span>
+              <span className="sch-zone-sub">{prefs.zone === "" ? zoneLabel(zone, now) : `This ${remoteHost()}: ${zoneLabel(macZone, now)}`}</span>
             </div>
             <Ruler window={win} visible={visibleRange} pxPerMs={pxPerMs} now={now} zone={zone} width={contentWidth} />
           </div>
@@ -387,7 +388,7 @@ export function ScheduleView(props: Props & { now: number }) {
           </label>
           <span className="sch-spacer" />
           <MenuButton className="sch-menu" align="end" label={<><IconGlobe /> {zoneLabel(zone, now)}</>} ariaLabel={`Time zone, ${zoneLabel(zone, now)}`}
-            title="Show times in another zone. Jobs still run on this Mac's clock." items={zoneItems} />
+            title={`Show times in another zone. Jobs still run on this ${remoteHost()}'s clock.`} items={zoneItems} />
         </div>
       </div>
       {data.unsupported ? <div className="sch-note" role="note">{UNSUPPORTED_TEXT}</div> : null}

@@ -10,6 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryDeviceStore } from "@kairos/remote-web/client";
 import { firstPairLink, NativeSession } from "../dist/renderer/mobile/native-session.js";
 import { PairWithMac, RevokedNotice } from "../dist/renderer/mobile/NativeRoot.js";
+import { THIS_HOST } from "@kairos/domain/host";
 
 const GATEWAY = "https://mac.example-tailnet.ts.net:8443";
 const LINK = `kairos://pair?gateway=${GATEWAY}#c=K7QM-2XRD`;
@@ -169,7 +170,7 @@ test("the pair screen shows the Mac, the prefilled code, the phone's name, and P
   const html = renderToStaticMarkup(createElement(PairWithMac, {
     request: { gateway: GATEWAY, code: "K7QM-2XRD", mac: "mac" }, pairedWith: null, defaultLabel: "iPhone", pair: async () => {}, onCancel() {},
   }));
-  assert.match(html, /<h1>Pair with your Mac<\/h1>/);
+  assert.match(html, new RegExp(String.raw`<h1>Pair with your ${THIS_HOST}<\/h1>`));
   assert.match(html, /<p class="m-native-mac">mac<\/p>/);
   assert.match(html, /class="m-pair-code"[^>]*value="K7QM-2XRD"/);
   assert.match(html, /value="iPhone"/);
@@ -182,5 +183,5 @@ test("the pair screen shows the Mac, the prefilled code, the phone's name, and P
   assert.match(replacing, /This phone is paired with old-mac\. Pairing replaces it\./);
   assert.match(replacing, /class="m-pair-code"[^>]*value=""/);
   assert.match(replacing, /type="submit" disabled="">Pair</, "no code, no Pair");
-  assert.match(renderToStaticMarkup(createElement(RevokedNotice, { onOk() {} })), /This device&#x27;s access was removed\. Pair again from your Mac\./);
+  assert.match(renderToStaticMarkup(createElement(RevokedNotice, { onOk() {} })), new RegExp(String.raw`This device&#x27;s access was removed\. Pair again from your ${THIS_HOST}\.`));
 });

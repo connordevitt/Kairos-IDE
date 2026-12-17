@@ -6,6 +6,7 @@ import type { KairosBridge } from "../bridge.js";
 import { scheduleBody, type ReportKind, type ReportSchedule } from "./reports.js";
 import type { Build, Outcome, Schedule, ScheduleRun } from "../schedule/contract.js";
 import { uuidv7 } from "../uuid.js";
+import { remoteHost } from "@kairos/domain/host";
 
 /**
  * schedule.list's bounds. The Rust relay closes the app's whole control connection for any frame
@@ -33,7 +34,7 @@ export function scheduleErrorText(error: unknown): string {
   switch (code) {
     case "E_UNKNOWN_TYPE": return "This kairosd has no schedules. Update Kairos to use them.";
     case "E_IPC_DENIED": return "This Kairos app does not pass schedule requests to kairosd yet. Update Kairos to use them.";
-    case "E_ROLE_FORBIDDEN": case "E_ACCESS_LEVEL": case "E_READ_ONLY": return "This connection cannot change schedules. Use the Kairos app on this Mac.";
+    case "E_ROLE_FORBIDDEN": case "E_ACCESS_LEVEL": case "E_READ_ONLY": return `This connection cannot change schedules. Use the Kairos app on this ${remoteHost()}.`;
     case "E_CONFLICT": return `The schedule already ran or changed: ${message}`;
     case "E_INVALID_ARGUMENT": return `kairosd refused the request: ${message}`;
     case "E_DAEMON_UNAVAILABLE": return `Kairos is not connected to kairosd: ${message}`;

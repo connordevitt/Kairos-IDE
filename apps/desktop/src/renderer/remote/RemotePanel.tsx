@@ -9,6 +9,7 @@ import { PairModal } from "./PairModal.js";
 import { ACCESS_LABEL, ago, deviceMeta, displayChecks, liveLine } from "./format.js";
 import { activeDevices, type RemoteStore, type RemoteView } from "./store.js";
 import type { Access, Check, Fix } from "./types.js";
+import { remoteHost } from "@kairos/domain/host";
 
 export type ProjectRef = { project_id: string; name: string };
 
@@ -16,7 +17,7 @@ const CHECK_ICON: Record<Check["state"], string> = { ok: "✓", fail: "✕", pen
 const CHECK_WORD: Record<Check["state"], string> = { ok: "passed", fail: "failed", pending: "checking", skipped: "skipped" };
 
 export const CT_NOTICE =
-  "Turning on HTTPS certificates publishes this Mac's tailnet name (for example mac.tailnet.ts.net) in public Certificate Transparency logs. Your files and traffic stay private.";
+  `Turning on HTTPS certificates publishes this ${remoteHost()}'s tailnet name (for example mac.tailnet.ts.net) in public Certificate Transparency logs. Your files and traffic stay private.`;
 
 export function useRemoteView(store: RemoteStore): RemoteView {
   return useSyncExternalStore((notify) => store.subscribe(notify), () => store.current, () => store.current);
@@ -270,13 +271,13 @@ export function RemotePanel(props: {
             </div>
             <div className="remote-adv-row">
               <input id="remote-keep-awake" type="checkbox" checked={status.keep_awake} disabled={view.saving} onChange={(e) => void store.configure({ keep_awake: e.target.checked })} />
-              <label htmlFor="remote-keep-awake">Keep this Mac awake while remote access is on</label>
+              <label htmlFor="remote-keep-awake">Keep this {remoteHost()} awake while remote access is on</label>
             </div>
             <div className="remote-adv-row">
               <input id="remote-others" type="checkbox" checked={!status.owner_only} disabled={view.saving} onChange={(e) => void store.configure({ owner_only: !e.target.checked })} />
               <label htmlFor="remote-others">Allow other people on my tailnet</label>
             </div>
-            <div className="remote-adv-warn">Anyone you share this Mac with on Tailscale could pair if they see a code.</div>
+            <div className="remote-adv-warn">Anyone you share this {remoteHost()} with on Tailscale could pair if they see a code.</div>
           </details>
         </section>
       </div>

@@ -12,6 +12,7 @@ import { OsNotifier, clickTarget } from "../dist/renderer/notifications/os-notif
 import { NotificationSettings } from "../dist/renderer/queue/NotificationSettings.js";
 import { NotificationsSection } from "../dist/renderer/mobile/SettingsScreen.js";
 import { tauriNotifications } from "../dist/renderer/bridge/tauri.js";
+import { THIS_HOST } from "@kairos/domain/host";
 
 const TASK = "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708193";
 const AGENT = "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708194";
@@ -166,12 +167,12 @@ test("the Tauri notifications host sends banners to notification_show and binds 
 test("Settings › Notifications: a row per class, a column per channel, email and iMessage off until configured", () => {
   const html = renderToStaticMarkup(createElement(NotificationSettings, { settings: { ...NOTIFY_DEFAULTS }, disabled: false, change() {} }));
   // KAI-127: the turn-end class reads as what it now means, ready for review.
-  for (const label of ["Completed with evidence", "Blocked or waiting on you", "Ready for review: a turn ended", "Attention requested and Kairos faults", "This Mac", "Email", "iMessage", "Kairos SMTP"]) {
+  for (const label of ["Completed with evidence", "Blocked or waiting on you", "Ready for review: a turn ended", "Attention requested and Kairos faults", `This ${THIS_HOST}`, "Email", "iMessage", "Kairos SMTP"]) {
     assert.ok(html.includes(label), label);
   }
   const box = (label) => new RegExp(`<input type="checkbox" aria-label="${label}"[^>]*>`).exec(html)?.[0] ?? "";
-  assert.match(box("Completed with evidence: This Mac"), /checked/);
-  assert.doesNotMatch(box("Attention requested and Kairos faults: This Mac"), /checked/);
+  assert.match(box(`Completed with evidence: This ${THIS_HOST}`), /checked/);
+  assert.doesNotMatch(box(`Attention requested and Kairos faults: This ${THIS_HOST}`), /checked/);
   assert.match(box("Completed with evidence: Email"), /disabled/);
   assert.match(box("Completed with evidence: iMessage"), /disabled/);
   const configured = renderToStaticMarkup(createElement(NotificationSettings, { settings: { ...NOTIFY_DEFAULTS, "notify.imessage.to": "+15555550123", [notifyKey("completed", "imessage")]: true }, disabled: false, change() {} }));

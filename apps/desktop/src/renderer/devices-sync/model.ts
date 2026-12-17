@@ -4,12 +4,13 @@
 import { ago } from "../remote/format.js";
 import { emptyCell } from "./parse.js";
 import type { CatalogProject, Cell, Host, Peers, PhoneDevice, RowState, SyncStatus } from "./types.js";
+import { remoteHost, remoteHostPlural } from "@kairos/domain/host";
 
 /** M21 section 5.2's skew limit `[Proposed]`: past it, the header warns. Display only, not a gate. */
 export const SKEW_WARN_MS = 5 * 60_000;
 
 /** This Mac first, then the other Macs by name, then phones (each names the Mac it is paired with). */
-export function columns(status: SyncStatus | null, phones: readonly PhoneDevice[], thisLabel = "This Mac"): Host[] {
+export function columns(status: SyncStatus | null, phones: readonly PhoneDevice[], thisLabel = `This ${remoteHost()}`): Host[] {
   const hosts = status?.hosts ?? [];
   const self = hosts.find((h) => h.kind === "this" || h.hostId === status?.hostId) ?? null;
   const me: Host = self !== null ? { ...self, kind: "this" } : {
@@ -121,7 +122,7 @@ export function cellText(cell: Cell, now: number): CellText {
 export function headerFacts(host: Host, me: Host, now: number): { text: string; tone?: "warn" | "off" | "ok" }[] {
   const facts: { text: string; tone?: "warn" | "off" | "ok" }[] = [];
   if (host.kind === "phone") {
-    facts.push({ text: `Paired with ${host.pairedWith ?? "this Mac"}` });
+    facts.push({ text: `Paired with ${host.pairedWith ?? `this ${remoteHost()}`}` });
     facts.push(host.online === true ? { text: "Connected now", tone: "ok" } : { text: `Last seen ${ago(host.lastSeenAt, now)}`, tone: "off" });
     return facts;
   }
@@ -171,7 +172,7 @@ export function syncPill(peers: Peers | null, peersRow: RowState, status: SyncSt
   if (peers.phase === "starting") return { text: "Syncing…", tone: "busy" };
   const offline = macs.filter((h) => h.online === false);
   if (offline.length === 1) return { text: `${offline[0]!.label} offline`, tone: "off" };
-  if (offline.length > 1) return { text: `${offline.length} Macs offline`, tone: "off" };
+  if (offline.length > 1) return { text: `${offline.length} ${remoteHostPlural()} offline`, tone: "off" };
   // R3 L4-m1: "Synced" only with L1's sync.status behind it; without it, say only that sync is on.
   return status === null ? { text: "Sync on", tone: "ok" } : { text: "Synced", tone: "ok" };
 }
@@ -181,10 +182,10 @@ export function syncLiveLine(peers: Pick<Peers, "enabled" | "phase" | "peerSetId
   if (peers.phase === "stopping") return "Turning off sync…";
   if (!peers.enabled) return peers.phase === "off" ? "Off" : "Turning off sync…";
   switch (peers.phase) {
-    case "on": return peers.peerSetId === null ? "On, no other Macs yet" : "On";
+    case "on": return peers.peerSetId === null ? `On, no other ${remoteHostPlural()} yet` : "On";
     case "starting": return "Starting…";
-    case "paused": return "Paused until every Mac runs the same sync version";
-    case "degraded": return "On, but your other Macs cannot reach this one. Check Remote access.";
+    case "paused": return `Paused until every ${remoteHost()} runs the same sync version`;
+    case "degraded": return `On, but your other ${remoteHostPlural()} cannot reach this one. Check Remote access.`;
     case "off": return "Starting…";
   }
 }

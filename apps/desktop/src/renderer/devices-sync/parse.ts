@@ -5,6 +5,7 @@ import type {
   CatalogHost, CatalogProject, Cell, CellKind, ConflictFile, GithubState, Host, JoinableSet, MyJoin, PendingJoin, Peers,
   PhoneDevice, ProposedRepo, Repository, SyncPhase, SyncStatus,
 } from "./types.js";
+import { capital, remoteHost } from "@kairos/domain/host";
 
 type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Rec) : null);
@@ -32,7 +33,7 @@ function parseHost(v: unknown): Host | null {
   return {
     hostId,
     kind: bool(r["self"]) === true ? "this" : "mac",
-    label: str(r["label"]) ?? "Mac",
+    label: str(r["label"]) ?? capital(remoteHost()),
     model: str(r["model"]),
     online: bool(r["online"]),
     lastSeenAt: str(r["last_seen_at"]),
@@ -163,7 +164,7 @@ export function parsePeers(body: unknown): Peers | null {
     const joinId = str(j?.["join_id"]);
     const code = str(j?.["code"]);
     if (j === null || joinId === null || code === null || (j["state"] !== undefined && j["state"] !== "pending")) return [];
-    return [{ joinId, attentionId: str(j["attention_id"]), hostId: str(j["host_id"]) ?? "", label: str(j["label"]) ?? "A Mac", model: str(j["model"]), code, requestedAt: str(j["created_at"]) }];
+    return [{ joinId, attentionId: str(j["attention_id"]), hostId: str(j["host_id"]) ?? "", label: str(j["label"]) ?? `A ${remoteHost()}`, model: str(j["model"]), code, requestedAt: str(j["created_at"]) }];
   });
   return {
     ...parsePeerState({ ...r, member }, null),

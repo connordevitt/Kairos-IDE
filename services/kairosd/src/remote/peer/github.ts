@@ -5,6 +5,7 @@
 import { delimiter } from "node:path";
 import { findGh, Gh, GitError, gitChildEnvironment } from "@kairos/git";
 import { candidateDirs, SYSTEM_DIRS } from "../../launch/resolve-binary.js";
+import { THIS_HOST_PLURAL } from "@kairos/domain/host";
 
 export type GithubAccount = {
   state: "signed_in" | "signed_out" | "missing" | "failed";
@@ -13,7 +14,7 @@ export type GithubAccount = {
   guidance: string | null;
 };
 
-export const SIGN_IN_GUIDANCE = "Sign in to GitHub: install the GitHub CLI (gh) if needed, then run `gh auth login` in Terminal, with the account your other Macs use.";
+export const SIGN_IN_GUIDANCE = `Sign in to GitHub: install the GitHub CLI (gh) if needed, then run \`gh auth login\` in Terminal, with the account your other ${THIS_HOST_PLURAL} use.`;
 const MISSING_GUIDANCE = "Sign in to GitHub: install the GitHub CLI (`brew install gh`), then run `gh auth login` in Terminal.";
 export const GITHUB_MAX_AGE_MS = 10 * 60_000;
 /** A failed or signed-out reading is retried sooner, so signing in shows up within a minute. */

@@ -12,6 +12,7 @@ import { BIN, KspClient, PROTOCOL, kspRegistry, type KspEvent, type KspRegistry,
 import type { HostKey } from "../../sync/contract.js";
 import { peerTicketMessage } from "./crypto.js";
 import type { PeerBinaryFrame, PeerHandle, PeerLinks } from "./contract.js";
+import { THIS_HOST } from "@kairos/domain/host";
 
 /** Where and how to reach one member's gateway. Production: `https://<dns>:<port>`, every value equal. */
 export type PeerRoute = {
@@ -335,9 +336,9 @@ export class PeerDialer implements PeerLinks {
 
   async #connect(target: DialTarget): Promise<Link> {
     const self = this.#o.self();
-    if (self === null) throw new Error("this Mac has no host key yet");
+    if (self === null) throw new Error(`this ${THIS_HOST} has no host key yet`);
     const route = await this.#o.route(target.hostId);
-    if (route === null) throw Object.assign(new Error("the Mac is not reachable on the tailnet now"), { code: "E_UNREACHABLE" });
+    if (route === null) throw Object.assign(new Error(`the ${THIS_HOST} is not reachable on the tailnet now`), { code: "E_UNREACHABLE" });
     const { challenge } = (await this.#post(route, "/api/peer/challenge", { host_id: self.hostId })) as { challenge: string };
     const signature = self.key.sign(peerTicketMessage(route.origin, self.hostId, challenge));
     const { ticket } = (await this.#post(route, "/api/peer/ticket", { host_id: self.hostId, challenge, signature })) as { ticket: string };

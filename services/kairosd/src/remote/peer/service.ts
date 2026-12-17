@@ -20,6 +20,7 @@ import { PeerDiscovery, type Located } from "./discovery.js";
 import { GithubIdentity, type GithubAccount } from "./github.js";
 import { PeerDialer, type PeerRoute } from "./links.js";
 import type { PeerHostRow, PeerJoinRow, PeerSettingsRow, PeerStore } from "./store.js";
+import { capital, THIS_HOST, THIS_HOST_PLURAL } from "@kairos/domain/host";
 
 /** L1's host identity (sync/contract.ts HostKey plus the host_id), or null until the engine exists. */
 export interface PeerIdentity {
@@ -206,7 +207,7 @@ export class PeerService {
   }
 
   #label(): string {
-    return label64(this.#o.label?.() ?? (hostname().replace(/\.local$/, "") || "Mac")) || "Mac";
+    return label64(this.#o.label?.() ?? (hostname().replace(/\.local$/, "") || capital(THIS_HOST))) || capital(THIS_HOST);
   }
 
   get enabled(): boolean {
@@ -356,7 +357,7 @@ export class PeerService {
   async #receiveJoin(body: Record<string, unknown>, origin: string): Promise<object> {
     const identity = this.#o.identity();
     const self = this.#selfRow();
-    if (identity === null || self === null) throw new HttpRefusal(409, "E_REFUSED", "this Mac is not a member of a peer set");
+    if (identity === null || self === null) throw new HttpRefusal(409, "E_REFUSED", `this ${THIS_HOST} is not a member of a peer set`);
     const hostId = body["host_id"];
     const label = label64(body["label"]);
     const key = publicJwk(body["public_key_jwk"]);
@@ -367,17 +368,17 @@ export class PeerService {
         || typeof nonce !== "string" || !NONCE.test(nonce) || typeof signature !== "string") {
       throw new HttpRefusal(400, "E_INVALID_ARGUMENT", "send host_id, label, a P-256 public_key_jwk, github_user_id, nonce, and signature");
     }
-    if (hostId === identity.hostId()) throw new HttpRefusal(400, "E_INVALID_ARGUMENT", "a Mac cannot join itself");
+    if (hostId === identity.hostId()) throw new HttpRefusal(400, "E_INVALID_ARGUMENT", `a ${THIS_HOST} cannot join itself`);
     const thumb = thumbprint(key);
     if (!verifyEs256(key, peerJoinMessage(origin, hostId, githubUserId as number, nonce, thumb), signature)) {
       this.#trace("peer.join.bad_signature", { host: hostId });
       throw new HttpRefusal(401, "E_PAIRING_INVALID", "the join signature does not match the key it offers");
     }
     const account = await this.#o.github.read();
-    if (account.user_id === null) throw new HttpRefusal(409, "E_GH_AUTH", "this Mac cannot read its GitHub account now, so it cannot check yours");
+    if (account.user_id === null) throw new HttpRefusal(409, "E_GH_AUTH", `this ${THIS_HOST} cannot read its GitHub account now, so it cannot check yours`);
     if (account.user_id !== githubUserId) {
       this.#trace("peer.join.other_account", { host: hostId });
-      throw new HttpRefusal(403, "E_REFUSED", "this Mac syncs with a different GitHub account; sign in to the same account on both Macs");
+      throw new HttpRefusal(403, "E_REFUSED", `this ${THIS_HOST} syncs with a different GitHub account; sign in to the same account on both ${THIS_HOST_PLURAL}`);
     }
     const memberNonce = newNonce();
     let join: PeerJoinRow;
@@ -436,7 +437,7 @@ export class PeerService {
     const revoked = identity !== null && this.#hosts.some((h) => h.key_thumbprint === identity.key().thumbprint() && h.revoked_at !== null);
     // Not loaded yet (sync off) but loadable: available, and the key is read when sync turns on.
     const note = identity === null && this.#o.loadIdentity === undefined ? NOT_AVAILABLE
-      : revoked ? "Another Mac removed this Mac from the peer set. Join again to sync; that needs a new approval."
+      : revoked ? `Another ${THIS_HOST} removed this ${THIS_HOST} from the peer set. Join again to sync; that needs a new approval.`
       : null;
     return {
       enabled: this.enabled, available: identity !== null || this.#o.loadIdentity !== undefined, note, host_id: identity?.hostId() ?? null, label: this.#label(),
@@ -528,7 +529,7 @@ export class PeerService {
   async joinRequest(body: Record<string, unknown>, role: string): Promise<{ join: PeerJoinView; receipt: Receipt }> {
     const { result, receipt } = await this.#o.store.joinRequest(body, role, async (picked) => {
       let identity = this.#available();
-      if (!this.enabled) return failWith(kspError("E_REFUSED", "turn sync on before joining another Mac"));
+      if (!this.enabled) return failWith(kspError("E_REFUSED", `turn sync on before joining another ${THIS_HOST}`));
       const githubUserId = await this.#signedIn();
       // A member named directly, or any reachable same-account member of the named peer set.
       let hostId = typeof picked["host_id"] === "string" ? picked["host_id"] : null;
@@ -538,19 +539,19 @@ export class PeerService {
         const reading = await this.#o.discovery.scan(0).catch(() => this.#o.discovery.cached());
         const self = identity.hostId();
         const pick = (reading?.hosts ?? []).find((h) => h.online && h.host.peer_set_id === setId && h.host.github_user_id === githubUserId && h.host.host_id !== self);
-        if (pick === undefined) return failWith(kspError("E_NOT_FOUND", "no Mac of that peer set is reachable with sync on; check that one is awake, on Tailscale, and has sync turned on"));
+        if (pick === undefined) return failWith(kspError("E_NOT_FOUND", `no ${THIS_HOST} of that peer set is reachable with sync on; check that one is awake, on Tailscale, and has sync turned on`));
         hostId = pick.host.host_id;
       }
       const located = this.#o.discovery.located(hostId) ?? ((await this.#o.discovery.scan(0)), this.#o.discovery.located(hostId));
-      if (located === null || !located.online) return failWith(kspError("E_NOT_FOUND", "that Mac is not reachable with sync on; check that it is awake, on Tailscale, and has sync turned on"));
-      if (located.host.github_user_id !== githubUserId) return failWith(kspError("E_REFUSED", "that Mac syncs with a different GitHub account; sign in to the same account on both Macs"));
-      if (located.host.peer_set_id === null) return failWith(kspError("E_REFUSED", "that Mac is not in a peer set yet"));
+      if (located === null || !located.online) return failWith(kspError("E_NOT_FOUND", `that ${THIS_HOST} is not reachable with sync on; check that it is awake, on Tailscale, and has sync turned on`));
+      if (located.host.github_user_id !== githubUserId) return failWith(kspError("E_REFUSED", `that ${THIS_HOST} syncs with a different GitHub account; sign in to the same account on both ${THIS_HOST_PLURAL}`));
+      if (located.host.peer_set_id === null) return failWith(kspError("E_REFUSED", `that ${THIS_HOST} is not in a peer set yet`));
       // A Mac another member revoked does not learn it (its links are gone), so asking a Mac of its
       // own set again is a rejoin; only a live link proves it is still a member.
-      if (this.#dialer.connected(hostId)) return failWith(kspError("E_REFUSED", "that Mac is already in this Mac's peer set"));
+      if (this.#dialer.connected(hostId)) return failWith(kspError("E_REFUSED", `that ${THIS_HOST} is already in this ${THIS_HOST}'s peer set`));
       const self = identity.hostId();
       if (located.host.peer_set_id !== this.#settings.peer_set_id && this.#liveMembers().some((h) => h.host_id !== self)) {
-        return failWith(kspError("E_REFUSED", "this Mac already syncs with other Macs; remove it from that peer set (or turn their sync off) before joining another"));
+        return failWith(kspError("E_REFUSED", `this ${THIS_HOST} already syncs with other ${THIS_HOST_PLURAL}; remove it from that peer set (or turn their sync off) before joining another`));
       }
       // A key another member revoked never comes back: rejoining needs a new one.
       if (this.#hosts.some((h) => h.key_thumbprint === identity.key().thumbprint() && h.revoked_at !== null)) {
@@ -579,7 +580,7 @@ export class PeerService {
       const memberKey = publicJwk(member?.public_key_jwk);
       const memberNonce = answer["member_nonce"];
       if (member?.host_id !== hostId || memberKey === null || typeof memberNonce !== "string" || !NONCE.test(memberNonce) || typeof answer["join_id"] !== "string" || typeof answer["expires_at"] !== "string") {
-        return failWith(kspError("E_REFUSED", "the other Mac answered the join request with something Kairos cannot use"));
+        return failWith(kspError("E_REFUSED", `the other ${THIS_HOST} answered the join request with something Kairos cannot use`));
       }
       return {
         join_id: answer["join_id"], host_id: identity.hostId(), label: this.#label(), public_key_jwk: canonicalJwk(key.publicJwk()), key_thumbprint: key.thumbprint(),
@@ -599,12 +600,12 @@ export class PeerService {
         method: "POST", headers: { "Content-Type": "application/json", Origin: route.origin, ...route.headers }, body: JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(10_000),
       });
     } catch (error) {
-      return failWith(kspError("E_NOT_FOUND", `the other Mac did not answer: ${(error as Error).message.slice(0, 200)}`));
+      return failWith(kspError("E_NOT_FOUND", `the other ${THIS_HOST} did not answer: ${(error as Error).message.slice(0, 200)}`));
     }
     const answer = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (res.ok) return answer;
     const error = (answer["error"] ?? {}) as { code?: unknown; message?: unknown };
-    const message = typeof error.message === "string" ? error.message : `the other Mac refused (HTTP ${res.status})`;
+    const message = typeof error.message === "string" ? error.message : `the other ${THIS_HOST} refused (HTTP ${res.status})`;
     const code = error.code === "E_GH_AUTH" || error.code === "E_PAIRING_INVALID" || error.code === "E_NOT_FOUND" || error.code === "E_TOO_MANY_REQUESTS" || error.code === "E_DEVICE_REVOKED" ? error.code : "E_REFUSED";
     return failWith(kspError(code, message));
   }
@@ -671,13 +672,13 @@ export class PeerService {
       if (type === "peer.join_deny") return { ...picked, decision: "deny" };
       const identity = this.#available();
       const self = this.#selfRow();
-      if (!this.enabled || self === null) return failWith(kspError("E_REFUSED", "only a Mac in the peer set, with sync on, can approve a join"));
+      if (!this.enabled || self === null) return failWith(kspError("E_REFUSED", `only a ${THIS_HOST} in the peer set, with sync on, can approve a join`));
       const join = await this.#o.store.join(picked["join_id"] as string);
       if (join === null || join.direction !== "in") return failWith(kspError("E_NOT_FOUND", "no join request with that join_id"));
       // Approving a new key for a host_id supersedes its older live key (R2 #3). Never for this Mac's own
       // host_id, and never while that Mac is linked with its current key: a request that claims a working
       // member's host_id is not that Mac losing its key (R2 review of ef3bcf97).
-      if (join.host_id === identity.hostId()) return failWith(kspError("E_REFUSED", "this join request claims this Mac's own host ID; deny it"));
+      if (join.host_id === identity.hostId()) return failWith(kspError("E_REFUSED", `this join request claims this ${THIS_HOST}'s own host ID; deny it`));
       const live = this.#liveMembers().find((h) => h.host_id === join.host_id && h.key_thumbprint !== join.key_thumbprint);
       if (live !== undefined && this.#dialer.connected(join.host_id)) {
         return failWith(kspError("E_REFUSED", `${live.label} is connected with its current key, so this request is not from it; deny it`));
@@ -696,8 +697,8 @@ export class PeerService {
   async revoke(body: Record<string, unknown>, role: string): Promise<object> {
     const identity = this.#available();
     const { result, receipt } = await this.#o.store.revoke(body, role, async (picked) => {
-      if (this.#selfRow() === null) return failWith(kspError("E_REFUSED", "only a Mac in the peer set can remove another"));
-      if (picked["host_id"] === identity.hostId()) return failWith(kspError("E_INVALID_ARGUMENT", "a Mac cannot remove itself; turn sync off instead"));
+      if (this.#selfRow() === null) return failWith(kspError("E_REFUSED", `only a ${THIS_HOST} in the peer set can remove another`));
+      if (picked["host_id"] === identity.hostId()) return failWith(kspError("E_INVALID_ARGUMENT", `a ${THIS_HOST} cannot remove itself; turn sync off instead`));
       return { ...picked, revoked_by: identity.hostId() };
     });
     const hostId = body["host_id"] as string;

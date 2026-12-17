@@ -40,6 +40,7 @@ import type { CanvasSession } from "./draft-sources.js";
 import { SelectionInspector, type CanvasSelection } from "../canvas/SelectionInspector.js";
 import { Empty, Segmented } from "./common.js";
 import { usePreviewNavigation } from "./preview-navigation.js";
+import { remoteHost } from "@kairos/domain/host";
 
 const DESKTOP_WIDTH = 1280;
 /** M19's mobile preset width (393x852); the phone viewport is never wider than this. */
@@ -491,7 +492,7 @@ export function PrototypeScreen(props: { sessions: CanvasSession[]; actionsEnabl
                 </div>
                 {busy !== null ? <div className="muted">{busy}…</div> : null}
                 {!props.actionsEnabled ? <div className="muted">Demo data: sending is off.</div>
-                  : !editable ? <div className="muted">View only here: in-page editing needs a phone paired with your Mac.</div> : null}
+                  : !editable ? <div className="muted">View only here: in-page editing needs a phone paired with your {remoteHost()}.</div> : null}
               </div>
             )}
           </div>
@@ -509,8 +510,8 @@ function hostOf(url: string): string {
 export function unavailable(e: unknown): string {
   const code = (e as { code?: unknown }).code;
   const text = e instanceof Error ? e.message : String(e);
-  if (code === "E_ROLE_FORBIDDEN") return "Your Mac's Kairos does not offer canvases to the phone yet. Update Kairos on the Mac, then reopen Prototype.";
-  if (code === "E_ACCESS_LEVEL") return `${text}. Raise this phone's access on the Mac under Remote access.`;
+  if (code === "E_ROLE_FORBIDDEN") return `Your ${remoteHost()}'s Kairos does not offer canvases to the phone yet. Update Kairos on the ${remoteHost()}, then reopen Prototype.`;
+  if (code === "E_ACCESS_LEVEL") return `${text}. Raise this phone's access on the ${remoteHost()} under Remote access.`;
   // A canvas outside this phone's project scope reads as not found (services/kairosd/src/remote/scope.ts).
   if (code === "E_NOT_FOUND") return `${text}. The canvas may have closed, or its project is outside this phone's scope.`;
   return text;

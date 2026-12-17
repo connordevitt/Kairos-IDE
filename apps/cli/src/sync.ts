@@ -7,15 +7,16 @@ import { EXIT, type ExitCode } from "./errors.js";
 import { type Io, printResult } from "./render.js";
 import { runMutation } from "./runner.js";
 import type { WorkspaceDeps } from "./workspace.js";
+import { THIS_HOST } from "@kairos/domain/host";
 
 export const SYNC_USAGE = `  kairos sync status [--host <host_id>] [--json]
-                                            this Mac and every peer: online, versions, last sync,
+                                            this ${THIS_HOST} and every peer: online, versions, last sync,
                                             behind-by, clock skew, what needs an update
   kairos sync catalog [--project <project_id>] [--json]
-                                            every project, and per Mac: data kept, repositories cloned
+                                            every project, and per ${THIS_HOST}: data kept, repositories cloned
   kairos sync add <project_id> [--repo <origin_url>=<path>]...
-                                            keep a project's data on this Mac (clone with --repo)
-  kairos sync remove <project_id>           stop syncing a project here; drops this Mac's copy, never clones`;
+                                            keep a project's data on this ${THIS_HOST} (clone with --repo)
+  kairos sync remove <project_id>           stop syncing a project here; drops this ${THIS_HOST}'s copy, never clones`;
 
 type Peer = {
   host_id: string;
@@ -49,14 +50,14 @@ function statusLines(b: Record<string, unknown>): string[] {
   const peers = b["peers"] as Peer[];
   const pending = (host["pending"] as { reason: string; n: number }[] | undefined) ?? [];
   const lines = [
-    `this Mac    ${String(host["label"])} (${String(host["host_id"])})`,
+    `this ${THIS_HOST}    ${String(host["label"])} (${String(host["host_id"])})`,
     `versions    app ${String(host["app_version"])}, schema ${String(host["schema_version"])}, protocol ${String(host["protocol_version"])}`,
     `projects    ${(host["subscriptions"] as string[]).length} kept here${(host["needs_snapshot"] as string[]).length > 0 ? `, ${(host["needs_snapshot"] as string[]).length} waiting for a snapshot` : ""}`,
     ...(pending.length > 0 ? [`waiting     ${pending.map((p) => `${p.n} ${p.reason}`).join(", ")}`] : []),
   ];
   if (peers.length === 0) return [...lines, "peers       none yet"];
   for (const p of peers) {
-    const state = p.needs_update !== null ? `needs update (${p.needs_update === p.host_id ? p.label : "this Mac"})` : p.behind_by + p.missing_here === 0 ? "up to date" : `behind by ${p.behind_by}, missing here ${p.missing_here}`;
+    const state = p.needs_update !== null ? `needs update (${p.needs_update === p.host_id ? p.label : `this ${THIS_HOST}`})` : p.behind_by + p.missing_here === 0 ? "up to date" : `behind by ${p.behind_by}, missing here ${p.missing_here}`;
     lines.push(
       `peer        ${p.label} (${p.host_id}) ${p.online ? "online" : "offline"}`,
       `            ${state}; last sync ${ago(p.last_sync_at)}; app ${p.app_version ?? "?"}, schema ${p.schema_version ?? "?"}`,

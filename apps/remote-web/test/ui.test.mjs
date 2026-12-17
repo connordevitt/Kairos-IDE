@@ -14,6 +14,7 @@ import { HomeView } from "../dist-node/ui/Home.js";
 import { PairScreen } from "../dist-node/ui/PairScreen.js";
 import { RevokedScreen, shouldShowInstallHint } from "../dist-node/ui/Screens.js";
 import { fitFontSize } from "../dist-node/ui/TerminalPane.js";
+import { THIS_HOST } from "@kairos/domain/host";
 
 const NOW = Date.parse("2026-11-27T20:00:00.000Z");
 const at = (minutes) => new Date(NOW - minutes * 60_000).toISOString();
@@ -77,7 +78,7 @@ test("observe sees Open agent only; respond adds Dismiss; operate gets Open and 
   const observe = home("observe");
   assert.doesNotMatch(observe, />Dismiss</);
   assert.match(observe, />Open agent</);
-  assert.match(observe, /Reply on your Mac, or from a device with Operate access/);
+  assert.match(observe, new RegExp(String.raw`Reply on your ${THIS_HOST}, or from a device with Operate access`));
   assert.match(home("respond"), />Dismiss</);
   assert.match(home("operate"), />Open and reply</);
 });
@@ -97,7 +98,7 @@ test("the agent view is read-only without operate and offers Take control with i
 test("the banner says Reconnecting, then unreachable at the 30 s step, and nothing when online", () => {
   assert.equal(bannerText({ state: "online", whoami: {}, daemon_epoch: 1, generation: 1 }, 0), null);
   assert.deepEqual(bannerText({ state: "reconnecting", attempt: 2, retry_at: 5_000, unreachable: false, error: "" }, 1_000), { tone: "warn", text: "Reconnecting…", retryIn: 4 });
-  assert.equal(bannerText({ state: "reconnecting", attempt: 5, retry_at: 30_000, unreachable: true, error: "" }, 0).text, "Your Mac is unreachable. It may be asleep or off Tailscale.");
+  assert.equal(bannerText({ state: "reconnecting", attempt: 5, retry_at: 30_000, unreachable: true, error: "" }, 0).text, `Your ${THIS_HOST} is unreachable. It may be asleep or off Tailscale.`);
 });
 
 test("pair, revoked, and install-hint copy match strategy 4.3", () => {
@@ -105,7 +106,7 @@ test("pair, revoked, and install-hint copy match strategy 4.3", () => {
   assert.match(pair, /value="ABCD-EFGH"/);
   assert.match(pair, /value="iPhone"/);
   assert.match(pair, />Pair this device</);
-  assert.match(renderToStaticMarkup(createElement(RevokedScreen, { onPairAgain() {} })), /This device&#x27;s access was removed. Pair again from your Mac./);
+  assert.match(renderToStaticMarkup(createElement(RevokedScreen, { onPairAgain() {} })), new RegExp(String.raw`This device&#x27;s access was removed. Pair again from your ${THIS_HOST}.`));
   const safari = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
   assert.equal(shouldShowInstallHint(safari, false, false), true);
   assert.equal(shouldShowInstallHint(safari, true, false), false, "already installed");

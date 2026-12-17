@@ -6,6 +6,7 @@
 // Fractions run 0..1 across the whole machine, not just Kairos's own processes: the user streams,
 // builds, and browses alongside the agents, and all of it shares the hardware. The advice is
 // orientation only and never blocks a launch.
+import { THIS_HOST } from "./host.js";
 
 export interface CapacitySnapshot {
   /** Busy CPU across all cores since the previous sample; 0 until primed. */
@@ -108,7 +109,7 @@ export function launchAdvice(snapshot: CapacitySnapshot, trend: CapacityTrend): 
   }
   tips.push(`CPU ${percent(snapshot.cpuUsedFraction)}% of ${snapshot.cpuCoreCount} cores${trend === "rising" ? " and climbing." : trend === "easing" ? " and easing." : "."}`);
   tips.push(`Memory ${gigabytes(snapshot.memoryUsedBytes)} of ${gigabytes(snapshot.memoryTotalBytes)} GB used${snapshot.swapUsedBytes > 0 ? `; swap ${gigabytes(snapshot.swapUsedBytes)} GB.` : "."}`);
-  if (snapshot.liveAgentCount > 0) tips.push(`${snapshot.liveAgentCount} agent${snapshot.liveAgentCount === 1 ? " is" : "s are"} live on this Mac.`);
+  if (snapshot.liveAgentCount > 0) tips.push(`${snapshot.liveAgentCount} agent${snapshot.liveAgentCount === 1 ? " is" : "s are"} live on this ${THIS_HOST}.`);
   if (snapshot.tokensLast5Hours > 0) tips.push(`About ${compactTokens(snapshot.tokensLast5Hours)} tokens used in the last 5 hours.`);
   return { readiness, agentBudget: budget, tips };
 }

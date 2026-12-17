@@ -20,6 +20,7 @@ import { Empty } from "./common.js";
 import { isDemoBridge } from "./demo-bridge.js";
 import { gridTiles, pinchVerdict, taskContext, touchDistance, type GridTile } from "./review-model.js";
 import { terminalColorVars, useTerminalTheme } from "./terminal-theme.js";
+import { remoteHost } from "@kairos/domain/host";
 
 /**
  * Calls onIn when two fingers close (zoom out) and onOut when they spread, once per gesture.
@@ -232,7 +233,7 @@ export function OrchestratorView(props: { bridge: KairosBridge; taskKey: string;
         ) : null}
       </ol>
       <div ref={endRef} />
-      <p className="m-access-note">Read-only on the phone. Message the Orchestrator from QChat on the Mac.</p>
+      <p className="m-access-note">Read-only on the phone. Message the Orchestrator from QChat on the {remoteHost()}.</p>
     </div>
   );
 }

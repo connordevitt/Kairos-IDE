@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { TestHost, linkPair } from "./sync-helpers.mjs";
+import { THIS_HOST } from "@kairos/domain/host";
 
 const needs = (h, id) => h.db.prepare("SELECT needs_snapshot FROM sync_subscriptions WHERE project_id = ?").get(id)?.needs_snapshot;
 
@@ -16,7 +17,7 @@ test("R1 B2-1: keeping a project this Mac already keeps changes nothing, and pee
     const p = a.command("project.create", { name: "Alpha", task_prefix: "ALP" });
     const t = a.createTask(p.project_id, "alpha task");
     await a.engine.addProject(p.project_id); // e.g. Keep pressed again, or `kairos sync project add`
-    assert.equal(needs(a, p.project_id), 0, "a project this Mac created and keeps is complete here");
+    assert.equal(needs(a, p.project_id), 0, `a project this ${THIS_HOST} created and keeps is complete here`);
     const link = linkPair(a, c);
     await link.connect();
     await c.engine.addProject(p.project_id);
@@ -47,7 +48,7 @@ test("R1 B2-2: a Mac with parked rows of a project is not a keeper of it", async
     for (let i = 0; i < 3; i += 1) { await a.engine.syncNow(); await c.engine.syncNow(); }
     const parked = c.db.prepare("SELECT count(*) AS n FROM sync_pending").get().n + c.db.prepare("SELECT count(*) AS n FROM sync_pending_rows").get().n;
     assert.ok(parked > 0, "precondition: the Studio's copy of Alpha has parked rows");
-    await assert.rejects(a.engine.removeProject(pa.project_id), /No other Mac has a full copy/, "the Studio does not hold Alpha completely yet");
+    await assert.rejects(a.engine.removeProject(pa.project_id), new RegExp(String.raw`No other ${THIS_HOST} has a full copy`), "the Studio does not hold Alpha completely yet");
     ac.cut();
     void pb;
   } finally { await a.close(); await b.close(); await c.close(); }

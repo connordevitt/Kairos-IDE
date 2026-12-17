@@ -5,6 +5,10 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
+    "./host": {
+      "types": "./src/host.ts",
+      "default": "./dist/host.js"
+    },
     "./agent-permissions": {
       "types": "./src/agent-permissions.ts",
       "default": "./dist/agent-permissions.js"

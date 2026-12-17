@@ -20,6 +20,7 @@ import { DEFAULT_RETRIES, DEFAULT_TIMEOUT_MS, receiptOf, resendMutation, runMuta
 import { formatStatus, sessionStatusKey, type SessionStatusInput } from "./status.js";
 import { readTaskStatuses } from "./status-read.js";
 import { CLI_VERSION } from "./version.js";
+import { THIS_HOST, THIS_HOST_PLURAL } from "@kairos/domain/host";
 import { WORKSPACE_USAGE, configureRepository, workspaceCommand, workspaceLines, type WorkspaceDeps } from "./workspace.js";
 import { REMOTE_USAGE, remoteCommand, remoteLines } from "./remote.js";
 import { PEER_USAGE, peerCommand, peerLines } from "./peer.js";
@@ -169,9 +170,9 @@ its own. kairos cleanup execute --task cleans up at once, with no 48-hour hold.
 Resume requires a recorded resume target and a runtime that has ended.
 Remote access publishes Kairos to your own Tailscale devices only (never Funnel). pair prints
 a URL and a one-time code (10 minutes) and waits for the phone; the code is never journaled.
-Peer sync (M21) keeps your Macs in step over Tailscale. enable turns sync and remote access
-on; join asks a Mac on the same GitHub account; approve it on that Mac after both show the
-same six-digit code. revoke removes a Mac at once; rejoining needs a new approval.
+Peer sync (M21) keeps your ${THIS_HOST_PLURAL} in step over Tailscale. enable turns sync and remote access
+on; join asks a ${THIS_HOST} on the same GitHub account; approve it on that ${THIS_HOST} after both show the
+same six-digit code. revoke removes a ${THIS_HOST} at once; rejoining needs a new approval.
 Scope targets: user is "user", project is a project_id, task is a task key. In an
 agent's tool shell (KAIROS_REPORT_TOKEN set) the CLI connects with that token and
 --target defaults to the agent's own project or task; data ensure needs ksp.token.
@@ -793,7 +794,7 @@ async function sessionCreate(argv: string[], ctx: RunContext, env: NodeJS.Proces
   let binary = args.value("binary");
   if (env["KAIROS_QCHAT_CHILD"] === "1" && provider === "codex") {
     binary = onPath("codex", env) ?? undefined;
-    if (binary === undefined) throw new UsageError(`Codex is not installed on ${process.platform === "darwin" ? "this Mac" : "this computer"} (no codex on PATH); hand the work to Claude, or ask the user to install Codex`);
+    if (binary === undefined) throw new UsageError(`Codex is not installed on this ${THIS_HOST} (no codex on PATH); hand the work to Claude, or ask the user to install Codex`);
   }
   const tty = ctx.stdout as { columns?: number; rows?: number } | undefined;
   const dims = {

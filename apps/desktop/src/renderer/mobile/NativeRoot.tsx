@@ -8,6 +8,7 @@ import { App } from "../App.js";
 import { demoBridge } from "./demo-bridge.js";
 import type { LiveSession, NativeSession, PairRequest } from "./native-session.js";
 import { ConnectionSection, type ConnectionInfo } from "./SettingsScreen.js";
+import { remoteHost } from "@kairos/domain/host";
 
 export function NativeRoot(props: { session: NativeSession; defaultLabel: string }) {
   const { session } = props;
@@ -60,9 +61,9 @@ export function PairWithMac(props: {
   };
   return (
     <main className="m-native m-pair">
-      <h1>Pair with your Mac</h1>
+      <h1>Pair with your {remoteHost()}</h1>
       <p className="m-native-mac">{props.request.mac}</p>
-      <p className="m-native-dim">Kairos on this Mac shares its tasks and agents with this phone over Tailscale.</p>
+      <p className="m-native-dim">Kairos on this {remoteHost()} shares its tasks and agents with this phone over Tailscale.</p>
       {props.pairedWith !== null ? <p className="m-native-note">This phone is paired with {props.pairedWith}. Pairing replaces it.</p> : null}
       <form onSubmit={(e) => void submit(e)}>
         <label>
@@ -78,7 +79,7 @@ export function PairWithMac(props: {
         <button className="primary" type="submit" disabled={!valid || busy}>{busy ? "Pairing…" : "Pair"}</button>
         <button type="button" onClick={props.onCancel} disabled={busy}>Not now</button>
       </form>
-      <p className="m-native-fine">{new URL(props.request.gateway).host}. Your phone must be signed in to the same Tailscale account as your Mac. The key this creates stays on this phone.</p>
+      <p className="m-native-fine">{new URL(props.request.gateway).host}. Your phone must be signed in to the same Tailscale account as your {remoteHost()}. The key this creates stays on this phone.</p>
     </main>
   );
 }
@@ -87,7 +88,7 @@ export function RevokedNotice(props: { onOk: () => void }) {
   return (
     <main className="m-native">
       <h1>Access removed</h1>
-      <p className="m-native-dim">This device's access was removed. Pair again from your Mac.</p>
+      <p className="m-native-dim">This device's access was removed. Pair again from your {remoteHost()}.</p>
       <button className="primary" onClick={props.onOk}>OK</button>
     </main>
   );
@@ -140,7 +141,7 @@ function Live(props: { live: LiveSession; session: NativeSession }) {
     return (
       <main className="m-native">
         <h1>{props.live.mac}</h1>
-        <p className="m-native-dim">{banner?.text ?? "Connecting to your Mac…"}</p>
+        <p className="m-native-dim">{banner?.text ?? `Connecting to your ${remoteHost()}…`}</p>
         {banner?.retryIn != null ? <button onClick={() => props.live.control.retryNow()}>Retry now</button> : null}
         <ConnectionSection connection={connection} />
       </main>

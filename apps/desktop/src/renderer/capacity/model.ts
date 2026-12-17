@@ -8,6 +8,7 @@ import {
   type CapacitySnapshot, type CapacityTrend, type LaunchAdvice,
 } from "@kairos/domain/capacity";
 import { errorCode, parseUsageQuery, type UsageAggregate } from "../api/analytics.js";
+import { remoteHost } from "@kairos/domain/host";
 
 /** Two-second samples between 5-hour token reloads: about once a minute (FQ samplesPerTokenReload). */
 export const SAMPLES_PER_TOKEN_RELOAD = 30;
@@ -58,7 +59,7 @@ export function capacityNote(error: unknown): { text: string; stop: boolean } {
   switch (errorCode(error)) {
     case "E_UNKNOWN_TYPE": return { text: "This kairosd cannot read machine load. Update Kairos to use the capacity panel.", stop: true };
     case "E_IPC_DENIED": return { text: "This Kairos app does not pass capacity requests to kairosd. Update Kairos to use the capacity panel.", stop: true };
-    case "E_ROLE_FORBIDDEN": case "E_ACCESS_LEVEL": return { text: "Machine load reads only in the Kairos app on that Mac.", stop: true };
+    case "E_ROLE_FORBIDDEN": case "E_ACCESS_LEVEL": return { text: `Machine load reads only in the Kairos app on that ${remoteHost()}.`, stop: true };
     default: return { text: "Kairos is not connected to kairosd, so machine load is unknown.", stop: false };
   }
 }

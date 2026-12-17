@@ -18,6 +18,7 @@
 import { isProviderErrorChannel, joinDisplayParts } from "./format-status.js";
 import { KAIROS_ORCHESTRATOR_RULES } from "./development/agent-rules.js";
 import { isAppProject } from "./project-rules.js";
+import { THIS_HOST } from "./host.js";
 
 export const QCHAT_LIMITS = {
   /** Messages a conversation keeps; older ones drop (FQ's 500). */
@@ -364,10 +365,10 @@ export const QCHAT_APP_GUIDE = `Kairos, the app:
 - Schedule page: future agent launches and resumes (\`kairos schedule\`). Reports: usage and performance reports (\`kairos report list\`). Remote access: the paired phone over Tailscale (Settings › General).
 - New Task and New Agent sheets: provider, model, effort, permissions, and Advanced features per launch.
 - Settings, four tabs:
-  - General: projects, Supervise, shortcuts, Notifications (per event class: This Mac, Email, iMessage), reports, diagnostics.
-  - Appearance: light or dark, background, highlight color, status accent colors, terminal look. Saved on this Mac only.
+  - General: projects, Supervise, shortcuts, Notifications (per event class: This ${THIS_HOST}, Email, iMessage), reports, diagnostics.
+  - Appearance: light or dark, background, highlight color, status accent colors, terminal look. Saved on this ${THIS_HOST} only.
   - Agent Configs: provider sign-in, Agent permissions (each provider's launch mode: ask, auto, bypass), Kairos sandboxing.
-  - Harness Configs: Default agent (this Mac only), Core agents (QChat Orchestrator and App assistant, task placement, data placement and Live agent status, development steward), Structured output, Prompt history, Agent contracts (each project's signed engineering and orchestrator contracts), and Built-in agent prompts (read-only).
+  - Harness Configs: Default agent (this ${THIS_HOST} only), Core agents (QChat Orchestrator and App assistant, task placement, data placement and Live agent status, development steward), Structured output, Prompt history, Agent contracts (each project's signed engineering and orchestrator contracts), and Built-in agent prompts (read-only).
 - kairosd's settings (\`kairos settings show\` lists each with its value; \`kairos settings set <key> <value>\` changes one) cover the core agents, QChat, agent permissions, and notifications. Appearance, the Default agent, layout, and shortcuts are per-device app settings: tell the user where to change them instead.`;
 
 /** KAI-154: one line per kairosd setting key the App assistant can explain and change. */
@@ -414,7 +415,7 @@ export function qchatSettingHelp(key: string): string {
   const known = QCHAT_SETTING_HELP[key];
   if (known !== undefined) return known;
   const toggle = /^notify\.([a-z]+)\.(os|email|imessage)$/.exec(key);
-  if (toggle !== null) return `Notify on ${toggle[1]} events through ${toggle[2] === "os" ? "This Mac" : toggle[2] === "email" ? "Email" : "iMessage"} (General › Notifications).`;
+  if (toggle !== null) return `Notify on ${toggle[1]} events through ${toggle[2] === "os" ? `This ${THIS_HOST}` : toggle[2] === "email" ? "Email" : "iMessage"} (General › Notifications).`;
   return "A kairosd setting.";
 }
 

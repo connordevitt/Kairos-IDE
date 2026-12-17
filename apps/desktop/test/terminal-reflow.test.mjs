@@ -21,7 +21,7 @@ import { createRequire } from "node:module";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
-  KEYBOARD_NOTE, REFLOW_ROWS, ReflowLayer, XTERM_PALETTE, findInputRow, continuationIndent, followLayout, isArt, joinRows, readRow, reflowPalette, reflowText,
+  keyboardNote, REFLOW_ROWS, ReflowLayer, XTERM_PALETTE, findInputRow, continuationIndent, followLayout, isArt, joinRows, readRow, reflowPalette, reflowText,
 } from "../dist/renderer/terminal-reflow.js";
 import { FALLBACK_TOKENS, followTheme, kairosTheme } from "../dist/renderer/terminal-appearance.js";
 import {
@@ -29,6 +29,7 @@ import {
   onTerminalPrefs, readTerminalPrefs, saveTerminalPrefs, terminalPrefsSnapshot,
 } from "../dist/renderer/mobile/preferences.js";
 import { TerminalSection } from "../dist/renderer/mobile/SettingsScreen.js";
+import { THIS_HOST } from "@kairos/domain/host";
 
 // A Claude Code session (this task's lane D lead) captured from the phone's
 // own xterm buffer at the Mac's 97 columns: hard rows, as the TUI wrote them.
@@ -296,7 +297,7 @@ test("wrap mode never resizes the PTY, including while the phone holds the write
 test("the raw keyboard falls back to the Mac-width grid with a note", () => {
   const keyboard = followLayout({ wrap: true, leaseHeld: true, keyboard: true });
   assert.equal(keyboard.view, "grid");
-  assert.equal(keyboard.note, KEYBOARD_NOTE);
+  assert.equal(keyboard.note, keyboardNote());
   // Back to reading: the wrap layer returns.
   assert.equal(followLayout({ wrap: true, leaseHeld: false, keyboard: false }).view, "wrap");
 });
@@ -609,7 +610,7 @@ test("KAI-176: the wrap layer marks the input row, keeps it at the prompt's heig
 test("Settings › Terminal offers Wrap for this phone and the text size", () => {
   const html = renderToStaticMarkup(createElement(TerminalSection));
   assert.match(html, /Wrap for this phone/u);
-  assert.match(html, /Match the Mac/u);
+  assert.match(html, new RegExp(String.raw`Match the ${THIS_HOST}`, "u"));
   assert.match(html, /Text size/u);
   assert.match(html, new RegExp(`${TEXT_SIZE_DEFAULT} px`, "u"));
   // KAI-176: the sample is drawn in the terminal's own colors, so a theme change shows there too.

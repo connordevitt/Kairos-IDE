@@ -3,6 +3,7 @@
 // the phone's task and agent screens: the badge ("on MacBook"), the owner's last-sent state with its
 // age (never a live claim), and why actions are off while the owner is offline.
 import { lastSeenText } from "./queue/LaunchDevices.js";
+import { remoteHost } from "@kairos/domain/host";
 
 export type HostTag = {
   host_id: string;
@@ -25,7 +26,7 @@ export function hostTagOf(row: unknown): HostTag | null {
   const hostId = str(h["host_id"]);
   if (hostId === null) return null;
   return {
-    host_id: hostId, label: str(h["label"]) ?? "another Mac", online: h["online"] === true,
+    host_id: hostId, label: str(h["label"]) ?? `another ${remoteHost()}`, online: h["online"] === true,
     last_seen: str(h["last_seen"]), state: str(h["state"]), state_at: str(h["state_at"]), disabled_reason: str(h["disabled_reason"]),
   };
 }

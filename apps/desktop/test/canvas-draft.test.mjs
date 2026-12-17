@@ -12,6 +12,7 @@ import {
 } from "../dist/renderer/canvas/index.js";
 import { CHOSEN_CANVAS_KEY } from "../dist/renderer/canvas/CanvasPanel.js";
 import { FRAME_SOURCE, HOST_SOURCE, draftViewport, frameBox, frameMessage, frameUrl, openCanvases, postToFrame, shownViewport, unavailable } from "../dist/renderer/mobile/PrototypeScreen.js";
+import { THIS_HOST } from "@kairos/domain/host";
 
 const registry = ksp.kspRegistry();
 const TASK = "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708191";
@@ -223,10 +224,10 @@ test("C4/C5: the phone's frame URL is the paired gateway's frame path and nothin
 
 test("C4: canvas errors on the phone say what to do instead of failing silently", () => {
   const err = (code, message) => Object.assign(new Error(message), { code });
-  assert.match(unavailable(err("E_ROLE_FORBIDDEN", "x")), /Update Kairos on the Mac/);
+  assert.match(unavailable(err("E_ROLE_FORBIDDEN", "x")), new RegExp(String.raw`Update Kairos on the ${THIS_HOST}`));
   assert.match(unavailable(err("E_ACCESS_LEVEL", "canvas.draft.put needs more access than this device has (observe)")), /needs more access.*Raise this phone's access/);
   assert.match(unavailable(err("E_NOT_FOUND", "no session")), /outside this phone's scope/);
-  assert.equal(unavailable(new Error("Not connected to your Mac")), "Not connected to your Mac");
+  assert.equal(unavailable(new Error(`Not connected to your ${THIS_HOST}`)), `Not connected to your ${THIS_HOST}`);
   assert.doesNotMatch(unavailable(err("E_ROLE_FORBIDDEN", "x")), /not available over remote access/);
 });
 

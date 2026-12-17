@@ -4,6 +4,7 @@ import { formatAge } from "@kairos/domain/format-status";
 import type { KairosBridge } from "../bridge.js";
 import type { ErrorLike } from "./changes-model.js";
 import type { DiffEntry } from "./diff-api.js";
+import { remoteHost } from "@kairos/domain/host";
 
 export type RepoCommit = { oid: string; subject: string; author: string; committed_at_ms: number };
 export type RepoStatus = {
@@ -69,7 +70,7 @@ export function checkoutNote(s: Pick<RepoStatus, "main_branch" | "checked_out">)
 
 /** An error as one actionable sentence. */
 export function describeRepoError(error: ErrorLike): string {
-  if (error.code === "E_NOT_FOUND" && error.details?.["reason"] === "no_repository") return "This project has no repository on this Mac. Add one from the project menu in the task queue.";
+  if (error.code === "E_NOT_FOUND" && error.details?.["reason"] === "no_repository") return `This project has no repository on this ${remoteHost()}. Add one from the project menu in the task queue.`;
   if (error.code === "E_UNKNOWN_TYPE") return "Kairos's background service is older than this app and cannot read the main branch yet. Worktree and Docs still work.";
   if (error.code === "E_REPO_UNSUPPORTED") return "The project's folder is not a Git repository.";
   return error.message ?? "The main branch could not be read.";

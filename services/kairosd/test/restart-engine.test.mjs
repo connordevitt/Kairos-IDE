@@ -15,6 +15,7 @@ import { PAUSE_MID_TURN_NOTE, PAUSE_QUESTION_NOTE, PAUSE_RESUME_MAX_AGE_MS } fro
 import { takeStopMarker, writeStopMarker, assessCrashLoop } from "../dist/state.js";
 import { layoutFor } from "../dist/paths.js";
 import { loadManifest, selectEntry } from "@kairos/providers";
+import { THIS_HOST } from "@kairos/domain/host";
 
 const NOW = 1_800_000_000_000;
 const candidate = (extra = {}) => ({
@@ -93,7 +94,7 @@ test("turn state from transcript tails: Claude, Codex, Kimi", () => {
   assert.equal(noteFor("question"), QUESTION_NOTE);
   assert.equal(noteFor("idle"), null, "an idle agent spends no tokens");
   assert.equal(noteFor("unknown"), null);
-  assert.match(MID_TURN_NOTE, /^A Mac restart interrupted your last turn; check what was running \(tests, builds, git state\) and continue\.$/);
+  assert.match(MID_TURN_NOTE, new RegExp(String.raw`^A ${THIS_HOST} restart interrupted your last turn; check what was running \(tests, builds, git state\) and continue\.$`));
 });
 
 test("transcripts are found on disk: a Claude project file and a Codex rollout by thread id; the tail drops a partial first line", (t) => {

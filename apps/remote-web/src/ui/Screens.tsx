@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ACCESS_LABEL } from "../access.js";
 import type { Whoami } from "../control.js";
+import { capital, remoteHost } from "@kairos/domain/host";
 
 export function SettingsScreen(props: { whoami: Whoami | null; label: string; pairedAt: string; origin: string; onBack: () => void; onForget: () => Promise<void> }) {
   const [confirming, setConfirming] = useState(false);
@@ -18,12 +19,12 @@ export function SettingsScreen(props: { whoami: Whoami | null; label: string; pa
         <dt>Access</dt><dd>{props.whoami === null ? "unknown until connected" : ACCESS_LABEL[props.whoami.access]}</dd>
         <dt>Projects</dt><dd>{scope}</dd>
         <dt>Paired</dt><dd>{new Date(props.pairedAt).toLocaleString()}</dd>
-        <dt>Mac</dt><dd className="mono">{new URL(props.origin).host}</dd>
+        <dt>{capital(remoteHost())}</dt><dd className="mono">{new URL(props.origin).host}</dd>
       </dl>
-      <p className="fine dim">Change this device's access or projects in Kairos on your Mac: Settings, Remote access.</p>
+      <p className="fine dim">Change this device's access or projects in Kairos on your {remoteHost()}: Settings, Remote access.</p>
       <section className="danger">
         <h2>Forget this device</h2>
-        <p className="dim">Deletes this phone's key. Your Mac keeps the device listed until you revoke it there.</p>
+        <p className="dim">Deletes this phone's key. Your {remoteHost()} keeps the device listed until you revoke it there.</p>
         {confirming ? (
           <div className="actions">
             <button className="danger-button" onClick={() => void props.onForget()}>Forget</button>
@@ -40,7 +41,7 @@ export function RevokedScreen(props: { onPairAgain: () => void }) {
     <main className="screen revoked">
       <img className="logo" src="./icons/icon.svg" alt="" width={56} height={56} />
       <h1>Access removed</h1>
-      <p>This device's access was removed. Pair again from your Mac.</p>
+      <p>This device's access was removed. Pair again from your {remoteHost()}.</p>
       <p className="fine dim">Its key and device ID were deleted from this browser.</p>
       <button className="primary" onClick={props.onPairAgain}>Enter a new code</button>
     </main>

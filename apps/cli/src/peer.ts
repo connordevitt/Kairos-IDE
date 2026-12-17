@@ -8,6 +8,7 @@ import type { Endpoint } from "./endpoint.js";
 import { EXIT, type ExitCode } from "./errors.js";
 import { type Io, printResult } from "./render.js";
 import { runMutation, type RunOptions } from "./runner.js";
+import { THIS_HOST } from "@kairos/domain/host";
 
 export const PEER_USAGE = `  kairos peer list [--refresh] [--json]
   kairos peer enable | disable
@@ -52,7 +53,7 @@ export function joinLines(j: Join): string[] {
 }
 
 export function listLines(b: Record<string, unknown>): string[] {
-  const members = (b["members"] as Member[]).map((m) => `member      ${m.host_id}  ${m.label}${m.self ? " (this Mac)" : ""}  ${m.revoked_at !== null ? `revoked ${m.revoked_at}` : m.self ? "" : m.connected ? "connected" : m.online === false ? "offline" : "not connected"}`.trimEnd());
+  const members = (b["members"] as Member[]).map((m) => `member      ${m.host_id}  ${m.label}${m.self ? ` (this ${THIS_HOST})` : ""}  ${m.revoked_at !== null ? `revoked ${m.revoked_at}` : m.self ? "" : m.connected ? "connected" : m.online === false ? "offline" : "not connected"}`.trimEnd());
   const candidates = (b["candidates"] as Candidate[]).filter((c) => !c.member).map((c) => `candidate   ${c.host_id}  ${c.label}  ${c.dns_name}  ${c.same_account ? "same GitHub account" : "other GitHub account"}`);
   return [...syncLines(b["sync"] as Sync), ...githubLines(b["github"] as Github), ...members, ...candidates, ...(b["joins"] as Join[]).filter((j) => j.state === "pending").flatMap(joinLines)];
 }
@@ -62,7 +63,7 @@ export function peerLines(type: string, b: Record<string, unknown>): string[] {
   if (type === "peer.configure") return syncLines(b["sync"] as Sync);
   if (type === "peer.join_request" || type === "peer.join_approve" || type === "peer.join_deny") {
     const lines = joinLines(b["join"] as Join);
-    if (type === "peer.join_request" && (b["join"] as Join).state === "pending") lines.push("Check that the other Mac shows the same code, then approve it there.");
+    if (type === "peer.join_request" && (b["join"] as Join).state === "pending") lines.push(`Check that the other ${THIS_HOST} shows the same code, then approve it there.`);
     return lines;
   }
   if (type === "peer.revoke") {

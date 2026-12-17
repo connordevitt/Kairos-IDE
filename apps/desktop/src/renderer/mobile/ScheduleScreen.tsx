@@ -18,6 +18,7 @@ import {
   buildItems, groupByDay, intervalText, KIND_INFO, OUTCOME_INFO, pastItems, repeatsText, RESUME_ACTION_LABEL, targetText, timeText, upcomingItems,
   type PastItem, type UpcomingItem,
 } from "./schedule-list.js";
+import { remoteHost } from "@kairos/domain/host";
 
 const BUILD_COLOR = KIND_COLORS.build;
 
@@ -55,11 +56,11 @@ export function ScheduleScreen(props: {
       {snap.truncated ? <div className="banner" role="note">Showing the soonest {LIST_PARAMS.limit} schedules.</div> : null}
       {!data.loaded ? <div className="muted">Loading…</div> : null}
       {data.loaded && upcoming.length === 0 && past.length === 0 && builds.length === 0 && !data.unsupported ? (
-        <Empty>Nothing scheduled. Schedule an agent from New task, run <code>kairos schedule add</code>, or turn on a scheduled report in Settings on the Mac.</Empty>
+        <Empty>Nothing scheduled. Schedule an agent from New task, run <code>kairos schedule add</code>, or turn on a scheduled report in Settings on the {remoteHost()}.</Empty>
       ) : null}
       {builds.length > 0 ? (
-        <section className="m-schedule-day" aria-label="Builds on this Mac">
-          <h3>Builds on your Mac</h3>
+        <section className="m-schedule-day" aria-label={`Builds on this ${remoteHost()}`}>
+          <h3>Builds on your {remoteHost()}</h3>
           {builds.map((b) => (
             <div key={b.id} className="m-schedule-row">
               <div className="m-schedule-summary m-schedule-build">
@@ -135,7 +136,7 @@ function UpcomingRow(props: { item: UpcomingItem; open: boolean; onToggle: () =>
           {s !== null && s.state === "pending" ? (props.actionsEnabled
             ? <button type="button" className="danger" onClick={() => void cancel()} disabled={busy}>{busy ? "Cancelling…" : "Cancel schedule"}</button>
             : props.actionsNote !== null ? <p className="m-access-note">Cancel schedule: {props.actionsNote}</p> : null) : null}
-          {s === null ? <p className="muted">Change a report's time in Settings › Reports on the Mac, or drag it on the Mac's schedule.</p> : null}
+          {s === null ? <p className="muted">Change a report's time in Settings › Reports on the {remoteHost()}, or drag it on the {remoteHost()}'s schedule.</p> : null}
           {message !== null ? <div className="banner bad" role="alert">{message}</div> : null}
         </div>
       ) : null}

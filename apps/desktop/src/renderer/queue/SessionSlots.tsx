@@ -3,6 +3,7 @@
 // header shows "Agents N/64" and, from 8 slots left, a banner says what happens at the cap.
 // The count comes from ListModel (capacity.get, read on session start and end), never polling.
 import type { HostSlots } from "../load.js";
+import { remoteHost } from "@kairos/domain/host";
 
 /** From this many free slots or fewer, the count turns amber and the banner shows. */
 export const SLOTS_WARN_MARGIN = 8;
@@ -31,7 +32,7 @@ export function SlotCount(props: { slots: HostSlots | null | undefined }) {
   const tone = slotsTone(props.slots);
   const title = tone === "full"
     ? `Every agent session slot is taken (${used} of ${max}). New agents cannot start until one ends.`
-    : `${used} of ${max} agent session slots in use on this Mac's terminal host.`;
+    : `${used} of ${max} agent session slots in use on this ${remoteHost()}'s terminal host.`;
   return <span className={`fq-slots tone-${tone}`} title={title} aria-label={`Agents ${used} of ${max}`}>Agents {used}/{max}</span>;
 }
 

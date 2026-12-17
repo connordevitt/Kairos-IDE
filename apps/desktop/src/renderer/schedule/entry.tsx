@@ -7,6 +7,7 @@ import { useContext, useSyncExternalStore } from "react";
 import { BridgeContext, type KairosBridge } from "../bridge.js";
 import { saveSettingsTab } from "../settings/model.js";
 import { scheduleModelFor, type ScheduleModel, type ScheduleSnapshot } from "./model.js";
+import { remoteHost } from "@kairos/domain/host";
 
 export function IconSchedule(props: { size?: number }) {
   const size = props.size ?? 14;
@@ -50,7 +51,7 @@ export function openReportsSettings(storage: { setItem(key: string, value: strin
   openSettings();
 }
 
-export const SCHEDULE_HELP = "A timeline of scheduled launches, existing-agent resumes, scheduled reports, and heavy builds on this Mac. Drag to retime.";
+export const SCHEDULE_HELP = `A timeline of scheduled launches, existing-agent resumes, scheduled reports, and heavy builds on this ${remoteHost()}. Drag to retime.`;
 
 /** The Process board's Schedule card subtitle (ProjectTabView.swift scheduleRow). */
 export const scheduleCardSubtitle = (count: number): string =>

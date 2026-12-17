@@ -10,6 +10,7 @@ import { kspError } from "@kairos/ksp/ksp";
 import { Gh, GitError, githubRepoOf, normalizeOriginUrl } from "@kairos/git";
 import { failWith } from "../../ksp/handlers.js";
 import type { RepoInstaller } from "./contract.js";
+import { THIS_HOST, THIS_HOST_PLURAL } from "@kairos/domain/host";
 
 /** What the installer reads and writes, as a seam: L1's catalog and mirrors, and M8's add_repository. */
 export interface RepoCatalog {
@@ -117,7 +118,7 @@ export class GhRepoInstaller implements RepoInstaller {
 function mapped(error: unknown, origin: string): never {
   if (!(error instanceof GitError)) throw error;
   if (error.code === "E_GH_MISSING") return failWith(kspError("E_GH_MISSING", "Sign in to GitHub: install the GitHub CLI (gh), then run `gh auth login` in Terminal."));
-  if (error.code === "E_GH_AUTH") return failWith(kspError("E_GH_AUTH", "Sign in to GitHub: run `gh auth login` in Terminal with the account your other Macs use, then try again."));
-  if (error.details?.["not_found"] === true) return failWith(kspError("E_GH_FAILED", `The GitHub account signed in on this Mac cannot see ${origin}. Sign in with an account that has access, or ask for access.`));
+  if (error.code === "E_GH_AUTH") return failWith(kspError("E_GH_AUTH", `Sign in to GitHub: run \`gh auth login\` in Terminal with the account your other ${THIS_HOST_PLURAL} use, then try again.`));
+  if (error.details?.["not_found"] === true) return failWith(kspError("E_GH_FAILED", `The GitHub account signed in on this ${THIS_HOST} cannot see ${origin}. Sign in with an account that has access, or ask for access.`));
   return failWith(kspError("E_GH_FAILED", `gh could not clone ${origin}: ${String(error.details?.["stderr"] ?? error.message).slice(0, 300)}`));
 }

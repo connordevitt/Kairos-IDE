@@ -18,6 +18,7 @@
 // Queries (reader):
 //   peer.settings, peer.hosts, peer.joins, peer.join, peer.receipt
 import { raiseAttention, resolveKey, type DomainTx } from "@kairos/domain";
+import { THIS_HOST } from "@kairos/domain/host";
 
 type Args = Record<string, unknown>;
 
@@ -138,7 +139,7 @@ function configure(tx: DomainTx, raw: unknown): PeerSettingsRow {
   let peerSetId = before.peer_set_id;
   // The first Mac to turn sync on creates the peer set, and its own row needs no approval.
   if (args["enabled"] === true && peerSetId === null) {
-    const self = args["self"] === undefined ? refuse("E_INVALID_ARGUMENT", "the first Mac in a peer set needs its self row") : hostFields(args["self"]);
+    const self = args["self"] === undefined ? refuse("E_INVALID_ARGUMENT", `the first ${THIS_HOST} in a peer set needs its self row`) : hostFields(args["self"]);
     peerSetId = self.peer_set_id;
     insertHost(tx, self);
   }
@@ -215,7 +216,7 @@ function joinDecide(tx: DomainTx, raw: unknown): { join: PeerJoinRow; host: Peer
   if (join.state === "pending" && Date.parse(join.expires_at) <= now) {
     tx.run("UPDATE peer_joins SET state = 'expired', decided_at = ? WHERE join_id = ?", iso(now), join.join_id);
     resolveKey(tx, joinAttentionKey(join.join_id), "cleared");
-    return refuse("E_PAIRING_EXPIRED", "this join request expired; ask the other Mac to request again", { join_id: join.join_id });
+    return refuse("E_PAIRING_EXPIRED", `this join request expired; ask the other ${THIS_HOST} to request again`, { join_id: join.join_id });
   }
   if (join.state !== "pending") {
     if ((join.state === "approved") === (decision === "approve") && join.state !== "expired") return { join, host: hostRow(tx, join.key_thumbprint) ?? null };

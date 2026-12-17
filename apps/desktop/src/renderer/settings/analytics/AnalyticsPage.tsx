@@ -10,6 +10,7 @@ import { Card, ComponentBars, DayBars, HBars, slotColor } from "./charts.js";
 import { compact, DEFAULT_RANGE, isRangeDays, localTimeZone, RANGE_OPTIONS, type RangeDays } from "./format.js";
 import { loadAnalyticsInput } from "./load.js";
 import { actualLabel, buildAnalytics, cachedLabel, callsLabel, dayHasTokens, type AnalyticsInput, type AnalyticsModel, type StepRow } from "./model.js";
+import { remoteHost } from "@kairos/domain/host";
 // analytics.css is loaded by styles.ts.
 
 export const SESSIONS_NOTE = "Per-agent usage needs the next kairosd update.";
@@ -56,7 +57,7 @@ export function AnalyticsView(props: { model: AnalyticsModel; loading: boolean; 
         <div className="analytics-column">
           <Explanation />
           <p className="analytics-caption">
-            Snapshot taken when opened. Reopen to update. Days follow your Mac's time zone; 1 day means today. Calls show reported usage / attempts; attempts without reports may have failed or been stopped.
+            Snapshot taken when opened. Reopen to update. Days follow your {remoteHost()}'s time zone; 1 day means today. Calls show reported usage / attempts; attempts without reports may have failed or been stopped.
           </p>
           <SummaryTiles model={model} range={range} />
           <AgentDaily model={model} range={range} />
@@ -95,7 +96,7 @@ function Explanation() {
     <Card title="Where these numbers come from">
       <dl className="analytics-sources">
         <dt>Actual</dt>
-        <dd>Tokens the provider reported. Agent sessions come from Claude and Codex transcripts on this Mac; app steps come from each model call's usage report. Actual counts include cached tokens the model re-reads on every turn.</dd>
+        <dd>Tokens the provider reported. Agent sessions come from Claude and Codex transcripts on this {remoteHost()}; app steps come from each model call's usage report. Actual counts include cached tokens the model re-reads on every turn.</dd>
         <dt>Kairos text</dt>
         <dd>An estimate (characters ÷ 4) of only the text Kairos adds. It is one part of the actual input, so it is always smaller.</dd>
         <dt>CLI prompt &amp; other</dt>

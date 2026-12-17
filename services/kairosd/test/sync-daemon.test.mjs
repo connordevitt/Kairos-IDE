@@ -8,6 +8,7 @@ import { ksp } from "@kairos/ksp";
 import { startDaemon } from "../dist/daemon.js";
 import { client, socketPath, tempSupport } from "./helpers.mjs";
 import { cmd } from "./remote-helpers.mjs";
+import { THIS_HOST } from "@kairos/domain/host";
 
 const ok = (response) => {
   assert.equal(response.ok, true, JSON.stringify(response.error ?? response).slice(0, 600));
@@ -68,7 +69,7 @@ test("sync.* over the wire: status, catalog, capture of M8 commands, remove and 
     const remove = await c.request("sync.project.remove", cmd({ project_id: project.project_id }));
     assert.equal(remove.ok, false);
     assert.equal(remove.error.code, "E_REFUSED");
-    assert.equal(remove.error.message, "No other Mac has a full copy of this project yet; removing it here would delete its only copy.");
+    assert.equal(remove.error.message, `No other ${THIS_HOST} has a full copy of this project yet; removing it here would delete its only copy.`);
     const after = ok(await c.request("sync.status", {}));
     assert.ok(after.host.subscriptions.includes(project.project_id));
     assert.equal((await c.request("task.get", { task_id: task.task_id })).ok, true, "the task is still here");

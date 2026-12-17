@@ -16,6 +16,7 @@ import { ScopeList } from "../dist/renderer/shell/ScopePicker.js";
 import { ProjectHeader } from "../dist/renderer/queue/ProjectHeader.js";
 import { taskView } from "./fake-bridge.mjs";
 import { FakeSurface, FakeTimers, MemoryStore, settle } from "./workbench-fakes.mjs";
+import { THIS_HOST } from "@kairos/domain/host";
 
 const P = "p1";
 const tabs = (p = P) => [`branch:${p}`, `files:repository:${p}`, `docs:${p}`];
@@ -183,7 +184,7 @@ test("the headline says whether main matches origin", () => {
   assert.equal(fetchIsStale({ fetched_at_ms: null }, 0), true);
   assert.equal(fetchIsStale({ fetched_at_ms: 1_000 }, 30_000), false);
   assert.equal(fetchIsStale({ fetched_at_ms: 1_000 }, 70_000), true);
-  assert.match(describeRepoError({ code: "E_NOT_FOUND", details: { reason: "no_repository" } }), /no repository on this Mac/);
+  assert.match(describeRepoError({ code: "E_NOT_FOUND", details: { reason: "no_repository" } }), new RegExp(String.raw`no repository on this ${THIS_HOST}`));
   assert.match(describeRepoError({ code: "E_UNKNOWN_TYPE" }), /background service is older/);
 });
 

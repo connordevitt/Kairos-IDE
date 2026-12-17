@@ -15,6 +15,7 @@ import { HighlightPicker } from "./HighlightPicker.js";
 import { useViewPrefs, viewPrefs, type ViewStyle } from "../../shell/view-prefs.js";
 import { applyViewStyle, customizeView } from "../../shell/view-style.js";
 import { Segmented, SettingRow, SettingsSection, SettingToggle } from "../primitives.js";
+import { remoteHost } from "@kairos/domain/host";
 
 const THEME_SEGMENTS: readonly { value: ThemeChoice; label: string; title: string }[] = [
   { value: "light", label: "☀︎ Light", title: "Always light" },
@@ -105,7 +106,7 @@ export function AppearanceTab(props: { ctx: SettingsContext }) {
       </SettingsSection>
       {/* KAI-129's section, moved from General (KAI-231). */}
       <SettingsSection title="Capacity and scheduling"
-        detail="A live read of this Mac's CPU, memory, and token use above the queue and in the new task window, with a rough launch recommendation. It is an estimate for orientation only and never blocks a launch.">
+        detail={`A live read of this ${remoteHost()}'s CPU, memory, and token use above the queue and in the new task window, with a rough launch recommendation. It is an estimate for orientation only and never blocks a launch.`}>
         <SettingToggle label="Capacity panel" checked={view.capacityPanel}
           detail="Show live CPU, memory, and 5-hour token estimates plus a cycling launch recommendation above the queue and in the new task window."
           onChange={(capacityPanel) => customizeView({ capacityPanel })} />

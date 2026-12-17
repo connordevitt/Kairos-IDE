@@ -9,6 +9,7 @@ import { kindLabel, waitsOnAgent } from "../attention.js";
 import type { Access } from "../gateway.js";
 import { needsYou, type HomeModel, type HomeState, type NeedsYou } from "../model.js";
 import { ageSince, StatusLine, useNow } from "./common.js";
+import { remoteHost } from "@kairos/domain/host";
 
 type Notice = { title: string; body: string; file: { name: string } | null };
 /** KAI-156: the notice a `kairos notify` record carries, or null. */
@@ -46,13 +47,13 @@ function NeedsYouCard(props: { item: NeedsYou; access: Access; now: number; onOp
         </>
       ) : /* KAI-127: Kairos's own summary would only repeat the label; the agent's is shown. */
         agentSummary(record) !== null ? <p className="summary">{agentSummary(record)}</p> : null}
-      <p className="where dim">{task?.title ?? "This Mac"}{agent !== null ? ` · ${agent.provider}` : ""}</p>
+      <p className="where dim">{task?.title ?? `This ${remoteHost()}`}{agent !== null ? ` · ${agent.provider}` : ""}</p>
       <div className="actions">
         {agent !== null ? <button className="primary" onClick={() => props.onOpen(agent.agent_id)}>{waitsOnAgent(record) && can.takeControl ? "Open and reply" : "Open agent"}</button> : null}
         {can.dismiss ? <button onClick={() => void dismiss()} disabled={phase === "busy"}>{phase === "busy" ? "Dismissing…" : "Dismiss"}</button> : null}
       </div>
       {phase === "failed" ? <p className="error">Could not dismiss. Try again.</p> : null}
-      {waitsOnAgent(record) && !can.takeControl ? <p className="fine dim">Reply on your Mac, or from a device with Operate access.</p> : null}
+      {waitsOnAgent(record) && !can.takeControl ? <p className="fine dim">Reply on your {remoteHost()}, or from a device with Operate access.</p> : null}
     </li>
   );
 }
@@ -124,7 +125,7 @@ export function HomeView(props: {
           </section>
         );
       })}
-      {state.projects.length === 0 ? <p className="dim empty">This device can see no projects. Change its project access on your Mac.</p> : null}
+      {state.projects.length === 0 ? <p className="dim empty">This device can see no projects. Change its project access on your {remoteHost()}.</p> : null}
       {state.error !== null && state.phase === "ready" ? <p className="fine dim">Some rows may be out of date: {state.error}</p> : null}
     </div>
   );

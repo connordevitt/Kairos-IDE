@@ -9,6 +9,7 @@ import { BridgeError, type DaemonStatus, type KairosBridge, type LoadMessage } f
 import type { OpenConnection } from "./connect.js";
 import type { RemoteControl } from "./control.js";
 import { openTerminal } from "./terminal.js";
+import { remoteHost } from "@kairos/domain/host";
 
 export type { KspEvent };
 
@@ -39,8 +40,8 @@ async function settledLink(control: RemoteControl, waitMs: number): Promise<Remo
 function daemonStatus(control: RemoteControl): DaemonStatus {
   const link = control.state;
   if (link.state === "online") return { state: "ready", remediation: null };
-  if (link.state === "revoked") return { state: "failed", remediation: "This device's access was removed. Pair again from your Mac." };
-  if (link.state === "reconnecting" && link.unreachable) return { state: "failed", remediation: "Your Mac is unreachable. It may be asleep or off Tailscale." };
+  if (link.state === "revoked") return { state: "failed", remediation: `This device's access was removed. Pair again from your ${remoteHost()}.` };
+  if (link.state === "reconnecting" && link.unreachable) return { state: "failed", remediation: `Your ${remoteHost()} is unreachable. It may be asleep or off Tailscale.` };
   return { state: "starting", remediation: null };
 }
 
@@ -55,7 +56,7 @@ export function createRemoteBridge(control: RemoteControl, open: OpenConnection,
     ksp: {
       call: async (type, body) => {
         const link = await settledLink(control, waitMs);
-        if (link.state !== "online") throw new BridgeError("E_DISCONNECTED", "Not connected to your Mac", true);
+        if (link.state !== "online") throw new BridgeError("E_DISCONNECTED", `Not connected to your ${remoteHost()}`, true);
         if (!callableTypes(link.whoami.access).has(type)) {
           throw new BridgeError("E_ACCESS_LEVEL", `${type} needs more access than this device has (${link.whoami.access})`);
         }

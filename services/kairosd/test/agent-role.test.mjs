@@ -17,6 +17,7 @@ import { registerSetup, storageSetupSource } from "../dist/ksp/setup.js";
 import { RoleNoticeTeller } from "../dist/launch/role-notices.js";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
 import { openIdentityStore, seed, toRunning, trigger } from "./identity-helpers.mjs";
+import { THIS_HOST } from "@kairos/domain/host";
 
 const human = { role: "desktop", readonly: false, binding: null };
 const registry = ksp.kspRegistry();
@@ -116,7 +117,7 @@ test("agent.update refuses a shell, another task's agent, a stale holder, and ro
     [a, { role: "orchestrator", role_from: a }, /same agent/],
     [a, { role: "engineering", role_from: b }, /needs role/],
     [a, { role_from: b }, /names no field|needs role/],
-    [b, { role: "orchestrator", role_from: uuidv7() }, /no agent on this Mac/],
+    [b, { role: "orchestrator", role_from: uuidv7() }, new RegExp(String.raw`no agent on this ${THIS_HOST}`)],
   ]) {
     const error = await errorOf(f.update(id, changes));
     assert.match(error.message, message);

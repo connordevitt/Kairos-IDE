@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseServe, parseStatus, preflight } from "@kairos/remote";
 import { APP, BREW, fixture } from "./helpers.mjs";
+const THIS_HOST = process.platform === "darwin" ? "Mac" : process.platform === "win32" ? "PC" : "computer";
 
 const ORDER = ["tailscale_installed", "daemon_running", "logged_in", "node_online", "magicdns", "https_certs", "not_tagged", "port_available", "funnel_off"];
 const status = (name) => parseStatus(fixture(name));
@@ -61,7 +62,7 @@ test("NeedsLogin, Stopped, and NeedsMachineAuth fail logged_in", () => {
 test("node offline while Running has no fix", () => {
   const offline = { ...status("status-running.json"), online: false };
   const check = expectFailure(run({ status: offline }), "node_online", null);
-  assert.equal(check.summary, "This Mac is not connected to Tailscale");
+  assert.equal(check.summary, `This ${THIS_HOST} is not connected to Tailscale`);
 });
 
 test("MagicDNS off and HTTPS off both point at the DNS admin page", () => {

@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { IDLE_SUSPEND_CHOICES, idleDurationText, idleSuspendMinutes } from "../dist/renderer/api/core-agents.js";
 import { GeneralTab, IDLE_SUSPEND_TRADEOFF, IdleAgentsCard } from "../dist/renderer/settings/sections/GeneralTab.js";
 import { ListModel } from "../dist/renderer/load.js";
+import { capital, THIS_HOST } from "@kairos/domain/host";
 
 function fakeCtx(overrides = {}) {
   const bridge = { daemon: { status: () => new Promise(() => {}) }, ksp: { call: () => new Promise(() => {}) } };
@@ -36,9 +37,9 @@ test("the tradeoff is one sentence naming what is freed, what is kept, and what 
 
 test("General shows Idle agents after Mac restarts, off by default, with the tradeoff under the control", () => {
   const html = renderToStaticMarkup(createElement(GeneralTab, { ctx: fakeCtx() }));
-  const restarts = html.indexOf('aria-label="Mac restarts"');
+  const restarts = html.indexOf(`aria-label="${capital(THIS_HOST)} restarts"`);
   const idle = html.indexOf('aria-label="Idle agents"');
-  assert.ok(restarts >= 0 && idle > restarts, "Idle agents follows Mac restarts");
+  assert.ok(restarts >= 0 && idle > restarts, `Idle agents follows ${capital(THIS_HOST)} restarts`);
   assert.ok(idle < html.indexOf('aria-label="Notifications"'));
   const card = renderToStaticMarkup(createElement(IdleAgentsCard, { ctx: fakeCtx() }));
   assert.match(card, /<select aria-label="Suspend idle agents after">/);

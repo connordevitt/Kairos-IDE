@@ -80,6 +80,16 @@
         },
         "host_link": {
           "$ref": "common.schema.json#/$defs/HostLink"
+        },
+        "host_os": {
+          "$comment": "The OS of kairosd's computer, so clients say Mac, PC or computer. Optional: older daemons, all on macOS, omit it.",
+          "type": "string",
+          "enum": [
+            "macos",
+            "windows",
+            "linux",
+            "other"
+          ]
         }
       },
       "required": [

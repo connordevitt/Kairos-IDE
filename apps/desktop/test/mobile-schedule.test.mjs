@@ -15,6 +15,7 @@ import { MOBILE_PARITY } from "../dist/renderer/mobile/parity.js";
 import { dayLabel, groupByDay, intervalText, pastItems, reportScheduleTitle, targetText, timeText, upcomingItems } from "../dist/renderer/mobile/schedule-list.js";
 import { ScheduleModel } from "../dist/renderer/schedule/model.js";
 import { FakeBridge } from "./fake-bridge.mjs";
+import { THIS_HOST } from "@kairos/domain/host";
 
 const settle = async () => { for (let i = 0; i < 12; i += 1) await new Promise((resolve) => setImmediate(resolve)); };
 const NOW = new Date(2026, 11, 3, 10, 0).getTime();
@@ -78,11 +79,11 @@ test("an older kairosd, a failed read, and a truncated list each say so", async 
   oldModel.dispose();
 
   const failing = new FakeBridge();
-  failing.on("schedule.list", () => Object.assign(new Error("Not connected to your Mac"), { code: "E_DISCONNECTED" }));
+  failing.on("schedule.list", () => Object.assign(new Error(`Not connected to your ${THIS_HOST}`), { code: "E_DISCONNECTED" }));
   const failModel = new ScheduleModel(failing, { delay: async () => {} });
   failModel.attach();
   await settle();
-  assert.match(renderToStaticMarkup(createElement(ScheduleScreen, { bridge: failing, model: failModel, actionsEnabled: false, now: NOW })), /role="alert">Not connected to your Mac</);
+  assert.match(renderToStaticMarkup(createElement(ScheduleScreen, { bridge: failing, model: failModel, actionsEnabled: false, now: NOW })), new RegExp(String.raw`role="alert">Not connected to your ${THIS_HOST}<`));
   failModel.dispose();
 
   const { bridge, model } = await loadedStore({ ...demoSchedules(NOW), truncated: true });
@@ -127,7 +128,7 @@ const queuedDrain = (over = {}) => build({
 test("the phone lists the Mac's builds above the schedule", async () => {
   const { bridge, model } = await loadedStore({ schedules: [], runs: [], now: buildAt(NOW), truncated: false, builds: [build(), queuedDrain()] });
   const html = renderToStaticMarkup(createElement(ScheduleScreen, { bridge, model, actionsEnabled: true, now: NOW }));
-  assert.match(html, /Builds on your Mac/);
+  assert.match(html, new RegExp(String.raw`Builds on your ${THIS_HOST}`));
   assert.match(html, /Running<\/span> KAI-236 iPhone app build/);
   assert.match(html, /Next<\/span> Drain/);
   assert.match(html, /Claude: Lane A/);

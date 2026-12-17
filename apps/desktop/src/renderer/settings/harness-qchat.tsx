@@ -21,6 +21,7 @@ import { qchatEffortChoices, qchatEffortFor, qchatModelChoices, COPILOT_QCHAT_CA
 import { useViewPrefs, viewPrefs, type QChatSide } from "../shell/view-prefs.js";
 import type { SettingsContext } from "./model.js";
 import { Segmented, SettingCaption, SettingRow, SettingsSection, SettingToggle } from "./primitives.js";
+import { remoteHost } from "@kairos/domain/host";
 
 export const QCHAT_SECTION_DETAIL = "Answers in the App assistant's tabs about Kairos, its settings, your tasks, and your documents, and makes the changes you ask for. The menus above its chat change the same choice.";
 export const ORCHESTRATOR_SECTION_DETAIL = "QChat's first tab and every task's chat. It supervises the agents in your open tasks, keeps them working until their work is ready for review, and brings you in only for a decision. The menus above its chat change the same choice.";
@@ -148,7 +149,7 @@ function OrchestratorColor(props: { ctx: SettingsContext }) {
   );
 }
 
-export const QCHAT_POSITION_HELP = "Where QChat opens on this Mac. You can also drag its header to the other side.";
+export const QCHAT_POSITION_HELP = `Where QChat opens on this ${remoteHost()}. You can also drag its header to the other side.`;
 const QCHAT_POSITIONS: readonly { value: QChatSide; label: string }[] = [{ value: "left", label: "Left (over queue)" }, { value: "right", label: "Right (side panel)" }];
 
 /** KAI-231: QChat's side, a view preference of this window (not a kairosd setting), so it works while the coordinator is down. */
@@ -176,7 +177,7 @@ export function QChatOrchestratorSection(props: { ctx: SettingsContext }) {
         onChange={(next) => ctx.change({ "qchat.orchestrator.watch": next })} />
       <SettingToggle label="Quiet while it watches" badge="Experimental" detail={QUIET_HELP} checked={s?.["qchat.orchestrator.quiet"] !== false} disabled={ctx.disabled}
         onChange={(next) => ctx.change({ "qchat.orchestrator.quiet": next })} />
-      <SettingCaption>When it needs you, it notifies you as Notifications › Orchestrator needs you sets (This Mac is on by default).</SettingCaption>
+      <SettingCaption>When it needs you, it notifies you as Notifications › Orchestrator needs you sets (This {remoteHost()} is on by default).</SettingCaption>
       <OrchestratorColor ctx={ctx} />
     </SettingsSection>
   );

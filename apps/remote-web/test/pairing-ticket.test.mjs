@@ -9,6 +9,7 @@ import { GatewayError } from "../dist-node/gateway.js";
 import { defaultLabel, normalizeCode, pairDevice, pairErrorText, takePairFragment } from "../dist-node/pairing.js";
 import { KSP_SUBPROTOCOL, TICKET_PREFIX, openSocket } from "../dist-node/ws-transport.js";
 import { gatewayFixture, pairedFixture } from "./helpers.mjs";
+import { THIS_HOST } from "@kairos/domain/host";
 
 test("the pair fragment is read once and scrubbed from the URL, keeping path and query", () => {
   const calls = [];
@@ -51,7 +52,7 @@ test("pairing sends the code and public JWK, and stores { device_id, key, label,
 test("pairing errors map to the pair screen's copy", async (t) => {
   const fx = await gatewayFixture(t);
   const expired = fx.gateway.makeOffer("respond", "all", -1);
-  await assert.rejects(pairDevice(fx.client, fx.store, expired, "x"), (e) => pairErrorText(e) === "This code expired. Make a new one on your Mac.");
+  await assert.rejects(pairDevice(fx.client, fx.store, expired, "x"), (e) => pairErrorText(e) === `This code expired. Make a new one on your ${THIS_HOST}.`);
   assert.equal(pairErrorText(new GatewayError("E_RATE_LIMITED", "slow down", 429)), "Too many tries. Make a new code.");
   assert.equal(await fx.store.load(), null, "a refused pairing stores nothing");
 });

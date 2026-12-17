@@ -33,6 +33,7 @@ import {
   type RegistryRow,
   type Role,
 } from "@kairos/ksp/ksp";
+import { LOCAL_HOST, THIS_HOST, THIS_HOST_PLURAL } from "@kairos/domain/host";
 import { EventPriorityQueue } from "./priority.js";
 import { tokenMatches } from "../files.js";
 import { KspFailure, type HandlerRegistry, type RemoteGrant, type RequestContext, type RuntimeBinding } from "./handlers.js";
@@ -48,11 +49,11 @@ export const PEER_ACCESS: RemoteAccessLevel = "operate";
  * Capabilities are checked by the caller for every role.
  */
 export function peerRefusal(row: RegistryRow, access: RemoteAccessLevel = PEER_ACCESS): KspErr | null {
-  if (row.peer !== true) return kspError("E_ROLE_FORBIDDEN", `${row.type} is not available to a peer Mac`);
+  if (row.peer !== true) return kspError("E_ROLE_FORBIDDEN", `${row.type} is not available to a peer ${THIS_HOST}`);
   if (PEER_CALLABLE.test(row.type)) return null;
   if (row.remote_access === null) return kspError("E_ROLE_FORBIDDEN", `${row.type} is not available to a remote device`);
   if (!remoteAccessAllows(access, row.remote_access)) {
-    return kspError("E_ACCESS_LEVEL", `${row.type} needs access ${row.remote_access}; a peer Mac has ${access}`, { needed: row.remote_access, access });
+    return kspError("E_ACCESS_LEVEL", `${row.type} needs access ${row.remote_access}; a peer ${THIS_HOST} has ${access}`, { needed: row.remote_access, access });
   }
   return null;
 }
@@ -192,14 +193,14 @@ export class KspConnection {
   /** M12: the remote grant, or null after closing a revoked device's connection. */
   private liveGrant(): RemoteGrant | null {
     const grant = this.remote?.grant() ?? null;
-    if (grant === null) this.fatal(kspError("E_DEVICE_REVOKED", "this device's access was removed; pair it again from your Mac"));
+    if (grant === null) this.fatal(kspError("E_DEVICE_REVOKED", `this device's access was removed; pair it again from your ${THIS_HOST}`));
     return grant;
   }
 
   /** M21: whether the peer Mac is still an approved member; closes the connection when it is not. */
   private livePeer(): boolean {
     if (this.remote?.peer?.live() === true) return true;
-    this.fatal(kspError("E_DEVICE_REVOKED", "this Mac's sync membership was revoked; it needs a new key and a new approval"));
+    this.fatal(kspError("E_DEVICE_REVOKED", `this ${THIS_HOST}'s sync membership was revoked; it needs a new key and a new approval`));
     return false;
   }
 
@@ -375,7 +376,7 @@ export class KspConnection {
       // M21: a peer Mac types into a terminal only while terminal.input is peer-callable.
       if (!this.livePeer()) return;
       if (row?.peer !== true) {
-        this.fatal(kspError("E_ROLE_FORBIDDEN", "terminal input is not available to a peer Mac"));
+        this.fatal(kspError("E_ROLE_FORBIDDEN", `terminal input is not available to a peer ${THIS_HOST}`));
         return;
       }
       const refusal = peerRefusal(row);
@@ -524,6 +525,7 @@ export class KspConnection {
         capabilities: [...this.capabilities],
         limits: { ...SENT_LIMITS },
         host_link: options.hostLink(),
+        host_os: LOCAL_HOST,
       },
     });
     options.onHello?.(this);
@@ -557,7 +559,7 @@ export class KspConnection {
     }
     const grant = remote.grant();
     if (grant === null) {
-      this.refuseHello(id, kspError("E_DEVICE_REVOKED", "this device's access was removed; pair it again from your Mac"));
+      this.refuseHello(id, kspError("E_DEVICE_REVOKED", `this device's access was removed; pair it again from your ${THIS_HOST}`));
       return;
     }
     if (protocol.major !== PROTOCOL.major) {
@@ -581,6 +583,7 @@ export class KspConnection {
         capabilities: [...this.capabilities],
         limits: { ...SENT_LIMITS },
         host_link: options.hostLink(),
+        host_os: LOCAL_HOST,
       },
     });
     options.onHello?.(this);
@@ -594,16 +597,16 @@ export class KspConnection {
   private onPeerHello(id: string, body: Record<string, unknown>, peer: PeerBinding): void {
     const options = this.server.options;
     if (body["role"] !== "peer") {
-      this.refuseHello(id, kspError("E_ROLE_FORBIDDEN", "a peer Mac's gateway connection must say hello with role peer"));
+      this.refuseHello(id, kspError("E_ROLE_FORBIDDEN", `a peer ${THIS_HOST}'s gateway connection must say hello with role peer`));
       return;
     }
     if (!peer.live()) {
-      this.refuseHello(id, kspError("E_DEVICE_REVOKED", "this Mac's sync membership was revoked; it needs a new key and a new approval"));
+      this.refuseHello(id, kspError("E_DEVICE_REVOKED", `this ${THIS_HOST}'s sync membership was revoked; it needs a new key and a new approval`));
       return;
     }
     const protocol = body["protocol"] as { major: number; minor: number };
     if (protocol.major !== PROTOCOL.major) {
-      this.refuseHello(id, kspError("E_PROTOCOL_MAJOR", `KSP major ${protocol.major} differs from this kairosd's ${PROTOCOL.major}; update Kairos on both Macs`, { ...majorMismatch(protocol, this.clientName) }));
+      this.refuseHello(id, kspError("E_PROTOCOL_MAJOR", `KSP major ${protocol.major} differs from this kairosd's ${PROTOCOL.major}; update Kairos on both ${THIS_HOST_PLURAL}`, { ...majorMismatch(protocol, this.clientName) }));
       return;
     }
     this.role = "peer";
@@ -620,6 +623,7 @@ export class KspConnection {
         capabilities: [...this.capabilities],
         limits: { ...SENT_LIMITS },
         host_link: options.hostLink(),
+        host_os: LOCAL_HOST,
       },
     });
     options.onHello?.(this);
@@ -649,7 +653,7 @@ export class KspConnection {
   private async remoteRun(type: string, body: Record<string, unknown>, handler: (request: RequestContext, body: Record<string, unknown>) => object | Promise<object>): Promise<{ ok: true; body: object } | { ok: false; error: KspErr }> {
     const scope = this.server.options.remoteScope;
     const grant = this.remote?.grant() ?? null;
-    if (grant === null) return { ok: false, error: kspError("E_DEVICE_REVOKED", "this device's access was removed; pair it again from your Mac") };
+    if (grant === null) return { ok: false, error: kspError("E_DEVICE_REVOKED", `this device's access was removed; pair it again from your ${THIS_HOST}`) };
     if (scope === undefined) return { ok: false, error: kspError("E_ROLE_FORBIDDEN", "this kairosd serves no remote requests") };
     const denied = await scope.request(grant, type, body);
     if (denied !== null) return { ok: false, error: denied };
@@ -783,7 +787,7 @@ export class KspServer {
     let closed = 0;
     for (const connection of this.connections) {
       if (connection.remote?.deviceId !== deviceId) continue;
-      connection.fatal(kspError("E_DEVICE_REVOKED", "this device's access was removed; pair it again from your Mac"));
+      connection.fatal(kspError("E_DEVICE_REVOKED", `this device's access was removed; pair it again from your ${THIS_HOST}`));
       closed += 1;
     }
     return closed;

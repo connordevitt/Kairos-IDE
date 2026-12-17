@@ -5,8 +5,9 @@
 import type { KairosBridge, TerminalPort } from "../bridge.js";
 import { BridgeError } from "../bridge.js";
 import { demoDiffs, demoOutputs, demoSchedules, demoSnapshot, demoTaskChat, type DemoSnapshot } from "./demo-data.js";
+import { remoteHost } from "@kairos/domain/host";
 
-export const DEMO_MESSAGE = "Demo data. To see your Mac, open Remote access in Kairos on the Mac, choose Pair a device, and scan the code.";
+export const demoMessage = (): string => `Demo data. To see your ${remoteHost()}, open Remote access in Kairos on the ${remoteHost()}, choose Pair a device, and scan the code.`;
 
 export function demoBridge(snapshot: DemoSnapshot = demoSnapshot()): KairosBridge & { demo: true } {
   const all = [...snapshot.tasks, ...snapshot.closed];
@@ -61,13 +62,13 @@ export function demoBridge(snapshot: DemoSnapshot = demoSnapshot()): KairosBridg
     ksp: {
       call: async (type, body) => {
         const read = reads[type];
-        if (read === undefined) throw new BridgeError("E_DEMO", DEMO_MESSAGE);
+        if (read === undefined) throw new BridgeError("E_DEMO", demoMessage());
         return read(body as Record<string, unknown>);
       },
       beginLoad: async () => ({ load_id: "demo-load", subscribed: true }),
       onEvent: () => () => {},
       openTerminal: async (): Promise<TerminalPort> => {
-        throw new BridgeError("E_DEMO", DEMO_MESSAGE);
+        throw new BridgeError("E_DEMO", demoMessage());
       },
     },
     security: { report: async () => ({ demo: true }) },

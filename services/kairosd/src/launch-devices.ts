@@ -14,6 +14,7 @@ import { hostname } from "node:os";
 import { kspError } from "@kairos/ksp/ksp";
 import { isRemoteError, locateTailscale, readDevices, type Runner, type TailnetDevices, type TailscaleBinary } from "@kairos/remote";
 import { failWith, type HandlerRegistry } from "./ksp/handlers.js";
+import { THIS_HOST } from "@kairos/domain/host";
 
 export type TailscaleState = "running" | "stopped" | "logged_out" | "needs_approval" | "not_installed" | "unavailable";
 
@@ -58,7 +59,7 @@ export interface LaunchDevicesView {
 /** The id this Mac answers with when Tailscale cannot name it. */
 export const LOCAL_DEVICE_ID = "local";
 export const DEFAULT_MAX_AGE_MS = 5_000;
-export const REMOTE_NOT_READY = "Not syncing with this Mac: set it up in Settings › Devices";
+export const REMOTE_NOT_READY = `Not syncing with this ${THIS_HOST}: set it up in Settings › Devices`;
 
 /** The Tailscale reads, as a seam: tests pass a fake, kairosd the CLI. */
 export interface TailnetSource {
@@ -74,9 +75,9 @@ const runner: Runner = (file, args, opts) => new Promise((resolve) => {
 });
 
 const STATE_NOTES: Record<string, { state: TailscaleState; note: string }> = {
-  NeedsLogin: { state: "logged_out", note: "Tailscale is logged out; only this Mac is listed" },
-  NeedsMachineAuth: { state: "needs_approval", note: "Tailscale waits for admin approval; only this Mac is listed" },
-  Stopped: { state: "stopped", note: "Tailscale is disconnected; only this Mac is listed" },
+  NeedsLogin: { state: "logged_out", note: `Tailscale is logged out; only this ${THIS_HOST} is listed` },
+  NeedsMachineAuth: { state: "needs_approval", note: `Tailscale waits for admin approval; only this ${THIS_HOST} is listed` },
+  Stopped: { state: "stopped", note: `Tailscale is disconnected; only this ${THIS_HOST} is listed` },
 };
 
 export function cliTailnetSource(env: NodeJS.ProcessEnv = process.env): TailnetSource {
@@ -84,17 +85,17 @@ export function cliTailnetSource(env: NodeJS.ProcessEnv = process.env): TailnetS
   return {
     async read() {
       bin ??= await locateTailscale({ runner, env, exists: existsSync });
-      if (bin === null) return { state: "not_installed", note: "Tailscale is not installed; only this Mac is listed", tailnet: null };
+      if (bin === null) return { state: "not_installed", note: `Tailscale is not installed; only this ${THIS_HOST} is listed`, tailnet: null };
       try {
         const tailnet = await readDevices(bin, runner);
         const known = STATE_NOTES[tailnet.backendState];
         if (known !== undefined) return { ...known, tailnet };
-        if (tailnet.backendState !== "Running") return { state: "unavailable", note: `Tailscale is ${tailnet.backendState}; only this Mac is listed`, tailnet };
+        if (tailnet.backendState !== "Running") return { state: "unavailable", note: `Tailscale is ${tailnet.backendState}; only this ${THIS_HOST} is listed`, tailnet };
         return { state: "running", note: null, tailnet };
       } catch (error) {
         bin = null; // A reinstall or a switch between the app and Homebrew is found again next time.
         if (isRemoteError(error) && error.code === "E_TAILSCALE_LOGGED_OUT") return { state: "logged_out", note: STATE_NOTES["NeedsLogin"]!.note, tailnet: null };
-        return { state: "unavailable", note: "Tailscale is not running; only this Mac is listed", tailnet: null };
+        return { state: "unavailable", note: `Tailscale is not running; only this ${THIS_HOST} is listed`, tailnet: null };
       }
     },
   };
@@ -189,7 +190,7 @@ export class LaunchDevicesMonitor {
 }
 
 function defaultLocalName(): string {
-  return hostname().replace(/\.local$/, "") || "This Mac";
+  return hostname().replace(/\.local$/, "") || `This ${THIS_HOST}`;
 }
 
 export function registerLaunchDevices(handlers: HandlerRegistry, monitor: LaunchDevicesMonitor = new LaunchDevicesMonitor()): LaunchDevicesMonitor {

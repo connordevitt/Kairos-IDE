@@ -19,9 +19,10 @@ import type { Endpoint } from "./endpoint.js";
 import type { ExitCode } from "./errors.js";
 import { type Io, printResult } from "./render.js";
 import { runMutation, type RunOptions } from "./runner.js";
+import { THIS_HOST } from "@kairos/domain/host";
 
 export const NOTIFY_USAGE = `  kairos notify [--task <KEY|task_id>] --title <text> --body <text> [--file <absolute path to a .md file>] [--auto-clear <duration|off>] [--clear-unseen]
-                notify the user through the notify settings (This Mac, email, iMessage) and the
+                notify the user through the notify settings (This ${THIS_HOST}, email, iMessage) and the
                 app's attention list; the .md file is attached and opens from the notice. In an
                 agent's tool shell the notice names the agent and must be on its own task, which
                 --task defaults to; elsewhere --task is required.

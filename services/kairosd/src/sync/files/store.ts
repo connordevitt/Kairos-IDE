@@ -17,6 +17,7 @@
 // sync_files.status, sync_files.conflicts, sync_files.conflict_counts, sync_files.host_labels.
 import { NOTICE_REASON, raiseAttention, type DomainQueryDb, type DomainTx } from "@kairos/domain";
 import { fileId, type FileScope } from "./paths.js";
+import { THIS_HOST_PLURAL } from "@kairos/domain/host";
 
 /** Pass this in `openStorage`'s `handlerModules`. */
 export const SYNC_FILES_HANDLER_MODULE = new URL("./store.js", import.meta.url).href;
@@ -190,7 +191,7 @@ function conflict(tx: DomainTx, raw: unknown): { conflict_id: string; attention_
   );
   const taskId = c.scope === "task" && tx.get("SELECT 1 AS ok FROM tasks WHERE id = ?", c.owner_id) !== undefined ? c.owner_id : null;
   const title = clip(`Sync conflict: ${c.path}`, 120);
-  const body = `Both Macs changed ${c.path}. Kept ${c.kept_label}'s version at the path and saved ${c.copy_label}'s version beside it as ${c.copy_path}. Compare them, keep what you want, then delete the copy.`;
+  const body = `Both ${THIS_HOST_PLURAL} changed ${c.path}. Kept ${c.kept_label}'s version at the path and saved ${c.copy_label}'s version beside it as ${c.copy_path}. Compare them, keep what you want, then delete the copy.`;
   const raised = raiseAttention(tx, {
     scope: taskId === null ? "host" : "task",
     agent_id: null,

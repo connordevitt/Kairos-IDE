@@ -19,6 +19,7 @@ import { Empty } from "./common.js";
 import type { FileContent, FileNode } from "./draft-sources.js";
 import { FileBrowser, FileViewer } from "./FilesScreen.js";
 import { reviewTaskId, taskContext, unifiedDiff } from "./review-model.js";
+import { remoteHost } from "@kairos/domain/host";
 
 /** How often a shown Review reads its changes again. */
 export const REVIEW_REFRESH_MS = 30_000;
@@ -26,9 +27,9 @@ export const REVIEW_REFRESH_MS = 30_000;
 /** A file.diff failure in one sentence; an older Mac service refuses the call outright. */
 export function reviewError(error: unknown): string {
   const e = (error ?? {}) as ErrorLike;
-  if (e.code === "E_ROLE_FORBIDDEN" || e.code === "E_UNKNOWN_TYPE") return "The Kairos service on the Mac is older than this app. Update Kairos on the Mac to see diffs here.";
-  if (e.code === "E_ACCESS_LEVEL") return "This device may not read diffs. Pair it again with more access on the Mac.";
-  if (e.code === "E_DISCONNECTED") return "Not connected to your Mac.";
+  if (e.code === "E_ROLE_FORBIDDEN" || e.code === "E_UNKNOWN_TYPE") return `The Kairos service on the ${remoteHost()} is older than this app. Update Kairos on the ${remoteHost()} to see diffs here.`;
+  if (e.code === "E_ACCESS_LEVEL") return `This device may not read diffs. Pair it again with more access on the ${remoteHost()}.`;
+  if (e.code === "E_DISCONNECTED") return `Not connected to your ${remoteHost()}.`;
   return describeError(e);
 }
 
@@ -129,7 +130,7 @@ function DiffBody(props: { file: DiffFile }) {
   const lines = useMemo(() => (notice === null ? unifiedDiff(file.base_text, file.work_text) : null), [file, notice]);
   const invisible = invisibleChangeNotice(file);
   if (notice !== null) return <div className="banner" role="note">{notice}</div>;
-  if (lines === null) return <div className="banner" role="note">The file changed too much to show here. Open it in Review on the Mac.</div>;
+  if (lines === null) return <div className="banner" role="note">The file changed too much to show here. Open it in Review on the {remoteHost()}.</div>;
   return (
     <>
       {invisible !== null ? <div className="banner" role="note">{invisible}</div> : null}

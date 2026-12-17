@@ -19,6 +19,7 @@
 // Revocation: `connection.error` E_DEVICE_REVOKED, WebSocket close 4401, or
 // a ticket refusal for the device all end the connection for good; the app
 // then deletes the local key (strategy 4.3 item 5).
+import { setRemoteHost, remoteHost } from "@kairos/domain/host";
 import type { KspEvent, KspResponse } from "@kairos/ksp/browser";
 import { backoffDelay, isUnreachable, realTimers, type Timers } from "./backoff.js";
 import { BridgeError, type LoadMessage } from "./bridge-types.js";
@@ -173,6 +174,7 @@ export class RemoteControl {
       if (this.stopped) { client.close(); return; }
       const whoami = parseWhoami(await client.request("remote.whoami", {}, { timeoutMs: CALL_TIMEOUT_MS }), "");
       const epoch = opened.hello["daemon_epoch"] as number;
+      setRemoteHost(opened.hello["host_os"]);
       const epochChanged = this.epoch !== null && this.epoch !== epoch;
       this.epoch = epoch;
       this.client = client;
@@ -212,7 +214,7 @@ export class RemoteControl {
       // The Mac changed this device's grant: reconnect now, not after a backoff step.
       this.grantChanged = true;
       this.attempt = 0;
-      this.schedule("access changed on your Mac", 0);
+      this.schedule(`access changed on your ${remoteHost()}`, 0);
       return;
     }
     this.schedule("connection lost");
@@ -314,7 +316,7 @@ export class RemoteControl {
   /** M16 section 3.1's load boundary: a fresh subscription and a new load_id. */
   async beginLoad(): Promise<{ load_id: string; subscribed: boolean }> {
     await this.whenOnline();
-    if (this.client === null) throw new BridgeError("E_DISCONNECTED", "Not connected to your Mac", true);
+    if (this.client === null) throw new BridgeError("E_DISCONNECTED", `Not connected to your ${remoteHost()}`, true);
     this.loadId = uuidv7();
     this.cursor = null;
     this.subscriptionId = null;
@@ -324,7 +326,7 @@ export class RemoteControl {
 
   async call(type: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
     const client = this.client;
-    if (client === null) throw new BridgeError("E_DISCONNECTED", "Not connected to your Mac", true);
+    if (client === null) throw new BridgeError("E_DISCONNECTED", `Not connected to your ${remoteHost()}`, true);
     let response: KspResponse;
     try { response = await client.request(type, body, { timeoutMs: CALL_TIMEOUT_MS }); }
     catch (error) { throw new BridgeError("E_DISCONNECTED", `${type}: ${(error as Error).message}`, true); }

@@ -14,6 +14,7 @@ import { uuidv7 } from "../uuid.js";
 import { systemClock, type Clock } from "../remote/store.js";
 import { parseCatalog, parseConflicts, parseGithub, parsePeers, parsePeerState, parsePhones, parseProposal, parseSyncStatus } from "./parse.js";
 import type { AddProgress, CatalogProject, ConflictFile, GithubState, Peers, PhoneDevice, ProposedRepo, RowState, SyncStatus } from "./types.js";
+import { remoteHost } from "@kairos/domain/host";
 
 export const SYNC_POLL_MS = 5_000;
 /** Codes that mean "this row does not exist here yet". */
@@ -56,7 +57,7 @@ export type SyncResult = { ok: true; body: Record<string, unknown> } | { ok: fal
  * L1's B3 guard (KAI-193 drain 2): `sync.project.remove` refuses while no other Mac holds a full
  * copy, because removing it here would delete the only copy. The screen shows L1's sentence as is.
  */
-export const ONLY_COPY_TEXT = "No other Mac has a full copy of this project yet; removing it here would delete its only copy.";
+export const ONLY_COPY_TEXT = `No other ${remoteHost()} has a full copy of this project yet; removing it here would delete its only copy.`;
 
 /** True when a failed remove is L1's only-copy refusal (matched on its sentence, whatever its code). */
 export function isOnlyCopyRefusal(result: SyncResult | null): boolean {
@@ -217,7 +218,7 @@ export class SyncStore {
         this.patch({ peers: { ...this.view.peers, ...parsePeerState(result.body, this.view.peers) } });
       }
     } else {
-      this.patch({ error: result.missing ? "Saving this setting is not available yet on this Mac." : result.detail ?? result.message });
+      this.patch({ error: result.missing ? `Saving this setting is not available yet on this ${remoteHost()}.` : result.detail ?? result.message });
     }
     this.patch({ saving: false });
     await this.refresh();
@@ -258,7 +259,7 @@ export class SyncStore {
   async add(projectId: string, choices: ReadonlyArray<{ originUrl: string; path: string }>): Promise<SyncResult> {
     this.setAdd(projectId, { projectId, step: "Starting…", done: 0, total: choices.length, finished: false, error: null });
     const result = await this.mutate("sync.project.add", "Adding…", { project_id: projectId, choices: choices.map((c) => ({ origin_url: c.originUrl, path: c.path })) });
-    if (!result.ok) this.setAdd(projectId, { projectId, step: "Not added", done: 0, total: choices.length, finished: true, error: result.missing ? "Not available yet on this Mac" : result.message });
+    if (!result.ok) this.setAdd(projectId, { projectId, step: "Not added", done: 0, total: choices.length, finished: true, error: result.missing ? `Not available yet on this ${remoteHost()}` : result.message });
     else if (result.body["finished"] === true) this.setAdd(projectId, { projectId, step: "Added", done: choices.length, total: choices.length, finished: true, error: null });
     await this.refresh();
     return result;
@@ -270,7 +271,7 @@ export class SyncStore {
     for (const projectId of projectIds) {
       const proposal = await this.propose(projectId);
       if (!("repos" in proposal)) {
-        this.setAdd(projectId, { projectId, step: "Not added", done: 0, total: 0, finished: true, error: "missing" in proposal ? "Not available yet on this Mac" : proposal.error });
+        this.setAdd(projectId, { projectId, step: "Not added", done: 0, total: 0, finished: true, error: "missing" in proposal ? `Not available yet on this ${remoteHost()}` : proposal.error });
         continue;
       }
       const result = await this.add(projectId, proposal.repos);
