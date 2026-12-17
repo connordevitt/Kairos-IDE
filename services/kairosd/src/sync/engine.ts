@@ -7,6 +7,7 @@
 // gossip pulls until caught up. Afterwards new log entries (local or relayed) go out as sync.push,
 // and a pull runs every 30 s as a backstop. Each side runs the same loop, so changes flow both ways.
 import { execFile } from "node:child_process";
+import { DEFAULT_GIT_PATH } from "../git-path.js";
 import { HLC_SKEW_LIMIT_MS, faultPoint, formatHlc, parseHlc, uuidv7 } from "@kairos/storage";
 import type { PeerHandle, PeerLinks, RepoInstaller } from "../remote/peer/contract.js";
 import type { AppliedChange, ConflictProvider, Hlc, HostKey, SyncEngine, SyncTableSpec } from "./contract.js";
@@ -122,7 +123,7 @@ interface LinkState {
 export { normalizeOriginUrl } from "@kairos/git";
 import { normalizeOriginUrl } from "@kairos/git";
 
-export function gitOriginUrl(gitPath = "/usr/bin/git"): (path: string) => Promise<string | null> {
+export function gitOriginUrl(gitPath = DEFAULT_GIT_PATH): (path: string) => Promise<string | null> {
   return (path) =>
     new Promise((resolve) => {
       execFile(gitPath, ["-C", path, "config", "--get", "remote.origin.url"], { timeout: 5_000 }, (error, stdout) => resolve(error ? null : stdout.trim() || null));

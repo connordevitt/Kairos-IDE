@@ -6,6 +6,7 @@
 // policy is enabled, the table shape is verified, and the hook client passes its M3 checks; otherwise
 // the launch runs without them and says why. Under a gated policy, hook observations are recorded but
 // never change state (M8-C14).
+import { isAbsolute } from "node:path";
 import { UUID_V7_PATTERN, makeObservation, type Observation, type StatusSource } from "@kairos/domain";
 import {
   PROBE_TIMEOUT_MS,
@@ -198,7 +199,7 @@ function genericBehavior(req: LaunchRequest & { binary: string }, extra: string[
  * on a resume, so a resume never re-sends the first prompt (KAI-099 I1). Both pass the same checks.
  */
 function check(req: LaunchRequest, m: ManifestEntry, fresh: boolean): { binary: string; extra: string[]; start: string[] } | Refusal {
-  if (typeof req.binary !== "string" || !req.binary.startsWith("/")) return refuse("E_INVALID_ARGUMENT", "Codex launches from a resolved absolute binary path, never a shell function");
+  if (typeof req.binary !== "string" || !isAbsolute(req.binary)) return refuse("E_INVALID_ARGUMENT", "Codex launches from a resolved absolute binary path, never a shell function");
   const problem = fresh ? startArgsProblem(req.start_args) : null;
   if (problem !== null) return refuse("E_INVALID_ARGUMENT", problem);
   const extra = req.argv ?? [];

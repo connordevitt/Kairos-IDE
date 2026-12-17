@@ -360,7 +360,7 @@ function inputOf(raw: unknown): PlacementInput {
     return v;
   };
   const cwd = str("cwd", 4096, false)!;
-  if (!cwd.startsWith("/")) refuse("E_INVALID_ARGUMENT", "cwd must be absolute", { field: "cwd" });
+  if (!cwd.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(cwd)) refuse("E_INVALID_ARGUMENT", "cwd must be absolute", { field: "cwd" });
   const repoRaw = args["cwd_repository"];
   let repo: CwdRepository | null = null;
   if (repoRaw !== null && repoRaw !== undefined) {

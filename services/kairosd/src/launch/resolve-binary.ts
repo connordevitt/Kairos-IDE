@@ -10,19 +10,35 @@ import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/;
+const WINDOWS = process.platform === "win32";
+const MACHINE = process.platform === "darwin" ? "Mac" : "computer";
+/** Windows runs a program by its extension; npm's bare-named file beside foo.cmd is a shell script it cannot run. */
+const WINDOWS_EXTENSIONS = [".exe", ".cmd", ".bat", ".com"];
 
-/** Homebrew and the usual system install folders. */
-export const SYSTEM_DIRS: readonly string[] = ["/opt/homebrew/bin", "/usr/local/bin"];
+/** An environment variable by name, case-insensitively on Windows, where a copied env may spell it Path. */
+function envValue(env: Record<string, string | undefined>, name: string): string | undefined {
+  if (!WINDOWS) return env[name];
+  const key = Object.keys(env).find((k) => k.toUpperCase() === name);
+  return key === undefined ? undefined : env[key];
+}
+
+/** The home folder: HOME, or USERPROFILE on Windows. */
+const homeOf = (env: Record<string, string | undefined>): string => env["HOME"] ?? (WINDOWS ? envValue(env, "USERPROFILE") ?? "" : "");
+
+/** Homebrew and the usual system install folders (none fixed on Windows; PATH and the home folders cover it). */
+export const SYSTEM_DIRS: readonly string[] = WINDOWS ? [] : ["/opt/homebrew/bin", "/usr/local/bin"];
 
 /** Folders searched before PATH, in order, for one program name. */
 export function candidateDirs(name: string, env: Record<string, string | undefined>, systemDirs: readonly string[] = SYSTEM_DIRS): string[] {
-  const home = env["HOME"] ?? "";
+  const home = homeOf(env);
+  const appData = WINDOWS ? envValue(env, "APPDATA") : undefined;
   const dirs = [
     ...(home === "" ? [] : [join(home, ".local", "bin")]),
     ...(name === "kimi" && home !== "" ? [join(home, ".kimi-code", "bin")] : []),
     ...systemDirs,
     ...(home === "" ? [] : [join(home, ".npm-global", "bin"), join(home, ".bun", "bin"), join(home, ".volta", "bin"), join(home, ".cargo", "bin")]),
-    ...(env["PATH"] ?? "").split(delimiter).filter((dir) => isAbsolute(dir)),
+    ...(appData === undefined ? [] : [join(appData, "npm")]),
+    ...(envValue(env, "PATH") ?? "").split(delimiter).filter((dir) => isAbsolute(dir)),
   ];
   return [...new Set(dirs)];
 }
@@ -60,8 +76,10 @@ export function loginShellLookup(env: Record<string, string | undefined>): Shell
 export function resolveBinary(name: string, env: Record<string, string | undefined>, shell: ShellLookup = loginShellLookup(env), systemDirs: readonly string[] = SYSTEM_DIRS): string | null {
   if (!NAME.test(name)) return null;
   for (const dir of candidateDirs(name, env, systemDirs)) {
-    const path = join(dir, name);
-    if (executable(path)) return path;
+    for (const file of WINDOWS ? WINDOWS_EXTENSIONS.map((ext) => name + ext) : [name]) {
+      const path = join(dir, file);
+      if (executable(path)) return path;
+    }
   }
   const found = shell(name);
   return found !== null && executable(found) ? found : null;
@@ -82,19 +100,19 @@ const PROGRAM: Record<string, string> = { antigravity: "agy" };
 /** The binary a launch uses: the explicit absolute one, else the installed CLI, else a clear refusal. */
 export function providerBinary(provider: string, given: unknown, env: Record<string, string | undefined>, shell?: ShellLookup, systemDirs?: readonly string[]): string {
   if (given !== undefined && given !== null && given !== "") {
-    if (typeof given !== "string" || !given.startsWith("/")) throw new Error(`provider_options.binary must be the resolved absolute ${provider} binary, never a shell function`);
+    if (typeof given !== "string" || !isAbsolute(given)) throw new Error(`provider_options.binary must be the resolved absolute ${provider} binary, never a shell function`);
     return given;
   }
   const found = resolveBinary(PROGRAM[provider] ?? provider, env, shell, systemDirs);
-  if (found === null) throw new Error(`${provider} is not installed on this Mac. ${INSTALL_HINT[provider] ?? ""}`.trim());
+  if (found === null) throw new Error(`${provider} is not installed on this ${MACHINE}. ${INSTALL_HINT[provider] ?? ""}`.trim());
   return found;
 }
 
 /** A generic argv whose first word is a bare program name gets that program's absolute path. */
 export function resolveGenericArgv(argv: readonly string[], env: Record<string, string | undefined>, shell?: ShellLookup, systemDirs?: readonly string[]): string[] {
   const [program, ...rest] = argv;
-  if (program === undefined || program.includes("/") || !NAME.test(program)) return [...argv];
+  if (program === undefined || program.includes("/") || (WINDOWS && program.includes("\\")) || !NAME.test(program)) return [...argv];
   const found = resolveBinary(program, env, shell, systemDirs);
-  if (found === null) throw new Error(`${program} is not installed on this Mac. ${INSTALL_HINT[program] ?? "Install it, then launch again."}`.trim());
+  if (found === null) throw new Error(`${program} is not installed on this ${MACHINE}. ${INSTALL_HINT[program] ?? "Install it, then launch again."}`.trim());
   return [found, ...rest];
 }

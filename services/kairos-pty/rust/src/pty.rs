@@ -597,8 +597,8 @@ fn win_spawn(spec: SpawnSpec, tx: &Tx) -> Result<PtyProc, String> {
         let _ = failed_tx.send(Msg::InputWriteFailed(sid));
     });
 
-    let (rs, rtx) = (shared.clone(), tx.clone());
-    spawn_thread("kpty-read", move || win_read_loop(sid, reader, rs, rtx))?;
+    let (rs, rtx, answer) = (shared.clone(), tx.clone(), input.clone());
+    spawn_thread("kpty-read", move || win_read_loop(sid, reader, rs, rtx, answer))?;
 
     let (ws, wtx, wm) = (shared.clone(), tx.clone(), master.clone());
     spawn_thread("kpty-wait", move || {
@@ -632,9 +632,30 @@ fn win_error_name(error: impl std::fmt::Display) -> String {
     }
 }
 
+/// ConPTY opens with a cursor-position query (portable-pty starts it with
+/// PSEUDOCONSOLE_INHERIT_CURSOR) and draws nothing until a terminal answers. A
+/// session may have no terminal attached for its whole life, so the host answers
+/// it, as row 1 column 1 of a fresh screen, and drops it from the stream: a
+/// terminal attached later never sees it, so its own answer never reaches the
+/// program as stray input. Only the opening query is taken; later ones pass through.
 #[cfg(windows)]
-fn win_read_loop(sid: u64, mut reader: Box<dyn std::io::Read + Send>, shared: Arc<PtyShared>, tx: Tx) {
+const CPR_QUERY: &[u8] = b"\x1b[6n";
+#[cfg(windows)]
+const CPR_WINDOW: usize = 4_096;
+
+/// Takes ConPTY's opening cursor query out of `data`. True when it was found.
+#[cfg(windows)]
+fn take_opening_query(data: &mut Vec<u8>) -> bool {
+    let Some(at) = data.windows(CPR_QUERY.len()).position(|w| w == CPR_QUERY) else { return false };
+    data.drain(at..at + CPR_QUERY.len());
+    true
+}
+
+#[cfg(windows)]
+fn win_read_loop(sid: u64, mut reader: Box<dyn std::io::Read + Send>, shared: Arc<PtyShared>, tx: Tx, answer: OutQueue) {
     let mut buf = vec![0u8; READ_CHUNK];
+    // Bytes seen while still looking for the opening query; None once it is answered or the window passed.
+    let mut opening: Option<usize> = Some(0);
     loop {
         match wait_unheld(&shared) {
             Some(true) => {}
@@ -644,11 +665,24 @@ fn win_read_loop(sid: u64, mut reader: Box<dyn std::io::Read + Send>, shared: Ar
         match reader.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => {
+                let mut data = buf[..n].to_vec();
+                if let Some(seen) = opening {
+                    if take_opening_query(&mut data) {
+                        answer.push(b"\x1b[1;1R".to_vec());
+                        opening = None;
+                    } else {
+                        opening = (seen + n < CPR_WINDOW).then_some(seen + n);
+                    }
+                }
+                if data.is_empty() {
+                    continue;
+                }
+                let n = data.len();
                 if let Ok(mut p) = shared.pause.lock() {
                     p.inflight += n;
                     p.account();
                 }
-                let chunk = PtyChunk { data: buf[..n].to_vec(), shared: shared.clone() };
+                let chunk = PtyChunk { data, shared: shared.clone() };
                 if tx.send(Msg::PtyData(sid, chunk)).is_err() {
                     return;
                 }

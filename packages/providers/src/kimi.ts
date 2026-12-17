@@ -6,6 +6,7 @@
 // generic adapter). Resume continues the bound session with `--session <id>` where the manifest
 // verifies it (KAI-159), else a labeled relaunch (M8 section 6.3). Every flag comes from its own
 // manifest fact and is added only when that fact is verified (section 7.3 rule 1).
+import { isAbsolute } from "node:path";
 import type { Observation } from "@kairos/domain";
 import {
   PROBE_TIMEOUT_MS,
@@ -91,7 +92,7 @@ function forbiddenIn(args: readonly string[], forbidden: readonly string[]): str
 
 /** `fresh`: a new launch, which appends `start_args` last; a resume never carries them (KAI-099 I1). */
 function check(req: LaunchRequest, m: ManifestEntry, fresh: boolean): { binary: string; extra: string[] } | Refusal {
-  if (typeof req.binary !== "string" || !req.binary.startsWith("/")) return refuse("E_INVALID_ARGUMENT", "Kimi launches from a resolved absolute binary path, never a shell function");
+  if (typeof req.binary !== "string" || !isAbsolute(req.binary)) return refuse("E_INVALID_ARGUMENT", "Kimi launches from a resolved absolute binary path, never a shell function");
   const problem = fresh ? startArgsProblem(req.start_args) : null;
   if (problem !== null) return refuse("E_INVALID_ARGUMENT", problem);
   const extra = [...(req.argv ?? []), ...(fresh ? (req.start_args ?? []) : [])];

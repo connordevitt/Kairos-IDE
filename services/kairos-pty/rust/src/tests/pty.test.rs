@@ -162,3 +162,14 @@ fn a_terminate_walk_keeps_the_terminal_device_allocated() {
     assert!(reached, "the watcher reached the race point");
     assert_ne!(new, old, "the next session got the device a terminate walk can still match");
 }
+
+#[test]
+#[cfg(windows)]
+fn the_opening_cursor_query_is_taken_out_once() {
+    let mut data = b"\x1b[?9001h\x1b[?1004h\x1b[6nhello".to_vec();
+    assert!(take_opening_query(&mut data));
+    assert_eq!(data, b"\x1b[?9001h\x1b[?1004hhello");
+    let mut plain = b"no query here".to_vec();
+    assert!(!take_opening_query(&mut plain));
+    assert_eq!(plain, b"no query here");
+}

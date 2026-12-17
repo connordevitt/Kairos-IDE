@@ -18,6 +18,7 @@
 // - Validated, with quarantine. Every record that cannot be imported is in the result and in
 //   `<support>/projects/<id>/fq-import-report.md`.
 import { createHash } from "node:crypto";
+import { DEFAULT_GIT_PATH } from "../git-path.js";
 import { constants } from "node:fs";
 import { chmod, cp, lstat, mkdir, mkdtemp, open, readFile, realpath, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -241,7 +242,7 @@ function reportMarkdown(r: Record<string, unknown>, fq: FqInput, plan: FqPlan, a
 export function createFqImportService(options: FqImportOptions): FqImportService {
   const now = options.now ?? Date.now;
   const trace = options.trace ?? (() => {});
-  const git = new Git({ gitPath: options.gitPath ?? "/usr/bin/git", env: gitChildEnvironment(options.env ?? process.env, {}, null) });
+  const git = new Git({ gitPath: options.gitPath ?? DEFAULT_GIT_PATH, env: gitChildEnvironment(options.env ?? process.env, {}, null) });
   // One import at a time: two imports would race on the same Focus Queue tasks.
   let chain: Promise<unknown> = Promise.resolve();
   const serial = <T>(work: () => Promise<T>): Promise<T> => {

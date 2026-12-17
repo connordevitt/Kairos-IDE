@@ -242,6 +242,24 @@ export function reportEnvironment(req: { session_id: string; runtime_epoch: numb
 /** Inherited variables a fresh environment keeps; everything else is dropped (section 7.1). */
 export const INHERITED_ENV = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "LANG", "TMPDIR", "COLORTERM"];
 
+/**
+ * Windows also needs its system locations and identity, or programs fail: Bun (Claude Code)
+ * refuses network requests without SystemRoot, and Node finds no profile without USERPROFILE.
+ * None of these carry credentials. Windows names are case-insensitive (PATH is usually Path).
+ */
+export const INHERITED_ENV_WINDOWS = [
+  "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+  "TEMP", "TMP", "HOMEDRIVE", "HOMEPATH", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432",
+  "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)", "COMMONPROGRAMW6432", "USERNAME", "USERDOMAIN", "COMPUTERNAME",
+  "OS", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS",
+];
+
+function inherited(key: string, platform: NodeJS.Platform = process.platform): boolean {
+  if (platform !== "win32") return INHERITED_ENV.includes(key);
+  const upper = key.toUpperCase();
+  return INHERITED_ENV.includes(upper) || INHERITED_ENV_WINDOWS.includes(upper);
+}
+
 export interface ResolveSecrets {
   reportToken: string;
   hookToken: string;
@@ -260,7 +278,7 @@ export function resolveLaunch(spec: LaunchSpec, m: ManifestEntry, base: Record<s
   const home = gatedValue(m.launch.home_env);
   for (const [key, value] of Object.entries(base)) {
     if (value === undefined || key.startsWith("KAIROS_") || key === childId) continue;
-    if (INHERITED_ENV.includes(key) || key.startsWith("LC_") || key === home) env[key] = value;
+    if (inherited(key) || key.startsWith("LC_") || key === home) env[key] = value;
   }
   for (const [key, value] of Object.entries(spec.env)) {
     env[key] = "literal" in value ? value.literal : "secret_ref" in value ? secrets.secret(value.secret_ref) : secrets.reportToken;

@@ -17,7 +17,7 @@
       "type": "string",
       "minLength": 2,
       "maxLength": 4096,
-      "pattern": "^/"
+      "pattern": "^(/|[A-Za-z]:[\\\\/])"
     },
     "CanvasViewport": {
       "$comment": "mobile, desktop, custom, or exact WxH with each side 100 to 20000 (checked by kairosd).",

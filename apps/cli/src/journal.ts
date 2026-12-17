@@ -16,6 +16,23 @@ import { join } from "node:path";
 import { inputHash, type KspErr } from "@kairos/ksp/ksp";
 import { UUID_V7 } from "@kairos/storage";
 
+/**
+ * renameSync, retried for up to about a second on EPERM, EACCES and EBUSY: on Windows a
+ * replace fails while antivirus or the indexer briefly holds the file open.
+ */
+function renameRetrying(from: string, to: string): void {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      renameSync(from, to);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (attempt >= 20 || !(code === "EPERM" || code === "EACCES" || code === "EBUSY")) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
+}
+
 export type JournalStatus = "pending" | "done" | "failed" | "refused";
 export type StoredResponse = { ok: true; body: Record<string, unknown> } | { ok: false; error: KspErr };
 export type Attempt = { at: string; result: string };
@@ -117,7 +134,7 @@ export class Journal {
     const target = this.path(entry.command_id);
     const temp = `${target}.tmp-${process.pid}`;
     writeFileSync(temp, `${JSON.stringify(entry, null, 2)}\n`, { mode: 0o600 });
-    renameSync(temp, target);
+    renameRetrying(temp, target);
     if (!this.pruned) {
       this.pruned = true;
       this.prune();

@@ -6,7 +6,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, win32 } from "node:path";
 import { GitError, redactStderr } from "./errors.js";
 import { parseStatusV2, parseWorktreeList, type StatusSummary, type WorktreeEntry } from "./porcelain.js";
 
@@ -105,9 +105,12 @@ export function assertNotOption(value: string, field: string): void {
   if (value.includes("\0")) throw new GitError("E_INVALID_ARGUMENT", `${field} may not contain NUL`, { field });
 }
 
+/** A path Git printed, in this platform's form: Git for Windows prints C:/x, and Kairos compares with C:\x. */
+const nativePath = (path: string): string => (process.platform === "win32" ? win32.normalize(path) : path);
+
 function assertAbsolute(path: string, field: string): void {
   assertNotOption(path, field);
-  if (!path.startsWith("/")) throw new GitError("E_INVALID_ARGUMENT", `${field} must be absolute`, { field });
+  if (!isAbsolute(path)) throw new GitError("E_INVALID_ARGUMENT", `${field} must be absolute`, { field });
 }
 
 const OID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
@@ -255,7 +258,7 @@ export class Git {
     const [toplevel, commonDir, gitDir] = dirs.stdout.split("\n");
     if (!toplevel || !commonDir || !gitDir) throw this.#failed("rev-parse", dirs);
     const head = await this.run(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], { cwd: path, read: true });
-    return { toplevel, commonDir, gitDir, head: head.code === 0 ? head.stdout.trim() : null };
+    return { toplevel: nativePath(toplevel), commonDir: nativePath(commonDir), gitDir: nativePath(gitDir), head: head.code === 0 ? head.stdout.trim() : null };
   }
 
   /** The admin directory and common directory Git reports at a worktree path (section 2: always asked, never derived). */
@@ -264,14 +267,14 @@ export class Git {
     const run = await this.run(["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"], { cwd: path, read: true });
     if (run.code !== 0) return null;
     const [gitDir, commonDir] = run.stdout.split("\n");
-    return gitDir && commonDir ? { gitDir, commonDir } : null;
+    return gitDir && commonDir ? { gitDir: nativePath(gitDir), commonDir: nativePath(commonDir) } : null;
   }
 
   async worktreeList(commonDir: string): Promise<WorktreeEntry[]> {
     assertAbsolute(commonDir, "common_dir");
     const run = await this.run(["worktree", "list", "--porcelain", "-z"], { cwd: commonDir, read: true });
     if (run.code !== 0) throw this.#failed("worktree list", run);
-    return parseWorktreeList(run.stdout);
+    return parseWorktreeList(run.stdout).map((entry) => ({ ...entry, path: nativePath(entry.path) }));
   }
 
   /** Null when the ref does not resolve to a commit. */

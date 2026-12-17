@@ -11,13 +11,13 @@
 // choice; it stays registered for the worktrees already made from it.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { uuidv7 } from "@kairos/storage";
 
 export const SCRATCH_DIR = "scratch-workspaces";
 
 /** True for a checkout Kairos made under its support folder's scratch-workspaces (KAI-099). */
-export const isScratchPath = (path: string): boolean => path.includes(`/${SCRATCH_DIR}/`);
+export const isScratchPath = (path: string): boolean => new RegExp(`[\\\\/]${SCRATCH_DIR}[\\\\/]`).test(path);
 
 /** KAI-182: the checkouts a launch may choose, with a scratch stand-in dropped once a real one exists. */
 export function choosableRepositories<T extends { primary_path: string }>(repositories: readonly T[]): T[] {
@@ -46,12 +46,16 @@ export type UsableRepository =
   | { kind: "several" }
   | { kind: "no-project" };
 
+/** The minimum environment for git: /usr/bin:/bin on Unix; on Windows the real PATH and SystemRoot, which git.exe needs. */
+const gitBaseEnv = (): Record<string, string> =>
+  process.platform === "win32" ? { PATH: process.env["PATH"] ?? "", SystemRoot: process.env["SystemRoot"] ?? "C:\\Windows" } : { PATH: "/usr/bin:/bin" };
+
 const isDir = (path: string) => { try { return statSync(path).isDirectory(); } catch { return false; } };
 
 function git(gitPath: string, cwd: string, args: string[]): void {
   const run = spawnSync(gitPath, args, {
     cwd, encoding: "utf8", timeout: 30_000,
-    env: { PATH: "/usr/bin:/bin", HOME: cwd, GIT_AUTHOR_NAME: "Kairos", GIT_AUTHOR_EMAIL: "kairos@localhost", GIT_COMMITTER_NAME: "Kairos", GIT_COMMITTER_EMAIL: "kairos@localhost", GIT_CONFIG_NOSYSTEM: "1" },
+    env: { ...gitBaseEnv(), HOME: cwd, GIT_AUTHOR_NAME: "Kairos", GIT_AUTHOR_EMAIL: "kairos@localhost", GIT_COMMITTER_NAME: "Kairos", GIT_COMMITTER_EMAIL: "kairos@localhost", GIT_CONFIG_NOSYSTEM: "1" },
   });
   if (run.status !== 0) throw new Error(`git ${args[0]} failed in the scratch workspace: ${(run.stderr || run.stdout || "").trim().slice(0, 300)}`);
 }
@@ -60,7 +64,7 @@ function git(gitPath: string, cwd: string, args: string[]): void {
 export function ensureScratchRepository(path: string, projectName: string, gitPath: string): void {
   mkdirSync(path, { recursive: true, mode: 0o700 });
   if (existsSync(join(path, ".git"))) {
-    const head = spawnSync(gitPath, ["rev-parse", "--verify", "HEAD"], { cwd: path, encoding: "utf8", env: { PATH: "/usr/bin:/bin" } });
+    const head = spawnSync(gitPath, ["rev-parse", "--verify", "HEAD"], { cwd: path, encoding: "utf8", env: gitBaseEnv() });
     if (head.status === 0) return;
   } else {
     git(gitPath, path, ["init", "-q", "-b", "main"]);
@@ -107,18 +111,21 @@ export async function usableRepository(deps: ProjectWorkspaceDeps, target: { pro
  */
 export function ensureClaudeTrusted(directory: string, env: Record<string, string | undefined>): boolean {
   const configDir = env["CLAUDE_CONFIG_DIR"];
-  const config = configDir !== undefined && configDir.startsWith("/") ? join(configDir, ".claude.json") : join(env["HOME"] ?? "", ".claude.json");
+  const home = env["HOME"] ?? (process.platform === "win32" ? env["USERPROFILE"] : undefined) ?? "";
+  const config = configDir !== undefined && isAbsolute(configDir) ? join(configDir, ".claude.json") : join(home, ".claude.json");
   let root: Record<string, unknown>;
   try { root = JSON.parse(readFileSync(config, "utf8")) as Record<string, unknown>; } catch { return false; }
   if (typeof root !== "object" || root === null) return false;
   let path: string;
   try { path = realpathSync(directory); } catch { return false; }
   const projects = (typeof root["projects"] === "object" && root["projects"] !== null ? root["projects"] : {}) as Record<string, Record<string, unknown>>;
+  // Claude keys a Windows folder as C:/x, with forward slashes.
+  const key = (p: string) => (process.platform === "win32" ? p.replace(/\\/g, "/") : p);
   for (let candidate = path; ; candidate = dirname(candidate)) {
-    if (projects[candidate]?.["hasTrustDialogAccepted"] === true) return false;
+    if (projects[key(candidate)]?.["hasTrustDialogAccepted"] === true) return false;
     if (dirname(candidate) === candidate) break;
   }
-  projects[path] = { ...(projects[path] ?? {}), hasTrustDialogAccepted: true };
+  projects[key(path)] = { ...(projects[key(path)] ?? {}), hasTrustDialogAccepted: true };
   root["projects"] = projects;
   const temp = join(dirname(config), `.claude.json.kairos.${process.pid}.${Date.now()}`);
   try {

@@ -133,8 +133,8 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 4096,
-          "pattern": "^/",
-          "$comment": "Absolute macOS path from the caller. Daemon Git validation derives real toplevel/common directory and daemon install identity; no client-supplied repository row is trusted."
+          "pattern": "^(/|[A-Za-z]:[\\\\/])",
+          "$comment": "Absolute path from the caller (POSIX, or a Windows drive path). Daemon Git validation derives real toplevel/common directory and daemon install identity; no client-supplied repository row is trusted."
         },
         "integration_ref": {
           "type": "string",

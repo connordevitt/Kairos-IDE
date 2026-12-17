@@ -2,6 +2,7 @@
 // minimal environment, so hooks, git-lfs, and SSH credential helpers would not resolve. Kairos
 // captures an allowlist from the user's login shell and fills, never overrides, except PATH.
 import { execFile } from "node:child_process";
+import { delimiter } from "node:path";
 
 /** The only variables ever captured. Anything else a profile exports is never read into Kairos. */
 export const CAPTURE_ALLOWLIST = ["PATH", "HOME", "USER", "LANG", "LC_ALL", "LC_CTYPE", "SSH_AUTH_SOCK", "GIT_SSH_COMMAND", "GNUPGHOME"] as const;
@@ -48,7 +49,7 @@ export async function captureLoginEnvironment(shell: string, run: ShellRunner = 
 }
 
 function splitPath(value: string | undefined): string[] {
-  return value === undefined || value === "" ? [] : value.split(":");
+  return value === undefined || value === "" ? [] : value.split(delimiter);
 }
 
 /**
@@ -69,7 +70,7 @@ export function gitChildEnvironment(own: Record<string, string | undefined>, cap
   if (captured.PATH !== undefined) {
     const first = splitPath(captured.PATH);
     const rest = splitPath(own["PATH"]).filter((entry) => !first.includes(entry));
-    env["PATH"] = [...first, ...rest].join(":");
+    env["PATH"] = [...first, ...rest].join(delimiter);
   }
   if (env["SSH_AUTH_SOCK"] === undefined && sshAuthSock !== null) env["SSH_AUTH_SOCK"] = sshAuthSock;
   return env;
