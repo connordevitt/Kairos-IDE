@@ -118,6 +118,7 @@ fn wait_eof_returns_true_once_eof_arrives() {
 /// openpty and the walk matches the new session. Every walking thread must keep
 /// the device allocated, so the next openpty gets a different one.
 #[test]
+#[cfg(unix)]
 fn a_terminate_walk_keeps_the_terminal_device_allocated() {
     use std::os::unix::process::CommandExt;
     let size = PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 };
@@ -131,7 +132,7 @@ fn a_terminate_walk_keeps_the_terminal_device_allocated() {
     let fd = pair.master.as_raw_fd().unwrap();
     drop(pair.slave);
     let pty = PtyProc {
-        master: Arc::new(MasterHold { master: Mutex::new(pair.master), fd }),
+        master: Arc::new(MasterHold { master: Mutex::new(Some(pair.master)), fd }),
         pid: child.id() as i32,
         keeper: 0,
         tty: procs::tty_key(&old),

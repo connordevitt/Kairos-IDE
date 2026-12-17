@@ -127,9 +127,15 @@ export function assertLocation(dataDir: string, platform: NodeJS.Platform = proc
 }
 
 /** A2. The data directory is the user's, 0700, not a symlink; the database file is 0600. */
-export function assertOwnership(dataDir: string, dbPath: string): AssertionResult {
+export function assertOwnership(dataDir: string, dbPath: string, platform: NodeJS.Platform = process.platform): AssertionResult {
   const uid = process.getuid?.() ?? -1;
   const dir = lstatSync(dataDir);
+  if (platform === "win32") {
+    // Windows has no POSIX owner or mode bits (lstat reports uid 0 and mode 666); access is
+    // the ACL, and the support folder under %LOCALAPPDATA% inherits a per-user one.
+    const ok = !dir.isSymbolicLink() && dir.isDirectory();
+    return { id: "A2", name: "ownership and mode", ok, expected: { symlink: false }, actual: { dirSymlink: dir.isSymbolicLink() }, note: `owner and mode not asserted on ${platform} until Phase P` };
+  }
   const actual: Record<string, unknown> = {
     dirSymlink: dir.isSymbolicLink(),
     dirOwner: dir.uid,

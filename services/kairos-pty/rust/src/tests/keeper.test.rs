@@ -16,6 +16,7 @@ fn rejects_malformed_lines() {
 }
 
 #[test]
+#[cfg(unix)]
 fn command_round_trips_through_the_socket() {
     let (a, b) = std::os::unix::net::UnixStream::pair().expect("pair");
     let parts: Vec<&[u8]> = vec![b"/bin/echo", b"echo", b"", "h\u{e9}llo".as_bytes()];
@@ -25,6 +26,7 @@ fn command_round_trips_through_the_socket() {
 }
 
 #[test]
+#[cfg(unix)]
 fn oversized_counts_are_refused() {
     let (a, b) = std::os::unix::net::UnixStream::pair().expect("pair");
     std::io::Write::write_all(&mut &a, &u32::MAX.to_le_bytes()).expect("write");

@@ -132,7 +132,7 @@ export async function openWriterDatabase(options: StorageOptions, trace: Trace =
   }
   const assertions: AssertionResult[] = [];
   assertions.push(check(assertLocation(dataDir, platform)));
-  assertions.push(check(assertOwnership(dataDir, dbPath)));
+  assertions.push(check(assertOwnership(dataDir, dbPath, platform)));
 
   const isNew = newFile(dbPath);
   if (!isNew) {

@@ -162,7 +162,9 @@ pub fn segments(dir: &Path) -> Vec<(u64, PathBuf, u64)> {
                 .filter_map(|e| {
                     let name = e.file_name().into_string().ok()?;
                     let index = name.strip_suffix(".seg")?.parse::<u64>().ok()?;
-                    let size = e.metadata().ok()?.len();
+                    // Not e.metadata(): on Windows that is the directory listing's size,
+                    // which lags for a segment the writer still has open.
+                    let size = std::fs::metadata(e.path()).ok()?.len();
                     Some((index, e.path(), size))
                 })
                 .collect()
@@ -289,7 +291,11 @@ pub fn local_time(ms: u64, now: u64) -> String {
     if (t.0, t.1, t.2) == (today.0, today.1, today.2) { clock } else { format!("{} {} {clock}", MONTHS[t.1 as usize % 12], t.2) }
 }
 
+#[cfg(windows)]
+use crate::win::local_parts;
+
 /// (year, month 0-11, day, hour, minute) in the local time zone.
+#[cfg(unix)]
 fn local_parts(ms: u64) -> Option<(i32, i32, i32, i32, i32)> {
     let secs = (ms / 1000) as libc::time_t;
     // SAFETY: tm is plain data that localtime_r fills; both pointers are valid.
@@ -320,7 +326,11 @@ pub fn boot_ms() -> Option<u64> {
     None
 }
 
+#[cfg(windows)]
+pub use crate::win::free_bytes;
+
 /// Free bytes for an unprivileged writer on the volume holding `dir`.
+#[cfg(unix)]
 pub fn free_bytes(dir: &Path) -> Option<u64> {
     let c = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()).ok()?;
     // SAFETY: statvfs is plain data that statvfs(3) fills; c is NUL-terminated.

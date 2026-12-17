@@ -79,8 +79,16 @@ pub fn process_table() -> Option<Vec<ProcRow>> {
     Some(rows)
 }
 
-/// Phase P: P.2 replaces this with a job object or a descendant walk.
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+/// Windows: a Toolhelp snapshot. There are no process groups or controlling
+/// terminals, so `session_tree` finds members by the parent walk from the root.
+// ponytail: parent-PID walk can adopt a stranger if Windows reuses a dead member's PID within one walk; a job object per session closes that.
+#[cfg(windows)]
+pub fn process_table() -> Option<Vec<ProcRow>> {
+    let rows = crate::win::process_list()?;
+    Some(rows.into_iter().map(|(pid, ppid)| ProcRow { pid, ppid, pgid: 0, tty: None, zombie: false, stopped: false }).collect())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 pub fn process_table() -> Option<Vec<ProcRow>> {
     None
 }
@@ -163,11 +171,53 @@ pub fn signal_group(pgid: i32, signal: i32) {
     }
 }
 
+/// Signal numbers the host sends. Windows has no signals, so there these are
+/// the POSIX numbers and only SIGKILL acts (signal_all below).
+#[cfg(unix)]
+pub use libc::{SIGHUP, SIGKILL, SIGTERM};
 #[cfg(not(unix))]
+pub const SIGHUP: i32 = 1;
+#[cfg(not(unix))]
+pub const SIGKILL: i32 = 9;
+#[cfg(not(unix))]
+pub const SIGTERM: i32 = 15;
+
+/// Windows: SIGKILL ends each process. The polite signals have no Windows
+/// peer for a console program, so a terminate's grace ends in the kill.
+#[cfg(windows)]
+pub fn signal_all(pids: &[i32], signal: i32) {
+    if signal == SIGKILL {
+        for &pid in pids {
+            crate::win::kill(pid);
+        }
+    }
+}
+
+/// Windows: no groups; SIGKILL ends the root and every descendant.
+#[cfg(windows)]
+pub fn signal_group(root: i32, signal: i32) {
+    if signal == SIGKILL && root > 0 {
+        let members = process_table().map(|t| session_tree(&t, root, None, &[std::process::id() as i32])).unwrap_or_else(|| vec![root]);
+        signal_all(&members, signal);
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 pub fn signal_all(_pids: &[i32], _signal: i32) {}
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 pub fn signal_group(_pgid: i32, _signal: i32) {}
+
+/// The signal that ended a process, as std reports it; never one on Windows.
+pub fn exit_signal(status: &std::process::ExitStatus) -> Option<i32> {
+    #[cfg(unix)]
+    return std::os::unix::process::ExitStatusExt::signal(status);
+    #[cfg(not(unix))]
+    {
+        let _ = status;
+        None
+    }
+}
 
 /// Unix signal names, as Node reports them in `os.constants.signals`.
 pub fn signal_name(signal: i32) -> String {

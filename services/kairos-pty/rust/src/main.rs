@@ -1,4 +1,6 @@
 // kairos-pty, portable-pty candidate (M2, KAI-019). Exit codes follow M2 section 3.
+// Windows runs no keeper and gets no stop signals, so their Unix helpers go unused there.
+#![cfg_attr(windows, allow(dead_code))]
 mod config;
 #[cfg(unix)]
 mod fdlimit;
@@ -16,6 +18,8 @@ mod record;
 mod ring;
 mod schema;
 mod util;
+#[cfg(windows)]
+mod win;
 
 use config::{EXIT_INTERNAL, EXIT_INVALID_CONFIG, EXIT_TOKEN_UNREADABLE};
 use serde_json::json;

@@ -174,7 +174,7 @@ impl Host {
         let tx = self.tx.clone();
         let _ = std::thread::Builder::new().name("kpty-model-wait".into()).spawn(move || {
             let why = match child.wait() {
-                Ok(status) => format!("exit code {:?} signal {:?}", status.code(), std::os::unix::process::ExitStatusExt::signal(&status)),
+                Ok(status) => format!("exit code {:?} signal {:?}", status.code(), crate::procs::exit_signal(&status)),
                 Err(e) => format!("wait failed: {}", e.kind()),
             };
             let _ = tx.send(Msg::ModelExited(generation, why));
@@ -285,7 +285,7 @@ impl Host {
             return;
         }
         if let Some(pid) = self.model.pid {
-            crate::procs::signal_all(&[pid], libc::SIGKILL);
+            crate::procs::signal_all(&[pid], crate::procs::SIGKILL);
         }
         self.on_model_crash(generation, reason);
     }
@@ -383,7 +383,7 @@ impl Host {
     pub fn model_stop_kill(&mut self, generation: u64) {
         if generation == self.model.generation && self.model.alive {
             if let Some(pid) = self.model.pid {
-                crate::procs::signal_all(&[pid], libc::SIGKILL);
+                crate::procs::signal_all(&[pid], crate::procs::SIGKILL);
             }
             self.exit_drained();
         }

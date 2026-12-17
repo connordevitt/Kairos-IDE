@@ -4,7 +4,7 @@ use crate::frame::RawFrame;
 use crate::pty::PtyChunk;
 
 pub enum Msg {
-    Accept(std::os::unix::net::UnixStream),
+    Accept(crate::host::Stream),
     ConnFrames(u64, Vec<RawFrame>),
     ConnFrameError(u64, String),
     ConnClosed(u64),

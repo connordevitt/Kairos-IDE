@@ -13,7 +13,10 @@ use crate::procs;
 use crate::queue::OutQueue;
 use crate::ring::Dims;
 use portable_pty::{MasterPty, PtySize, native_pty_system};
-use std::io::{self, BufRead, Write};
+#[cfg(unix)]
+use std::io::BufRead;
+use std::io::{self, Write};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -94,6 +97,19 @@ pub struct PtyShared {
 }
 
 impl PtyShared {
+    fn new() -> Arc<PtyShared> {
+        Arc::new(PtyShared {
+            pause: Mutex::new(PauseState { paused: false, inflight: 0, since: None, total: Duration::ZERO }),
+            pause_cv: Condvar::new(),
+            eof: Mutex::new(false),
+            eof_cv: Condvar::new(),
+            stop: AtomicBool::new(false),
+            exiting: AtomicBool::new(false),
+            exited: AtomicBool::new(false),
+            term: Mutex::new(None),
+        })
+    }
+
     fn paused_total(&self) -> Duration {
         self.pause.lock().map(|p| p.total + p.since.map_or(Duration::ZERO, |s| s.elapsed())).unwrap_or_default()
     }
@@ -143,8 +159,9 @@ fn exit_verdict(verified: Option<bool>, reaped: bool, eof_in_time: bool, never_h
 }
 
 /// The master, shared by the core and the I/O threads; the PTY closes when the last holder drops it.
+/// On Windows the waiter takes it out early: closing the pseudoconsole is what ends its output.
 struct MasterHold {
-    master: Mutex<Box<dyn MasterPty + Send>>,
+    master: Mutex<Option<Box<dyn MasterPty + Send>>>,
     fd: i32,
 }
 
@@ -174,6 +191,7 @@ fn errno_name(error: &io::Error) -> String {
     }
 }
 
+#[cfg(unix)]
 fn poll_fd(fd: i32, events: i16, timeout_ms: i32) -> io::Result<i16> {
     let mut pfd = libc::pollfd { fd, events, revents: 0 };
     // SAFETY: one valid pollfd on the stack; the fd stays open while its MasterHold lives.
@@ -184,6 +202,7 @@ fn poll_fd(fd: i32, events: i16, timeout_ms: i32) -> io::Result<i16> {
     Ok(if n == 0 { 0 } else { pfd.revents })
 }
 
+#[cfg(unix)]
 /// Writes input to the master without blocking the PTY forever: on a full
 /// buffer it polls, so a stopped session releases its writer thread.
 struct PtyWriter {
@@ -191,6 +210,7 @@ struct PtyWriter {
     shared: Arc<PtyShared>,
 }
 
+#[cfg(unix)]
 impl io::Write for PtyWriter {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         loop {
@@ -321,17 +341,8 @@ impl PtyProc {
             }
         };
         let _ = ctl.get_ref().set_read_timeout(None);
-        let master = Arc::new(MasterHold { master: Mutex::new(pair.master), fd });
-        let shared = Arc::new(PtyShared {
-            pause: Mutex::new(PauseState { paused: false, inflight: 0, since: None, total: Duration::ZERO }),
-            pause_cv: Condvar::new(),
-            eof: Mutex::new(false),
-            eof_cv: Condvar::new(),
-            stop: AtomicBool::new(false),
-            exiting: AtomicBool::new(false),
-            exited: AtomicBool::new(false),
-            term: Mutex::new(None),
-        });
+        let master = Arc::new(MasterHold { master: Mutex::new(Some(pair.master)), fd });
+        let shared = PtyShared::new();
         let tty = procs::tty_key(&tty_path);
         let sid = spec.sid;
 
@@ -389,13 +400,13 @@ impl PtyProc {
         Ok(PtyProc { master, pid, keeper: keeper_pid, tty, shared, input })
     }
 
-    #[cfg(not(unix))]
-    pub fn spawn(_spec: SpawnSpec, _tx: &Tx) -> Result<PtyProc, String> {
-        Err("Phase P: P.2 ConPTY spawn".into())
+    #[cfg(windows)]
+    pub fn spawn(spec: SpawnSpec, tx: &Tx) -> Result<PtyProc, String> {
+        win_spawn(spec, tx)
     }
 
     pub fn resize(&self, dims: Dims) {
-        if let Ok(master) = self.master.master.lock() {
+        if let Some(master) = self.master.master.lock().ok().as_ref().and_then(|m| m.as_ref()) {
             let _ = master.resize(PtySize { rows: dims.rows, cols: dims.cols, pixel_width: 0, pixel_height: 0 });
         }
     }
@@ -441,8 +452,8 @@ impl PtyProc {
                     // The session closed during the walk; its exit order is done.
                     break;
                 }
-                procs::signal_group(pid, libc::SIGKILL);
-                procs::signal_all(&members, libc::SIGKILL);
+                procs::signal_group(pid, procs::SIGKILL);
+                procs::signal_all(&members, procs::SIGKILL);
                 if members.is_empty() && shared.exiting.load(Ordering::Acquire) {
                     break;
                 }
@@ -498,20 +509,14 @@ fn spawn_thread<F: FnOnce() + Send + 'static>(name: &str, f: F) -> Result<(), St
     std::thread::Builder::new().name(name.into()).spawn(f).map(|_| ()).map_err(|e| errno_name(&e))
 }
 
+#[cfg(unix)]
 fn read_loop(sid: u64, master: Arc<MasterHold>, shared: Arc<PtyShared>, tx: Tx) {
     let mut buf = vec![0u8; READ_CHUNK];
     loop {
-        {
-            let Ok(mut p) = shared.pause.lock() else { break };
-            while p.held() && !shared.stop.load(Ordering::Acquire) {
-                p = match shared.pause_cv.wait(p) {
-                    Ok(p) => p,
-                    Err(_) => return,
-                };
-            }
-        }
-        if shared.stop.load(Ordering::Acquire) {
-            return;
+        match wait_unheld(&shared) {
+            Some(true) => {}
+            Some(false) => break,
+            None => return,
         }
         match poll_fd(master.fd, libc::POLLIN, STOP_POLL_MS) {
             Ok(0) => continue,
@@ -548,12 +553,146 @@ fn read_loop(sid: u64, master: Arc<MasterHold>, shared: Arc<PtyShared>, tx: Tx) 
     shared.eof_cv.notify_all();
 }
 
+/// Blocks while reads are held. Some(true): read now. Some(false): the pause
+/// lock is poisoned; end as at EOF. None: the session stopped; end without EOF.
+fn wait_unheld(shared: &PtyShared) -> Option<bool> {
+    let Ok(mut p) = shared.pause.lock() else { return Some(false) };
+    while p.held() && !shared.stop.load(Ordering::Acquire) {
+        p = shared.pause_cv.wait(p).ok()?;
+    }
+    (!shared.stop.load(Ordering::Acquire)).then_some(true)
+}
+
+/// Phase P: P.2, one session on ConPTY. Windows has no session leader whose
+/// exit revokes the terminal, so there is no keeper: the command runs directly
+/// in the pseudoconsole. ConPTY ends its output only when the pseudoconsole
+/// closes, so once the command exits the waiter gives the console EXIT_SETTLE
+/// to flush, closes it, and reads on to EOF on the exit_drain_ms timer. Nothing
+/// can verify that every byte was flushed, so output_complete is true only when
+/// reads were never held (rule 4), and null otherwise.
+#[cfg(windows)]
+fn win_spawn(spec: SpawnSpec, tx: &Tx) -> Result<PtyProc, String> {
+    let size = PtySize { rows: spec.dims.rows, cols: spec.dims.cols, pixel_width: 0, pixel_height: 0 };
+    let pair = native_pty_system().openpty(size).map_err(|e| format!("openpty: {e}").chars().take(80).collect::<String>())?;
+    let reader = pair.master.try_clone_reader().map_err(win_error_name)?;
+    let writer = pair.master.take_writer().map_err(win_error_name)?;
+    // portable-pty adds no SHELL on Windows, so after env_clear the child sees only spec.env (rule 1).
+    let mut command = portable_pty::CommandBuilder::new(spec.exe);
+    command.args(spec.argv.iter().skip(1));
+    command.cwd(spec.cwd);
+    command.env_clear();
+    for (key, value) in spec.env {
+        command.env(key, value);
+    }
+    let mut child = pair.slave.spawn_command(command).map_err(win_error_name)?;
+    // The pseudoconsole closes when the master is the last holder and lets go (see the waiter).
+    drop(pair.slave);
+    let pid = child.process_id().map_or(0, |p| p as i32);
+    let master = Arc::new(MasterHold { master: Mutex::new(Some(pair.master)), fd: -1 });
+    let shared = PtyShared::new();
+    let sid = spec.sid;
+
+    let failed_tx = tx.clone();
+    let input = OutQueue::start("kpty-input", WinWriter { sink: writer, shared: shared.clone() }, || {}, move || {
+        let _ = failed_tx.send(Msg::InputWriteFailed(sid));
+    });
+
+    let (rs, rtx) = (shared.clone(), tx.clone());
+    spawn_thread("kpty-read", move || win_read_loop(sid, reader, rs, rtx))?;
+
+    let (ws, wtx, wm) = (shared.clone(), tx.clone(), master.clone());
+    spawn_thread("kpty-wait", move || {
+        let code = child.wait().ok().map(|s| s.exit_code() as i32);
+        ws.exiting.store(true, Ordering::Release);
+        let timer = DrainTimer::start(&ws);
+        let _ = wtx.send(Msg::ChildExited { sid, code, signal: None });
+        std::thread::sleep(EXIT_SETTLE.min(timer.remaining(&ws)));
+        // Taken out under the lock, closed outside it: ClosePseudoConsole can wait for conhost.
+        let console = wm.master.lock().ok().and_then(|mut m| m.take());
+        drop(console);
+        let eof_in_time = wait_eof(&ws, &timer);
+        let output_complete = exit_verdict(None, false, eof_in_time, ws.never_held());
+        let (survivors, walk_failed) = exit_tree(pid, None, 0, &ws);
+        let _ = wtx.send(Msg::ExitReady { sid, survivors, output_complete, walk_failed });
+    })?;
+    Ok(PtyProc { master, pid, keeper: 0, tty: None, shared, input })
+}
+
+/// A portable-pty error as the os_error name the host reports.
+#[cfg(windows)]
+fn win_error_name(error: impl std::fmt::Display) -> String {
+    let text = error.to_string();
+    let code = text.rsplit("(os error ").next().and_then(|t| t.split(')').next()).and_then(|n| n.parse::<i32>().ok());
+    match code {
+        Some(2) | Some(3) => "ENOENT".into(),
+        Some(5) => "EACCES".into(),
+        Some(193) => "ENOEXEC".into(),
+        Some(n) => format!("E{n}"),
+        None => text.chars().take(80).collect(),
+    }
+}
+
+#[cfg(windows)]
+fn win_read_loop(sid: u64, mut reader: Box<dyn std::io::Read + Send>, shared: Arc<PtyShared>, tx: Tx) {
+    let mut buf = vec![0u8; READ_CHUNK];
+    loop {
+        match wait_unheld(&shared) {
+            Some(true) => {}
+            Some(false) => break,
+            None => return,
+        }
+        match reader.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                if let Ok(mut p) = shared.pause.lock() {
+                    p.inflight += n;
+                    p.account();
+                }
+                let chunk = PtyChunk { data: buf[..n].to_vec(), shared: shared.clone() };
+                if tx.send(Msg::PtyData(sid, chunk)).is_err() {
+                    return;
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            // The pseudoconsole closed: its output pipe is broken, which is EOF here.
+            Err(_) => break,
+        }
+    }
+    if let Ok(mut eof) = shared.eof.lock() {
+        *eof = true;
+    }
+    shared.eof_cv.notify_all();
+}
+
+/// Input to the pseudoconsole; stops once the session closes.
+#[cfg(windows)]
+struct WinWriter {
+    sink: Box<dyn Write + Send>,
+    shared: Arc<PtyShared>,
+}
+
+#[cfg(windows)]
+impl io::Write for WinWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if self.shared.stop.load(Ordering::Acquire) {
+            return Err(io::Error::new(io::ErrorKind::BrokenPipe, "session closed"));
+        }
+        self.sink.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.sink.flush()
+    }
+}
+
+#[cfg(unix)]
 /// The keeper binary is this binary.
 fn keeper_exe() -> Result<std::path::PathBuf, String> {
     static EXE: std::sync::OnceLock<Result<std::path::PathBuf, String>> = std::sync::OnceLock::new();
     EXE.get_or_init(|| std::env::current_exe().map_err(|e| errno_name(&e))).clone()
 }
 
+#[cfg(unix)]
 fn read_keeper_line(ctl: &mut io::BufReader<UnixStream>) -> Option<(&'static str, i32)> {
     let mut line = String::new();
     match ctl.read_line(&mut line) {
@@ -569,6 +708,7 @@ fn read_keeper_line(ctl: &mut io::BufReader<UnixStream>) -> Option<(&'static str
     }
 }
 
+#[cfg(unix)]
 /// A raw wait status as (exit code, signal), the way std's ExitStatus reports it.
 fn decode_status(status: i32) -> (Option<i32>, Option<i32>) {
     if libc::WIFEXITED(status) {
@@ -580,6 +720,7 @@ fn decode_status(status: i32) -> (Option<i32>, Option<i32>) {
     }
 }
 
+#[cfg(unix)]
 fn wait_keeper(keeper: &mut std::process::Child, limit: Duration) -> bool {
     let deadline = Instant::now() + limit;
     loop {
@@ -604,11 +745,12 @@ fn output_queue(fd: i32) -> Option<usize> {
 
 /// Phase P: P.2. Linux PTYs keep unread output on the master side, so TIOCOUTQ
 /// on the master does not answer this question there; not tested in Phase 0.
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(unix, not(target_os = "macos")))]
 fn output_queue(_fd: i32) -> Option<usize> {
     None
 }
 
+#[cfg(unix)]
 /// Step 2 of the exit order, with the keeper. The command has exited and the
 /// keeper has sent the foreground group its hangup. The host reads on, gives
 /// session processes EXIT_SETTLE to finish, then stops (SIGSTOP) any still

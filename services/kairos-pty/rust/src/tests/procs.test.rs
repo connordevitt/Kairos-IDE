@@ -7,7 +7,10 @@ fn native_table_finds_this_process() {
     let elapsed = started.elapsed();
     let me = std::process::id() as i32;
     let row = table.iter().find(|r| r.pid == me).expect("own row");
+    #[cfg(unix)]
     assert_eq!(row.ppid, std::os::unix::process::parent_id() as i32);
+    #[cfg(windows)]
+    assert!(row.ppid > 0);
     assert!(!row.zombie);
     assert!(table.len() > 10);
     assert!(elapsed < std::time::Duration::from_secs(2), "walk took {elapsed:?}");
@@ -37,6 +40,7 @@ fn running_skips_stopped_and_zombie_rows() {
 }
 
 #[test]
+#[cfg(unix)]
 fn native_table_reports_a_stopped_process() {
     let mut child = std::process::Command::new("/bin/sleep").arg("5").spawn().expect("spawn sleep");
     let pid = child.id() as i32;
