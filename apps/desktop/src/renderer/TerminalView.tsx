@@ -928,7 +928,7 @@ export function TerminalView(props: {
           <div ref={reflowRef} className="terminal-reflow" role="log" aria-label="Terminal text" />
           {props.inputSlot !== undefined ? <div ref={slotRef} className="terminal-input-slot">{props.inputSlot}</div> : null}
         </div>
-      ) : <div ref={containerRef} className="terminal-container" style={{ height: "100%" }} />}
+      ) : <div ref={containerRef} className="terminal-container" />}
       {gridNote !== null ? <p className="terminal-grid-note">{gridNote}</p> : null}
     </div>
   );
