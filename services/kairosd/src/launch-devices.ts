@@ -124,6 +124,9 @@ export function peerReason(target: PeerLaunchTarget, deviceOnline: boolean, proj
   }
 }
 
+/** This machine's OS, named as Tailscale names it, for when Tailscale does not list this machine. */
+export const LOCAL_OS = ({ darwin: "macOS", win32: "windows", linux: "linux" } as Record<string, string>)[process.platform] ?? process.platform;
+
 /** One reading as the KSP view: this Mac first and always launchable, then other desktops. */
 export function devicesView(read: Awaited<ReturnType<TailnetSource["read"]>>, localName: string, now: Date,
   peers: { targets: readonly PeerLaunchTarget[]; projectId: string | null; projectName: string | null } = { targets: [], projectId: null, projectName: null }): LaunchDevicesView {
@@ -133,7 +136,7 @@ export function devicesView(read: Awaited<ReturnType<TailnetSource["read"]>>, lo
     device_id: own?.id ?? LOCAL_DEVICE_ID,
     name: own?.name ?? localName,
     dns_name: own?.dnsName ?? null,
-    os: own?.os ?? "macOS",
+    os: own?.os ?? LOCAL_OS,
     // This Mac runs kairosd, so it can always launch, even while Tailscale is down.
     online: true,
     self: true,
