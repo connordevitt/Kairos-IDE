@@ -73,7 +73,11 @@ button.danger { border-color: var(--bad); }
 .attention-item { display: flex; gap: 8px; align-items: baseline; color: var(--fq-agent-tone, var(--warn)); }
 .attention-item .attention-word { font-weight: 600; }
 
-.terminal-wrap { flex: 1; min-height: 0; position: relative; }
+/* A column: a notice line above the grid takes its own height and the grid gets the rest. With the grid at
+   height 100% the two overflowed the pane, and its bottom rows (an agent CLI's mode line) sat under the
+   status bar. The container's ResizeObserver refits the rows when a notice comes or goes. */
+.terminal-wrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.terminal-wrap > .terminal-container { flex: 1; min-height: 0; }
 .terminal-wrap .xterm { height: 100%; }
 /* KAI-128: xterm.css paints the viewport black and, where scrollbars take space, leaves a native one
    under xterm's own; a themed (desktop) view shows its theme color there and only xterm's scrollbar. */
