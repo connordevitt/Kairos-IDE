@@ -8,6 +8,8 @@
 //
 // The webview names only a provider from a closed set; no text it sends reaches a shell.
 // `command X` bypasses aliases and shell functions (a `kimi --yolo` alias never runs).
+// Windows: run_script and command_file are stubs (below), so their helpers go unused there.
+#![cfg_attr(windows, allow(dead_code, unused_imports))]
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -215,6 +217,12 @@ pub fn login_shell(account_shell: Option<String>, env_shell: Option<String>) -> 
     PathBuf::from("/bin/zsh")
 }
 
+#[cfg(windows)]
+fn account_shell() -> Option<String> {
+    None
+}
+
+#[cfg(unix)]
 fn account_shell() -> Option<String> {
     let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
     let mut found: *mut libc::passwd = std::ptr::null_mut();
@@ -267,6 +275,19 @@ const PIPE_GRACE: Duration = Duration::from_secs(2);
 
 /// Runs `<shell> -lic <script>` with a deadline. Stdin is closed, so a CLI that prompts ends.
 /// The shell leads its own process group, so a timeout kills the CLI and anything it started.
+// ponytail: the walkthrough's sign-in checks are zsh scripts and its sign-in opens macOS
+// Terminal; on Windows both report unsupported until they get PowerShell versions.
+#[cfg(windows)]
+pub fn run_script(_shell: &Path, _script: &str, _timeout: Duration) -> std::io::Result<StatusResult> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "provider sign-in checks are not on Windows yet"))
+}
+
+#[cfg(windows)]
+fn command_file(_shell: &Path, _provider: Provider) -> std::io::Result<PathBuf> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "provider sign-in is not on Windows yet"))
+}
+
+#[cfg(unix)]
 pub fn run_script(shell: &Path, script: &str, timeout: Duration) -> std::io::Result<StatusResult> {
     use std::os::unix::process::CommandExt;
     let mut child = Command::new(shell)
@@ -298,6 +319,7 @@ pub fn run_script(shell: &Path, script: &str, timeout: Duration) -> std::io::Res
 }
 
 /// Writes the Terminal command file in a fresh 0700 directory: `open -a Terminal <file>` runs it.
+#[cfg(unix)]
 fn command_file(shell: &Path, provider: Provider) -> std::io::Result<PathBuf> {
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);

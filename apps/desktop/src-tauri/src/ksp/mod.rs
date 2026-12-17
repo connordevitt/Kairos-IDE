@@ -27,9 +27,8 @@ use policy::{ConnKind, Policy};
 
 #[cfg(unix)]
 use std::os::unix::net::UnixStream as Stream;
-// Windows named pipes arrive in Phase P.5; until then `handshake` refuses.
-#[cfg(not(unix))]
-use std::net::TcpStream as Stream;
+#[cfg(windows)]
+use crate::pipe_win::Pipe as Stream;
 
 pub const E_IPC_DENIED: &str = "E_IPC_DENIED";
 pub const E_IPC_SENDER: &str = "E_IPC_SENDER";
@@ -362,7 +361,6 @@ impl Relay {
     }
 }
 
-#[cfg(unix)]
 fn handshake(endpoint: &Endpoint, kind: ConnKind) -> Result<(Stream, Value, Vec<u8>), RelayError> {
     // One deadline covers the whole exchange, as in `lifecycle::daemon`'s
     // probe: each read gets only what is left of it, so a peer that trickles
@@ -498,10 +496,6 @@ impl Client {
     }
 }
 
-#[cfg(not(unix))]
-fn handshake(_endpoint: &Endpoint, _kind: ConnKind) -> Result<(Stream, Value, Vec<u8>), RelayError> {
-    Err(RelayError::unavailable("the KSP relay supports Unix sockets only before Phase P.5"))
-}
 
 // Test-only fault injection for `open`'s fallible steps (finding 4 of the
 // KAI-080 relay review). Per thread, so parallel tests do not interfere.

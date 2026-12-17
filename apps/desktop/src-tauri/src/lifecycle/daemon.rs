@@ -159,8 +159,11 @@ fn invalid(message: String) -> io::Error {
 }
 
 #[cfg(unix)]
+use std::os::unix::net::UnixStream;
+#[cfg(windows)]
+use crate::pipe_win::Pipe as UnixStream;
+
 fn hello_exchange(socket: &Path, token: &str, timeout: Duration) -> io::Result<Value> {
-    use std::os::unix::net::UnixStream;
     let started = Instant::now();
     let mut stream = UnixStream::connect(socket)?;
     let remaining = || {
@@ -178,13 +181,11 @@ fn hello_exchange(socket: &Path, token: &str, timeout: Duration) -> io::Result<V
     response
 }
 
-#[cfg(unix)]
 struct DeadlineReader<'a, F: Fn() -> io::Result<Duration>> {
-    stream: &'a mut std::os::unix::net::UnixStream,
+    stream: &'a mut UnixStream,
     remaining: &'a F,
 }
 
-#[cfg(unix)]
 impl<F: Fn() -> io::Result<Duration>> Read for DeadlineReader<'_, F> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let left = (self.remaining)()?;
@@ -199,11 +200,6 @@ impl<F: Fn() -> io::Result<Duration>> Read for DeadlineReader<'_, F> {
     }
 }
 
-#[cfg(not(unix))]
-fn hello_exchange(_socket: &Path, _token: &str, _timeout: Duration) -> io::Result<Value> {
-    // Named pipes arrive with the Windows units in Phase P: P.5.
-    Err(io::Error::new(io::ErrorKind::Unsupported, "named-pipe KSP arrives in Phase P: P.5"))
-}
 
 /// The status for a probe that kairosd answered, or the reason nothing answered.
 fn answered(probe: Probe, started_by: Option<StartedBy>, started: Instant) -> Result<DaemonStatus, String> {

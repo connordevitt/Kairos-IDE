@@ -10,6 +10,8 @@ pub mod lifecycle;
 pub mod security;
 #[cfg(desktop)]
 pub mod ksp;
+#[cfg(windows)]
+mod pipe_win; // Phase P.5: kairosd's KSP named pipe, client side.
 #[cfg(mobile)]
 mod mobile;
 #[cfg(feature = "preview")]
@@ -277,17 +279,19 @@ pub fn run() {
     let builder = builder.register_uri_scheme_protocol(preview::SCHEME, preview::protocol);
     #[cfg(feature = "update-drill")]
     let builder = builder.plugin(update_drill::plugin());
-    builder
-        // Relay rule 6: a reload, navigation, window destruction, or web
-        // content process end closes every KSP connection that webview opened.
-        .on_page_load(|webview, payload| {
-            if payload.event() == PageLoadEvent::Started {
-                webview.state::<Arc<ksp::Relay>>().close_webview(webview.label());
-            }
-        })
-        .on_web_content_process_terminate(|webview| {
+    // Relay rule 6: a reload, navigation, window destruction, or web
+    // content process end closes every KSP connection that webview opened.
+    let builder = builder.on_page_load(|webview, payload| {
+        if payload.event() == PageLoadEvent::Started {
             webview.state::<Arc<ksp::Relay>>().close_webview(webview.label());
-        })
+        }
+    });
+    // WebView2 has no such hook; its process end also ends the window, which closes them below.
+    #[cfg(not(windows))]
+    let builder = builder.on_web_content_process_terminate(|webview| {
+        webview.state::<Arc<ksp::Relay>>().close_webview(webview.label());
+    });
+    builder
         .on_window_event(|window, event| match event {
             WindowEvent::Destroyed => {
                 window.state::<Arc<ksp::Relay>>().close_window(window.label());

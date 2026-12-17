@@ -26,7 +26,9 @@ export type LaunchDevicesState =
 
 export const DEVICE_KEY = "kairos.launch.device";
 /** The row shown before the first answer, and alone when kairosd cannot list devices. */
-export const THIS_MAC: LaunchDevice = { deviceId: "local", name: "This Mac", dnsName: null, os: "macOS", online: true, self: true, lastSeen: null, launchable: true, reason: null };
+const NAV = `${globalThis.navigator?.platform ?? ""} ${globalThis.navigator?.userAgent ?? ""}`;
+const LOCAL_OS = /Mac/i.test(NAV) ? "macOS" : /Win/i.test(NAV) ? "windows" : /Linux/i.test(NAV) ? "linux" : "";
+export const THIS_MAC: LaunchDevice = { deviceId: "local", name: LOCAL_OS === "macOS" ? "This Mac" : "This computer", dnsName: null, os: LOCAL_OS, online: true, self: true, lastSeen: null, launchable: true, reason: null };
 
 const str = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
 
@@ -159,7 +161,7 @@ function DeviceRow(props: { device: LaunchDevice; checked: boolean; disabled: bo
   const can = selectable(device);
   const seen = device.online ? null : lastSeenText(device.lastSeen, props.now);
   const facts = [OS_LABELS[device.os.toLowerCase()] ?? device.os, device.online ? "Online" : "Offline", seen === null ? null : `seen ${seen}`].filter((f): f is string => f !== null && f !== "");
-  const detail = device.self ? (device.name === THIS_MAC.name ? null : "This Mac") : can ? null : device.online ? device.reason : null;
+  const detail = device.self ? (device.name === THIS_MAC.name ? null : THIS_MAC.name) : can ? null : device.online ? device.reason : null;
   return (
     <button type="button" role="radio" aria-checked={props.checked} disabled={props.disabled || !can}
       className={`fq-device${props.checked ? " on" : ""}${can ? "" : " unavailable"}`} onClick={props.onSelect}
