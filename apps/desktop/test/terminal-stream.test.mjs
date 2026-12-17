@@ -154,9 +154,9 @@ test("a session without a terminal model goes live from the tail's first_seq, un
   f.output(28, "prompt% ");
   f.stream.withoutHistory();
   assert.equal(f.terminal.resets, 0, "nothing installs before the queued work runs");
-  await turn(); await turn();
-  assert.equal(f.terminal.resets, 1, "the empty install resets the terminal once");
+  // install() hashes on WebCrypto's threadpool before it resets, so wait for its write, not fixed turns.
   const first = await f.terminal.nextWrite();
+  assert.equal(f.terminal.resets, 1, "the empty install resets the terminal once");
   assert.equal(first.bytes, "", "the empty install writes zero bytes");
   first.done(); await turn(); await turn();
   const write = await f.terminal.nextWrite();
