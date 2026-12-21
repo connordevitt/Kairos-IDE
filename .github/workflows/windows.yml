@@ -1,0 +1,37 @@
+# Windows support checks: the maintainer works on macOS, so this is where Kairos is started and used
+# on Windows. Runs windows/test only; the Linux and macOS lanes live in pull-request.yml.
+name: Windows
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: windows tests
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm --config.verify-deps-before-run=false exec tsc -b
+
+      - name: Windows tests
+        run: node --test --test-timeout=120000 "windows/test/*.test.mjs"
