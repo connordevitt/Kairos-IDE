@@ -111,6 +111,10 @@ If an install step fails, Kairos can file a public GitHub issue for you. The fir
 
 For anything else, please [open an issue](https://github.com/haelyra/Kairos-IDE/issues) with your system version, the step that failed and its output. Remove any tokens or private paths first.
 
+## Security
+
+Found a vulnerability? Please don't open a public issue. [Report it privately](https://github.com/haelyra/Kairos-IDE/security/advisories/new) instead. [SECURITY.md](SECURITY.md) covers what to include, what happens next, what's in scope and the safe harbor for good-faith research.
+
 ## Contributing
 
 Pull requests are welcome, and the maintainer reviews and merges them. Sign off your commits under the [DCO](DCO) and accept the [CLA](CLA.md) when you open the pull request. [CONTRIBUTING.md](CONTRIBUTING.md) explains how.

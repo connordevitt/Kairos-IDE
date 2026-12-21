@@ -3,6 +3,7 @@
 Bug reports, ideas and pull requests are welcome. Anyone with a GitHub account can take part; only the maintainer merges.
 
 - **Found a bug?** [Open an issue](https://github.com/haelyra/Kairos-IDE/issues) with your system version, the step that failed and its output. Remove any tokens or private paths first.
+- **Found a security vulnerability?** Don't open an issue. Report it privately as described in [SECURITY.md](SECURITY.md).
 - **Have a question or an idea?** [Start a discussion](https://github.com/haelyra/Kairos-IDE/discussions).
 - **Planning a large change?** Open an issue or a discussion before you write it, so you don't spend time on something that won't fit.
 
