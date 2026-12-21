@@ -717,15 +717,20 @@ export class WorkbenchController {
   // Internals ---------------------------------------------------------------
 
   /**
-   * Shows an agent in the multiplexer: its task's agents, on its page. A just
-   * launched agent may not be in the list yet; its task is then looked up, and
-   * the result applies unless the user navigated in the meantime.
+   * Shows an agent in the multiplexer: at the tasks level its tile, inside a task its task's
+   * agents, on its page. There a just launched agent may not be in the list yet; its task is
+   * then looked up, and the result applies unless the user navigated in the meantime.
    */
   private revealInMultiplexer(agentId: string): void {
     this.setFocusAgent(agentId);
     const taskId = this.opts.taskForAgent(agentId) ?? this.knownTasks.get(agentId) ?? null;
-    if (taskId !== null) {
-      this.knownTasks.set(agentId, taskId);
+    if (taskId !== null) this.knownTasks.set(agentId, taskId);
+    const nav = this.snapshot.supervise;
+    if (nav.taskId === null) {
+      // At the tasks level every task stays in view (All with agents across projects): the agent's
+      // tile page is revealed, and a non-lead agent opens its task (supervise/model.ts superviseScreen).
+      this.setNav({ taskId: null, page: nav.page, reveal: agentId });
+    } else if (taskId !== null) {
       this.setNav({ taskId, page: 0, reveal: agentId });
     } else if (this.opts.resolveTask !== undefined) {
       const epoch = this.navEpoch;

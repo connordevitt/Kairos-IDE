@@ -319,7 +319,7 @@ test("intents before the workbench is ready queue and run on attach", async () =
   controller.openDocument({ kind: "project", project_id: "p1" }, "prd.md");
   controller.attach(surface);
   await settle();
-  assert.deepEqual(controller.current.supervise, { taskId: "t2", page: 0, reveal: "a2" }, "the queued agent is revealed in the multiplexer");
+  assert.deepEqual(controller.current.supervise, { taskId: null, page: 0, reveal: "a2" }, "the queued agent is revealed in the multiplexer");
   // KAI-123: the document then switches to Review, filled for the agent just revealed.
   assert.equal(controller.current.mode, "review");
   assert.deepEqual(surface.ids(), ["changes:a2", "files:workspace:a2", "evidence:t2", "agent:a2", "document:project:p1:prd.md"]);
@@ -442,17 +442,27 @@ test("a rail click in Supervise reveals the agent in the multiplexer instead of 
   await settle();
   assert.deepEqual(surface.ids(), ["multiplexer"], "no agent panel: the multiplexer already shows the session");
   assert.ok(!surface.ops.some((op) => op[0] === "add" && op[1] === "agent:a1"));
-  assert.deepEqual(controller.current.supervise, { taskId: "t1", page: 0, reveal: "a1" });
+  // Every task stays in view: at the tasks level the agent's tile is revealed, not its task opened.
+  assert.deepEqual(controller.current.supervise, { taskId: null, page: 0, reveal: "a1" });
   assert.equal(surface.activePanelId(), "multiplexer");
   assert.equal(storage.getItem(SELECTED_AGENT_KEY), "a1");
   controller.superviseShown(["a1"]); // the panel reports the revealed tile
   assert.equal(controller.current.selectedAgentId, "a1");
-  assert.deepEqual(JSON.parse(storage.getItem(NAV_KEY)), { taskId: "t1", page: 0, reveal: "a1" });
+  assert.deepEqual(JSON.parse(storage.getItem(NAV_KEY)), { taskId: null, page: 0, reveal: "a1" });
+  // Inside a task, a rail click on another task's agent shows that task's agents.
+  controller.superviseOpenTask("t1");
+  controller.openAgent("a2");
+  await settle();
+  assert.deepEqual(controller.current.supervise, { taskId: "t2", page: 0, reveal: "a2" });
 });
 
 test("an agent the list does not know yet is revealed once its task resolves, unless the user navigated", async () => {
   const { controller, surface } = setup({ tasks: {}, resolveTask: async (id) => (id === "a9" ? "t9" : null) });
   controller.attach(surface);
+  controller.openAgent("a9");
+  await settle();
+  assert.deepEqual(controller.current.supervise, { taskId: null, page: 0, reveal: "a9" }, "the tasks level needs no lookup");
+  controller.superviseOpenTask("t1");
   controller.openAgent("a9");
   await settle();
   assert.deepEqual(controller.current.supervise, { taskId: "t9", page: 0, reveal: "a9" });
@@ -461,6 +471,7 @@ test("an agent the list does not know yet is revealed once its task resolves, un
   const late = new Promise((r) => { resolveLate = r; });
   const second = setup({ tasks: {}, resolveTask: () => late });
   second.controller.attach(second.surface);
+  second.controller.superviseOpenTask("t2");
   second.controller.openAgent("a8");
   second.controller.superviseOpenTask("t1");
   resolveLate("t8");
@@ -543,7 +554,7 @@ test("focusing a tile's terminal selects that agent for the rail; closing the mu
   controller.openAgent("a1");
   await settle();
   assert.deepEqual(surface.ids(), ["multiplexer"]);
-  assert.deepEqual(controller.current.supervise, { taskId: "t1", page: 0, reveal: "a1" });
+  assert.deepEqual(controller.current.supervise, { taskId: null, page: 0, reveal: "a1" });
 });
 
 test("a multiplexer opened in Review mode by hand still reveals agents rather than adding terminals", async () => {
@@ -555,7 +566,7 @@ test("a multiplexer opened in Review mode by hand still reveals agents rather th
   controller.openAgent("a2");
   await settle();
   assert.deepEqual(surface.ids(), ["multiplexer"]);
-  assert.equal(controller.current.supervise.taskId, "t2");
+  assert.equal(controller.current.supervise.reveal, "a2");
 });
 
 test("a Supervise layout saved before the multiplexer quietly gives way to it once; other modes still restore", async () => {
@@ -584,10 +595,11 @@ test("settling aligns the place with the screen without cancelling a pending rev
   const { controller, surface } = setup({ tasks: {}, resolveTask: () => late });
   controller.attach(surface);
   await settle();
+  controller.superviseOpenTask("t1");
   const drawn = controller.current.supervise;
-  controller.openAgent("a9"); // its task is still being looked up
-  controller.superviseSettle(drawn, { taskId: null, page: 1, reveal: null });
-  assert.deepEqual(controller.current.supervise, { taskId: null, page: 1, reveal: null });
+  controller.openAgent("a9"); // inside a task, its task is still being looked up
+  controller.superviseSettle(drawn, { taskId: "t1", page: 1, reveal: null });
+  assert.deepEqual(controller.current.supervise, { taskId: "t1", page: 1, reveal: null });
   resolveLate("t9");
   await settle();
   assert.deepEqual(controller.current.supervise, { taskId: "t9", page: 0, reveal: "a9" }, "the user's reveal still lands");
@@ -643,6 +655,7 @@ test("a selected task card changes nothing while no multiplexer is open", async 
 test("Supervise is agents only: files, evidence, and the Process view switch to Review; returning keeps the multiplexer's place", async () => {
   const { controller, surface } = setup();
   controller.attach(surface);
+  controller.superviseOpenTask("t1");
   controller.openAgent("a1");
   await settle();
   assert.deepEqual(surface.ids(), ["multiplexer"]);
@@ -674,7 +687,7 @@ test("in Supervise a rail click brings a missing multiplexer back instead of add
   controller.openAgent("a2");
   await settle();
   assert.deepEqual(surface.ids(), ["multiplexer"]);
-  assert.deepEqual(controller.current.supervise, { taskId: "t2", page: 0, reveal: "a2" });
+  assert.deepEqual(controller.current.supervise, { taskId: null, page: 0, reveal: "a2" });
 });
 
 test("a Supervise layout saved with documents beside the multiplexer quietly gives way to the multiplexer alone", async () => {

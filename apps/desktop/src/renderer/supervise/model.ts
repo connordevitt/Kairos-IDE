@@ -280,10 +280,16 @@ export function tabLabel(level: SuperviseLevel, index: number, total: number, pe
 export function superviseScreen(nav: SuperviseNav, tasks: readonly QueueTask[], perPage: number = TILES_PER_PAGE, search?: SuperviseSearch, stale = false): SuperviseScreen {
   const size = tilesPerPage(perPage);
   const withAgents = superviseTasks(tasks);
-  const open = nav.taskId === null ? null : withAgents.find((task) => task.task_id === nav.taskId) ?? null;
-  let items: SuperviseTile[];
   const query = search?.query.trim() ?? "";
   const searching = query !== "";
+  // A tasks-level reveal of an agent its task's tile does not show (not the lead) opens that task.
+  const hidden = (task: QueueTask): boolean => {
+    const agents = superviseAgents(task);
+    return agents.some((agent) => agent.agent_id === nav.reveal) && leadAgent(agents)?.agent_id !== nav.reveal;
+  };
+  const open = nav.taskId !== null ? withAgents.find((task) => task.task_id === nav.taskId) ?? null
+    : nav.reveal !== null && !searching ? withAgents.find(hidden) ?? null : null;
+  let items: SuperviseTile[];
   if (searching) {
     // At home every matching agent gets a pane, including non-lead agents.
     // Inside a task the same search is scoped to that task.

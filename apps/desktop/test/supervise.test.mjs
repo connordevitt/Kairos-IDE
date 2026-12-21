@@ -93,6 +93,23 @@ test("an opened task shows all of its agents; eight agents become two tabs; a re
   assert.equal(superviseScreen({ taskId: null, page: 0, reveal: "a7" }, tasks(7)).page, 1);
 });
 
+test("opening an agent at the tasks level keeps every task's agent in view; a non-lead agent opens its task", () => {
+  // Agents on tasks of several projects (All): revealing one leaves the others on screen.
+  const list = [taskView({ task_id: "t1", project_id: "p1", agents: [live("a1", "t1")] }), taskView({ task_id: "t2", project_id: "p2", order_key: "b0", agents: [live("a2", "t2")] }), bigTask(2)];
+  const lead = superviseScreen({ taskId: null, page: 0, reveal: "a2" }, list);
+  assert.equal(lead.level, "tasks");
+  assert.equal(lead.revealed, true);
+  assert.deepEqual(lead.tiles.map((t) => t.agent.agent_id).sort(), ["a1", "a2", "b1"]);
+  assert.deepEqual(settleNav({ taskId: null, page: 0, reveal: "a2" }, lead), { taskId: null, page: 0, reveal: null });
+  // b2 has no tile of its own at the tasks level, so its task opens.
+  const second = superviseScreen({ taskId: null, page: 0, reveal: "b2" }, list);
+  assert.equal(second.level, "agents");
+  assert.equal(second.task.task_id, "big");
+  assert.deepEqual(settleNav({ taskId: null, page: 0, reveal: "b2" }, second), { taskId: "big", page: 0, reveal: null });
+  // Search keeps its own results.
+  assert.equal(superviseScreen({ taskId: null, page: 0, reveal: "b2" }, list, undefined, { query: "b", page: 0 }).task, null);
+});
+
 test("a task that closed or lost its agents falls back to the tasks level", () => {
   const list = tasks(2);
   for (const taskId of ["gone", "t3"]) {
