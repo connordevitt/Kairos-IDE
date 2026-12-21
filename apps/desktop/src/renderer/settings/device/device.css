@@ -1,0 +1,25 @@
+/* KAI-306: the device menu in the Settings header, and the pages it opens. */
+.settings-device-picker { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.settings-device-picker > span { font-size: 15px; color: var(--fq-text-muted); }
+.settings-page .settings-device-picker select {
+  max-width: 340px; padding: 5px 10px; font-size: 14px; font-weight: 600;
+  background: var(--fq-surface-2); text-overflow: ellipsis;
+}
+.settings-device-picker select:focus-visible { outline: none; box-shadow: var(--fq-focus-ring); }
+.settings-whose {
+  margin: 0; padding: 8px 14px; font-size: 13px; color: var(--fq-text);
+  background: var(--fq-accent-soft); border: 1px solid var(--fq-border); border-radius: var(--fq-radius-card);
+}
+.settings-whose.problem { color: var(--fq-warning); background: var(--fq-surface); }
+.settings-device-note { margin: 0; padding: 0 4px; font-size: 13px; color: var(--fq-text-muted); }
+.settings-device-note.waiting { color: var(--fq-text); font-weight: 600; }
+.settings-line-breaks .settings-segmented { flex: none; max-width: none; }
+.settings-line-breaks .settings-segmented button { padding-inline: 12px; white-space: nowrap; }
+.settings-only-there { margin: 0; padding-left: 18px; font-size: 13px; display: flex; flex-direction: column; gap: 3px; }
+/* A change that was not saved, shown over any page after the user left that device's settings. */
+.lost-saves {
+  position: fixed; right: 16px; bottom: 40px; z-index: 60; max-width: 420px; padding: 10px 14px;
+  display: flex; align-items: flex-start; gap: 12px; font-size: 13px; color: var(--fq-text);
+  background: var(--fq-surface); border: 1px solid var(--fq-warning); border-radius: var(--fq-radius-card);
+}
+.lost-saves p { margin: 0 0 4px; }

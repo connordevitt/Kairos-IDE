@@ -92,7 +92,6 @@ function reason(f: HooksFacts, port: HooksOffPort): { why: string; command: stri
     return { command: null, why: f.runtime.version === null ? `because Kairos could not read the installed ${name} version` : `because Kairos has not been checked with ${name} ${f.runtime.version} yet` };
   }
   if (f.runtime.hooks === "enabled") return { command: null, why: `because ${name} ignored the hooks Kairos gave it` };
-  if (port.platform === "win32") return { command: null, why: "because Kairos's hooks do not work on Windows yet" };
   const flag = problems.map((p) => /^(--[\w-]+) in the launch arguments/.exec(p)?.[1]).find((p) => p !== undefined);
   if (flag !== undefined) return { command: null, why: `because it was started with ${flag}: start it again without ${flag}` };
   if (problems.some((p) => p.includes("disableAllHooks"))) {

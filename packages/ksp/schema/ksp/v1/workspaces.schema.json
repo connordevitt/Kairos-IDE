@@ -25,14 +25,21 @@
       "$ref": "setup.schema.json#/$defs/project.add_repository.setup.response"
     },
     "WorkspaceView": {
-      "$comment": "M9 section 7.2.",
+      "$comment": "M9 section 7.2. kind folder (KAI-327): an agent works directly in a folder, so repository_id and every Git fact are null.",
       "type": "object",
       "properties": {
         "workspace_id": {
           "$ref": "common.schema.json#/$defs/Uuid"
         },
         "repository_id": {
-          "$ref": "common.schema.json#/$defs/Uuid"
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "task_id": {
           "anyOf": [
@@ -57,7 +64,8 @@
         "kind": {
           "enum": [
             "primary",
-            "linked"
+            "linked",
+            "folder"
           ]
         },
         "path": {

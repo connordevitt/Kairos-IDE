@@ -3,6 +3,7 @@
 // left a banner says what happens at the cap; a launch refused at the cap shows its reason at once.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { THIS_HOST } from "@kairos/domain/host";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CommandError, runCommand } from "../dist/renderer/commands.js";
@@ -16,11 +17,13 @@ test("tone and warning: ok with more than 8 free, warn from 8 free, full at the 
   assert.equal(slotsTone({ used: 55, max: 64 }), "ok");
   assert.equal(slotsWarning({ used: 55, max: 64 }), null);
   assert.equal(slotsTone({ used: 56, max: 64 }), "warn");
-  assert.equal(slotsWarning({ used: 56, max: 64 }), "8 agent session slots left (56 of 64 in use). At 64, new agents cannot start; end agents you no longer need, or turn on Settings › Suspend idle agents.");
-  assert.equal(slotsWarning({ used: 63, max: 64 }), "1 agent session slot left (63 of 64 in use). At 64, new agents cannot start; end agents you no longer need, or turn on Settings › Suspend idle agents.");
+  assert.equal(slotsWarning({ used: 56, max: 64 }), `8 agent session slots left on this ${THIS_HOST} (56 of 64 in use). At 64, new agents cannot start. End agents you no longer need, or turn on Settings › Suspend idle agents.`);
+  assert.equal(slotsWarning({ used: 63, max: 64 }), `1 agent session slot left on this ${THIS_HOST} (63 of 64 in use). At 64, new agents cannot start. End agents you no longer need, or turn on Settings › Suspend idle agents.`);
   assert.equal(slotsTone({ used: 64, max: 64 }), "full");
   assert.equal(slotsTone({ used: 70, max: 64 }), "full");
-  assert.equal(slotsWarning({ used: 64, max: 64 }), "The terminal host is full: 64 of 64 agent sessions are running. New agents cannot start until you end ones you no longer need; Settings › Suspend idle agents can close idle ones for you.");
+  assert.equal(slotsWarning({ used: 64, max: 64 }), `This ${THIS_HOST} is full: 64 of 64 agent sessions are running on it. New agents cannot start, including ones launched for a cluster node. End agents you no longer need, or turn on Settings › Suspend idle agents.`);
+  assert.match(slotsWarning({ used: 96, max: 96, auto: 96, hostMax: 400 }), /no longer need, raise Settings › Maximum agents, or turn on/, "raising is offered when the host has room");
+  assert.doesNotMatch(slotsWarning({ used: 64, max: 64, auto: 96, hostMax: 64 }), /Maximum agents/, "and not when the running host itself stops there");
 });
 
 test("the count and the banner render by tone, and nothing renders without a count", () => {
@@ -28,15 +31,26 @@ test("the count and the banner render by tone, and nothing renders without a cou
   assert.equal(renderToStaticMarkup(createElement(SlotCount, { slots: undefined })), "");
   assert.match(renderToStaticMarkup(createElement(SlotCount, { slots: { used: 28, max: 64 } })), /class="fq-slots tone-ok"[^>]*>Agents 28\/64</);
   assert.match(renderToStaticMarkup(createElement(SlotCount, { slots: { used: 58, max: 64 } })), /class="fq-slots tone-warn"/);
-  assert.match(renderToStaticMarkup(createElement(SlotCount, { slots: { used: 64, max: 64 } })), /class="fq-slots tone-full"[^>]*title="Every agent session slot is taken \(64 of 64\)/);
+  assert.match(renderToStaticMarkup(createElement(SlotCount, { slots: { used: 64, max: 64 } })), /class="fq-slots tone-full"[^>]*title="Every agent session slot on this (Mac|PC|computer) is taken \(64 of 64\)/);
   assert.equal(renderToStaticMarkup(createElement(SlotsBanner, { slots: { used: 28, max: 64 } })), "");
   assert.equal(renderToStaticMarkup(createElement(SlotsBanner, { slots: null })), "");
   assert.match(renderToStaticMarkup(createElement(SlotsBanner, { slots: { used: 58, max: 64 } })), /class="banner fq-banner warn"[^>]*>6 agent session slots left/);
-  assert.match(renderToStaticMarkup(createElement(SlotsBanner, { slots: { used: 64, max: 64 } })), /class="banner fq-banner bad"[^>]*>The terminal host is full/);
+  assert.match(renderToStaticMarkup(createElement(SlotsBanner, { slots: { used: 64, max: 64 } })), /class="banner fq-banner bad"[^>]*>This (Mac|PC|computer) is full/);
+  // KAI-178: memory pressure turns the count amber and says so. It is never a banner or a refusal.
+  const strained = renderToStaticMarkup(createElement(SlotCount, { slots: { used: 28, max: 96, memoryStrained: true } }));
+  assert.match(strained, /class="fq-slots tone-warn"[^>]*title="28 of 96 [^"]*Memory is under pressure[^"]*"[^>]*>Agents 28\/96</);
+  assert.equal(slotsWarning({ used: 28, max: 96, memoryStrained: true }), null);
 });
 
 test("parse and event filter", () => {
   assert.deepEqual(parseHostSlots({ session_slots: { used: 3, max: 64 } }), { used: 3, max: 64 });
+  assert.deepEqual(parseHostSlots({ session_slots: { used: 3, max: 96, auto: 96, host_max: 400 } }), { used: 3, max: 96, auto: 96, hostMax: 400 });
+  assert.deepEqual(parseHostSlots({ session_slots: { used: 3, max: 96, auto: "96", host_max: 0 } }), { used: 3, max: 96 }, "a malformed extra is left out");
+  const reading = (memory, swap) => ({ cpu_used_fraction: 1, cpu_core_count: 12, memory_used_fraction: memory, memory_used_bytes: 1, memory_total_bytes: 2, swap_used_bytes: swap, session_slots: { used: 3, max: 64 } });
+  assert.equal(parseHostSlots(reading(0.95, 0)).memoryStrained, true);
+  assert.equal(parseHostSlots(reading(0.85, 5e9)).memoryStrained, true);
+  assert.equal(parseHostSlots(reading(0.85, 1e9)).memoryStrained, undefined);
+  assert.equal(parseHostSlots(reading(0.5, 9e9)).memoryStrained, undefined, "a busy CPU or old swap alone is not memory pressure");
   for (const bad of [null, {}, { session_slots: null }, { session_slots: { used: -1, max: 64 } }, { session_slots: { used: 1, max: 0 } }, { session_slots: { used: "1", max: 64 } }, { session_slots: { used: 1.5, max: 64 } }]) assert.equal(parseHostSlots(bad), null);
   assert.equal(changesHostSlots("runtime.started", {}), true);
   assert.equal(changesHostSlots("runtime.ended", {}), true);
@@ -55,7 +69,7 @@ test("the queue rail shows the count in its header and the full banner above it"
   const model = new ListModel(bridge);
   await model.load();
   const html = renderToStaticMarkup(createElement(QueueRail, { bridge, model, intents: { openAgent() {}, openDocument() {}, openFiles() {}, setMode() {} }, selectedAgentId: null }));
-  const banner = html.indexOf("The terminal host is full");
+  const banner = html.indexOf(`This ${THIS_HOST} is full`);
   const header = html.indexOf("fq-project-header");
   assert.ok(banner > -1 && banner < header, "the banner sits above the project header");
   assert.match(html.slice(header), /class="fq-slots tone-full"[^>]*>Agents 64\/64</);

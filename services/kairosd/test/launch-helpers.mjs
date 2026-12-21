@@ -94,7 +94,7 @@ export function fakeHost({ answer = null, landed = true } = {}) {
 }
 
 /** A pipeline over `store` with real Git; `host` null means no PTY host can be reached. */
-export function makePipeline(store, { host, waitMs = 30_000, context, providers, lifecycle, permissionDefault, baseEnv = { PATH: process.env.PATH, HOME: process.env.HOME, TERM: "xterm-256color" }, installId = "install-test", tokens = new RuntimeTokenCache(), runtimesDir, git = testGit(), newId = uuidv7 } = {}) {
+export function makePipeline(store, { host, waitMs = 30_000, context, providers, lifecycle, permissionDefault, baseEnv = { PATH: process.env.PATH, HOME: process.env.HOME, TERM: "xterm-256color" }, installId = "install-test", tokens = new RuntimeTokenCache(), runtimesDir, git = testGit(), newId = uuidv7, maxAgents, computerName, nodeAliases } = {}) {
   const traces = [];
   const bindings = providers ?? { generic: adapterBinding(genericAdapter) };
   const pipeline = new LaunchPipeline({
@@ -110,6 +110,9 @@ export function makePipeline(store, { host, waitMs = 30_000, context, providers,
     ...(context === undefined ? {} : { context }),
     ...(lifecycle === undefined ? {} : { lifecycle }),
     ...(permissionDefault === undefined ? {} : { permissionDefault }),
+    ...(maxAgents === undefined ? {} : { maxAgents }),
+    ...(computerName === undefined ? {} : { computerName }),
+    ...(nodeAliases === undefined ? {} : { nodeAliases }),
     tokens,
     installId,
     runtimesDir: runtimesDir ?? join(store.dir, "runtimes"),

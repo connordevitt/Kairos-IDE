@@ -4,7 +4,7 @@
   "body": {
     "command_id": "01a26737-0000-7000-8000-000000000001",
     "host_id": "01a20000-0000-7000-8000-00000000bbbb",
-    "type": "settings.update",
+    "type": "device.revoke",
     "body": {}
   },
   "expect": { "code": "E_SCHEMA", "pointer": "/type", "keyword": "enum" }

@@ -8,12 +8,16 @@
 // launchable false with the reason. When Tailscale is missing, stopped, or logged out, the list is
 // this Mac alone and `tailscale.note` says why. The CLI runs only on request (never on a timer) and a reading is reused for
 // `max_age_ms` (default 5 s), so several open sheets share one `tailscale status`.
+//
+// KAI-191 (M12 section 13): a desktop also lists the SSH nodes behind it (`nodes`). A node may take a
+// launch while its desktop may not. They never change the desktop's own row.
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { hostname } from "node:os";
 import { kspError } from "@kairos/ksp/ksp";
-import { isRemoteError, locateTailscale, readDevices, type Runner, type TailnetDevices, type TailscaleBinary } from "@kairos/remote";
+import { isRemoteError, locateTailscale, readDevices, type Runner, type TailnetDevice, type TailnetDevices, type TailscaleBinary } from "@kairos/remote";
 import { failWith, type HandlerRegistry } from "./ksp/handlers.js";
+import type { ClusterNode } from "./nodes/service.js";
 import { THIS_HOST } from "@kairos/domain/host";
 
 export type TailscaleState = "running" | "stopped" | "logged_out" | "needs_approval" | "not_installed" | "unavailable";
@@ -30,7 +34,18 @@ export interface LaunchDevice {
   reason: string | null;
   /** KAI-193 L5: the Kairos host behind the device when it is in the peer set. */
   host_id?: string | null;
+  /** KAI-191: the SSH nodes behind (or at) the device; absent when there are none. */
+  nodes?: ClusterNode[];
 }
+
+/** KAI-191: the SSH nodes of the tailnet's desktops by device id (nodes/service.ts), as a seam tests fake. */
+export interface NodeSource {
+  behind(devices: readonly TailnetDevice[], options: { fresh: boolean; budgetMs: number }): Promise<ReadonlyMap<string, ClusterNode[]>>;
+}
+export const NO_NODES: NodeSource = { behind: async () => new Map() };
+/** How long the whole answer may take when a node is down, and the least a node gets after a slow Tailscale read. */
+const ANSWER_MS = 5_000;
+const MIN_NODE_MS = 1_000;
 
 /** Whether a peer has a project: installed (agents can launch), data only (no clone), or not there. */
 export type PeerInstallState = "installed" | "data_only" | "not_installed" | "unknown";
@@ -60,6 +75,8 @@ export interface LaunchDevicesView {
 export const LOCAL_DEVICE_ID = "local";
 export const DEFAULT_MAX_AGE_MS = 5_000;
 export const REMOTE_NOT_READY = `Not syncing with this ${THIS_HOST}: set it up in Settings › Devices`;
+/** KAI-191: a machine shared from another Tailscale account cannot join this Mac's peer set. */
+export const REMOTE_FOREIGN = "Shared from another Tailscale account: Kairos launches only on your own devices";
 
 /** The Tailscale reads, as a seam: tests pass a fake, kairosd the CLI. */
 export interface TailnetSource {
@@ -148,7 +165,7 @@ export function devicesView(read: Awaited<ReturnType<TailnetSource["read"]>>, lo
   const others = desktops.filter((d) => !d.self).map((d): LaunchDevice => {
     const base = { device_id: d.id, name: d.name, dns_name: d.dnsName, os: d.os, online: d.online, self: false, last_seen: d.lastSeen };
     const target = peerFor({ name: d.name, dns_name: d.dnsName }, peers.targets);
-    if (target === null) return { ...base, launchable: false, reason: d.online ? REMOTE_NOT_READY : "Offline" };
+    if (target === null) return { ...base, launchable: false, reason: !d.online ? "Offline" : d.foreign ? REMOTE_FOREIGN : REMOTE_NOT_READY };
     const reason = peerReason(target, d.online, { id: peers.projectId, name: peers.projectName });
     return { ...base, launchable: reason === null, reason, host_id: target.host_id };
   });
@@ -162,7 +179,8 @@ export class LaunchDevicesMonitor {
   readonly #now: () => number;
   readonly #localName: () => string;
   #peers: PeerLaunchSource = NO_PEER_TARGETS;
-  constructor(source: TailnetSource = cliTailnetSource(), now: () => number = Date.now, localName: () => string = defaultLocalName) {
+  #nodes: NodeSource = NO_NODES;
+  constructor(source: TailnetSource = cliTailnetSource(), now: () => number = Date.now, localName: () => string = localComputerName) {
     this.#source = source;
     this.#now = now;
     this.#localName = localName;
@@ -173,8 +191,14 @@ export class LaunchDevicesMonitor {
     this.#peers = peers;
   }
 
+  /** KAI-191: where the SSH nodes come from (kairosd wires its NodeService). */
+  useNodes(nodes: NodeSource): void {
+    this.#nodes = nodes;
+  }
+
   /** The Tailscale reading is shared for max_age_ms; the peer part is read for each request's project. */
   async devices(maxAgeMs: number = DEFAULT_MAX_AGE_MS, projectId: string | null = null): Promise<LaunchDevicesView> {
+    const started = Date.now();
     let reading = this.#last;
     if (reading === null || this.#now() - reading.at > maxAgeMs) {
       this.#inflight ??= this.#source.read().then((read) => {
@@ -184,12 +208,27 @@ export class LaunchDevicesMonitor {
       }).finally(() => { this.#inflight = null; });
       reading = await this.#inflight;
     }
-    const peers = await this.#peers.targets(projectId).catch(() => ({ targets: [], projectName: null }));
-    return devicesView(reading.read, this.#localName(), new Date(reading.at), { targets: peers.targets, projectId, projectName: peers.projectName });
+    const [peers, nodes] = await Promise.all([
+      this.#peers.targets(projectId).catch(() => ({ targets: [], projectName: null })),
+      // max_age_ms 0 is the sheet's Refresh, so it asks the nodes again too.
+      this.#nodes.behind(reading.read.tailnet?.devices ?? [], { fresh: maxAgeMs === 0, budgetMs: Math.max(MIN_NODE_MS, ANSWER_MS - (Date.now() - started)) })
+        .catch((): ReadonlyMap<string, ClusterNode[]> => new Map()),
+    ]);
+    const view = devicesView(reading.read, this.#localName(), new Date(reading.at), { targets: peers.targets, projectId, projectName: peers.projectName });
+    return { ...view, devices: view.devices.map((d) => {
+      // KAI-191: a node with a linked Kairos of its own can run the launch, if it has the project.
+      const behind = (nodes.get(d.device_id) ?? []).map((n): ClusterNode => {
+        if (n.link?.state !== "connected") return n;
+        const target = peers.targets.find((t) => t.host_id === n.link!.host_id);
+        return { ...n, link: { ...n.link, launch_reason: target === undefined ? `Kairos on ${n.node} is not connected` : peerReason({ ...target, label: n.node }, true, { id: projectId, name: peers.projectName }) } };
+      });
+      return behind.length === 0 ? d : { ...d, nodes: behind };
+    }) };
   }
 }
 
-function defaultLocalName(): string {
+/** This computer's own name, without macOS's ".local". */
+export function localComputerName(): string {
   return hostname().replace(/\.local$/, "") || `This ${THIS_HOST}`;
 }
 

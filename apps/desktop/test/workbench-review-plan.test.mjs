@@ -3,10 +3,11 @@
 // full-height agent terminal, at lane B's sizes. An open plan is focused, never opened twice; an
 // agent pick that retargets Review opens the new task's plan; a task without a plan, without a
 // task, or without an agent opens nothing. The lookup never blocks the mode switch.
+// KAI-298: Review's project view opens the project's central plan or master plan the same way.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { WorkbenchController } from "../dist/renderer/workbench/controller.js";
-import { CHANGES_LIST_WIDTH, FILE_COLUMN_SHARE, REVIEW_PLAN_PATH } from "../dist/renderer/workbench/modes.js";
+import { CHANGES_LIST_WIDTH, FILE_COLUMN_SHARE, PROJECT_PLAN_CANDIDATES, REVIEW_PLAN_PATH, resolveProjectPlan } from "../dist/renderer/workbench/modes.js";
 import { layoutStorageKey, serializeLayout } from "../dist/renderer/workbench/layout.js";
 import { documentParams, panelSpec } from "../dist/renderer/workbench/panels.js";
 import { FakeSurface, FakeTimers, MemoryStore, dockviewPayload, settle } from "./workbench-fakes.mjs";
@@ -257,4 +258,131 @@ test("a non-mockup file clicked in Prototype switches to Review (KAI-137): the f
   assert.equal(surface.activePanelId(), readme);
   assert.equal(groupOf(surface, planId("t1")), groupOf(surface, readme), "one file column");
   assert.equal(adds(surface, planId("t1")).length, 1);
+});
+
+// ------------------------------------------------------------------ KAI-298: the project's central plan
+
+const P = "p1";
+const projectTabs = [`branch:${P}`, `files:repository:${P}`, `docs:${P}`, `vault:${P}`];
+const projectPlanId = (root, path) => panelSpec(documentParams(root, path)).id;
+
+/** A Review with no task picked (the rail's project), whose plan lookup the test answers. */
+function projectSetup(opts = {}) {
+  const calls = [];
+  const projectPlan = (projectId) => new Promise((resolve, reject) => calls.push({ projectId, resolve, reject }));
+  const controller = new WorkbenchController({
+    windowId: "main", storage: new MemoryStore(), timers: new FakeTimers(), initialAgentId: null,
+    taskForAgent: (id) => ({ a1: "t1" })[id] ?? null, planExists: async () => true, currentProject: () => opts.project ?? P,
+    projectPlan,
+  });
+  const surface = new FakeSurface({ groups: true });
+  const fits = [];
+  surface.fitBeside = (...args) => fits.push(args);
+  return { controller, surface, calls, fits };
+}
+
+test("the project plan lookup: the project folder's plan.md, its master plans, then the repository's", async () => {
+  const ask = (present) => resolveProjectPlan(P, async (root, paths) => paths.map((path) => ({ path, exists: present.includes(`${root.kind}:${path}`), kind: "file" })));
+  assert.deepEqual(PROJECT_PLAN_CANDIDATES.map((c) => [c.root, c.paths]), [
+    ["project", ["plan.md", "technical-design-master-plan.md", "master-plan.md"]],
+    ["repository", ["plan.md", "docs/technical-design-master-plan.md", "docs/master-plan.md"]],
+  ]);
+  assert.deepEqual(await ask(["project:plan.md", "project:master-plan.md", "repository:plan.md"]), { root: { kind: "project", project_id: P }, path: "plan.md" });
+  assert.deepEqual(await ask(["project:master-plan.md", "project:technical-design-master-plan.md"]), { root: { kind: "project", project_id: P }, path: "technical-design-master-plan.md" });
+  assert.deepEqual(await ask(["repository:docs/master-plan.md", "repository:docs/technical-design-master-plan.md"]), { root: { kind: "repository", project_id: P }, path: "docs/technical-design-master-plan.md" });
+  assert.equal(await ask([]), null);
+  // A directory named plan.md is not a plan; a root that cannot be read falls through.
+  const dirs = await resolveProjectPlan(P, async (root, paths) => {
+    if (root.kind === "project") throw Object.assign(new Error("no project folder"), { code: "E_NOT_FOUND" });
+    return paths.map((path) => ({ path, exists: true, kind: path === "plan.md" ? "dir" : "file" }));
+  });
+  assert.deepEqual(dirs, { root: { kind: "repository", project_id: P }, path: "docs/technical-design-master-plan.md" });
+});
+
+test("Project Review opens the project's plan in the file column beside its tab group, fitted and focused", async () => {
+  const { controller, surface, calls, fits } = projectSetup();
+  controller.attach(surface);
+  controller.setMode("review");
+  await settle();
+  assert.deepEqual(surface.ids(), projectTabs, "the mode is up before the lookup answers");
+  assert.deepEqual(calls.map((c) => c.projectId), [P]);
+  const root = { kind: "project", project_id: P };
+  calls[0].resolve({ root, path: "plan.md" });
+  await settle();
+  const plan = projectPlanId(root, "plan.md");
+  assert.deepEqual(surface.groupsOf(), [projectTabs, [plan]]);
+  assert.deepEqual(adds(surface, plan)[0][2], { referenceId: `branch:${P}`, direction: "right" });
+  assert.deepEqual(fits.at(-1), [`branch:${P}`, plan, CHANGES_LIST_WIDTH, FILE_COLUMN_SHARE]);
+  assert.equal(surface.activePanelId(), plan);
+  assert.equal(controller.current.shownProjectId, P, "still the project view");
+  // The Review button while in Project Review brings the plan forward again, never a second copy.
+  surface.focusPanel(`docs:${P}`);
+  controller.setMode("review");
+  await settle();
+  assert.equal(calls.length, 2);
+  calls[1].resolve({ root, path: "plan.md" });
+  await settle();
+  assert.equal(surface.activePanelId(), plan);
+  assert.equal(adds(surface, plan).length, 1);
+});
+
+test("a repository master plan opens when the project folder has none; no plan opens nothing", async () => {
+  const { controller, surface, calls } = projectSetup();
+  controller.attach(surface);
+  controller.setMode("review");
+  await settle();
+  calls[0].resolve(null);
+  await settle();
+  assert.deepEqual(surface.ids(), projectTabs);
+  controller.setMode("review");
+  await settle();
+  const repo = { kind: "repository", project_id: P };
+  calls[1].resolve({ root: repo, path: "docs/technical-design-master-plan.md" });
+  await settle();
+  assert.ok(surface.ids().includes(projectPlanId(repo, "docs/technical-design-master-plan.md")));
+});
+
+test("an explicitly opened project file wins: the plan lookup it supersedes opens nothing", async () => {
+  const { controller, surface, calls } = projectSetup();
+  controller.attach(surface);
+  controller.openProjectDocument(P, "agent-contract.md");
+  await settle();
+  assert.equal(calls.length, 1);
+  calls[0].resolve({ root: { kind: "project", project_id: P }, path: "plan.md" });
+  await settle();
+  const contract = projectPlanId({ kind: "project", project_id: P }, "agent-contract.md");
+  assert.equal(surface.activePanelId(), contract);
+  assert.ok(!surface.ids().includes(projectPlanId({ kind: "project", project_id: P }, "plan.md")), surface.ids().join(", "));
+});
+
+test("a late plan answer after the user left Project Review (a task pick, another mode) opens nothing", async () => {
+  const { controller, surface, calls } = projectSetup();
+  controller.attach(surface);
+  controller.setMode("review");
+  await settle();
+  controller.setMode("supervise");
+  await settle();
+  calls[0].resolve({ root: { kind: "project", project_id: P }, path: "plan.md" });
+  await settle();
+  assert.ok(!surface.ids().some((id) => id.startsWith("document:")), surface.ids().join(", "));
+  controller.setMode("review");
+  await settle();
+  controller.selectTask("t9", null);
+  await settle();
+  calls.at(-1).resolve({ root: { kind: "project", project_id: P }, path: "plan.md" });
+  await settle();
+  assert.ok(!surface.ids().includes(projectPlanId({ kind: "project", project_id: P }, "plan.md")), surface.ids().join(", "));
+});
+
+test("the Vault Manager opened with Project Review keeps the front; the plan joins its column as a background tab", async () => {
+  const { controller, surface, calls } = projectSetup();
+  controller.attach(surface);
+  controller.openProjectVault(P);
+  await settle();
+  assert.equal(surface.activePanelId(), `vaultview:${P}`);
+  calls[0].resolve({ root: { kind: "project", project_id: P }, path: "plan.md" });
+  await settle();
+  const plan = projectPlanId({ kind: "project", project_id: P }, "plan.md");
+  assert.equal(surface.activePanelId(), `vaultview:${P}`);
+  assert.equal(groupOf(surface, plan), groupOf(surface, `vaultview:${P}`), "one center column");
 });

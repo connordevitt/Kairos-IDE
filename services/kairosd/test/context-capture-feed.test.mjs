@@ -55,7 +55,7 @@ async function readDb(support, taskId) {
 
 const opts = { timeout: 120_000 };
 
-async function withDaemon(t, body, { codex = false } = {}) {
+async function withDaemon(t, body, { codex = false, modelCall = fakeExtraction } = {}) {
   const support = tempSupport(t);
   const seed = await seedIdentityStore(support, { tasks: 2 });
   const running = codex ? await runningCodex(support, seed.tasks[0]) : null;
@@ -77,7 +77,7 @@ async function withDaemon(t, body, { codex = false } = {}) {
     testContextService: (s) => (service = s),
     testCaptureFeed: (f) => (feed = f),
     // KAI-103: hooked prompts go to the data extraction agent; this fake stands in for its model call.
-    testCoreAgentCall: async (request) => fakeExtraction(request, seed.tasks[0].key, models),
+    testCoreAgentCall: async (request) => modelCall(request, seed.tasks[0].key, models),
   });
   try {
     const token = client.readToken(support);
@@ -385,4 +385,24 @@ test("stop() waits for the reconnect rescan a hello starts and for queued captur
   // Give any straggler every turn of the event loop it would need to run, without a timer.
   for (let i = 0; i < 50; i += 1) await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(late, [], "no trace after stopped resolved");
+});
+
+test("a model call that outlasts the stop writes no line to the log of a stopped kairosd (KAI-240)", opts, async (t) => {
+  let fail;
+  const held = new Promise((_, reject) => { fail = () => reject(new Error("the model call ended late")); });
+  held.catch(() => {});
+  await withDaemon(t, async ({ support, traces, running, hookClient, stop, models }) => {
+    const hook = await hookClient("late-hook-token");
+    const sent = await hook.request("agent.report", promptBody(running, { user_prompt: "Run the tests again." }));
+    assert.equal(sent.ok, true, JSON.stringify(sent.error ?? null));
+    await waitFor(() => models.length >= 2, "the extraction and the live status call");
+    await stop();
+    const log = () => readFileSync(join(support, "logs", "kairosd.log"), "utf8");
+    const atStop = log();
+    const before = traces.length;
+    fail();
+    await waitFor(() => ["core.extraction", "core.activity"].every((event) => traces.slice(before).some((line) => line.event === event)), "both calls to end after the stop");
+    assert.equal(log(), atStop);
+    assert.match(atStop, /"event":"shutdown"/);
+  }, { codex: true, modelCall: (request, _key, models) => { models.push(request); return held; } });
 });

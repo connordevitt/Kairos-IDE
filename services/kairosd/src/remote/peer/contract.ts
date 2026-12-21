@@ -61,10 +61,15 @@ export interface PeerLinks {
 /** The GitHub clone step of "Add to this Mac" (section 9). */
 export interface RepoInstaller {
   /**
-   * One proposal per repository of the project. `existing` is true when a registered
-   * repository on this Mac already has the same normalized `origin_url`.
+   * One proposal per repository of the project; nothing changes. `existing` is true when a clone
+   * already on this Mac, registered or not, has the same normalized `origin_url`.
    */
   propose(projectId: string): Promise<{ origin_url: string; path: string; existing: boolean }[]>;
-  /** Clones with `gh repo clone` where needed, then registers each with `project.add_repository`. */
+  /**
+   * Uses a clone already at a chosen folder, else clones with `gh repo clone`; then registers each
+   * with `project.add_repository`, only when every clone worked. Only a person's choices reach it.
+   */
   install(projectId: string, choices: { origin_url: string; path: string }[]): Promise<void>;
+  /** kairosd is stopping: ends a running clone and removes what it wrote. */
+  close?(): Promise<void>;
 }

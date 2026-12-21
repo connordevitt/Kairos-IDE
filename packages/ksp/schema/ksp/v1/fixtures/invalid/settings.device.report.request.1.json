@@ -1,0 +1,24 @@
+{
+  "type": "settings.device.report",
+  "direction": "request",
+  "body": {
+    "command_id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708193",
+    "values": {
+      "terminal.line_breaks": "wrap",
+      "terminal.text_size": 13,
+      "terminal.gpu": true,
+      "appearance.separate": false
+    },
+    "changed": [
+      {
+        "key": "kairos.checkGateway",
+        "age_ms": 1
+      }
+    ]
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/changed/0/key",
+    "keyword": "enum"
+  }
+}

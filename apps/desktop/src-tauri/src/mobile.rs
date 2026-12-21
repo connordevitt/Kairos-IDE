@@ -14,20 +14,13 @@ use crate::security;
 /// The phone window's label in tauri.ios.conf.json.
 pub const MOBILE: &str = "mobile";
 
-
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_deep_link::init())
         .setup(|app| {
             let config = app.config();
             let app_origins = security::app_origins(tauri::is_dev(), config.build.dev_url.as_ref());
-            let window_config = config
-                .app
-                .windows
-                .iter()
-                .find(|w| w.label == MOBILE)
-                .cloned()
-                .ok_or("tauri.ios.conf.json has no mobile window")?;
+            let window_config = config.app.windows.iter().find(|w| w.label == MOBILE).cloned().ok_or("tauri.ios.conf.json has no mobile window")?;
             WebviewWindowBuilder::from_config(app.handle(), &window_config)?
                 .on_navigation(move |url| security::mobile_may_navigate(url, &app_origins))
                 .build()?;

@@ -1,0 +1,21 @@
+{
+  "type": "vault.exec",
+  "direction": "response",
+  "body": {
+    "exit_code": 0,
+    "signal": null,
+    "timed_out": false,
+    "stdout": "",
+    "stderr": "",
+    "truncated": false,
+    "keys_used": [
+      "BAD-KEY"
+    ],
+    "redactions": 0
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/keys_used/0",
+    "keyword": "pattern"
+  }
+}

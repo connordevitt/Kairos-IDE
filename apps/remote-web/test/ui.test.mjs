@@ -50,7 +50,7 @@ test("access levels map to the 6.3 rows and the controls the screens offer", () 
 });
 
 // Rows a device reaches through the gateway connection and terminal channel themselves, never through ksp.call.
-const TRANSPORT = new Set(["hello", "connection.error", "daemon.state", "session.attach", "session.state", "event.subscribe", "event", "event.overrun",
+const TRANSPORT = new Set(["hello", "connection.error", "daemon.state", "session.attach", "session.state", "settings.changed", "event.subscribe", "event", "event.overrun",
   "terminal.snapshot", "terminal.ack", "terminal.input", "terminal.resize", "terminal.input_ack", "terminal.resized", "terminal.exit", "terminal.resync", "lease.acquire"]);
 
 test("each access level's ksp.call allowlist is exactly the registry's remote rows at that level (no gaps, no widening)", () => {

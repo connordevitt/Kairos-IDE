@@ -10,6 +10,7 @@ import { guidelinePrompt, guidelineText } from "./development/guidelines.js";
 import { DEVELOPMENT_SYSTEM_PROMPT, stewardMessage } from "./development/steward.js";
 import { defaultDevelopmentProcess } from "./development/process.js";
 import { kairosBriefLines, kairosCliLines, KAIROS_ORCHESTRATOR_RULES_LINES, orchestratorBriefLine, roleMessage, STRUCTURED_OUTPUT_LINES, type RoleMessageAgent } from "./development/agent-rules.js";
+import { CLEANER_SYSTEM_PROMPT, cleanerMessage } from "./task-cleaner.js";
 import { qchatTurnPrompt, qchatWatchEvent, type QChatTurnScope } from "./qchat.js";
 
 export * from "./builtin-agent-instructions.js";
@@ -145,6 +146,10 @@ export const BUILT_IN_PROMPTS: readonly BuiltInPrompt[] = [
   planning("technical-design-generator", "Technical design generator prompt", "technical-design-guideline.md"),
   planning("module-generator", "Module design generator prompt", "module-guideline.md"),
   planning("devplan-generator", "Development plan generator prompt", "devplan-guideline.md"),
+  active("task-cleaner", "Task cleaner prompt", "One tool-free call per project on the task cleaner's model, only when you press Clean up tasks in Harness Configs. Kairos archives what it names and asks you about the rest.",
+    `## System prompt\n\n${CLEANER_SYSTEM_PROMPT}\n\n## User message\n\n${cleanerMessage({ today: "{{TODAY}}", project: "{{PROJECT_NAME}}",
+      tasks: [{ id: "{{TASK_KEY}}", title: "{{TASK_TITLE}}", summary: "{{TASK_SUMMARY}}", status: "{{STATUS}}", priority: "{{PRIORITY}}", created: "{{DATE}}", changed: "{{DATE}}", agents: 1, running_agents: 0, completed_agents: 0, commits: ["{{COMMIT_SUBJECT}}"], log_end: "{{AGENT_LOG_END}}" }],
+      finished: [{ id: "{{TASK_KEY}}", title: "{{TASK_TITLE}}" }], recent_commits: ["{{COMMIT_SUBJECT}}"] })}`),
   active("live-status", "Live agent status prompt", "A background call on the data placement model writes the agent's current activity after a user prompt. Live agent status in Harness Configs controls it.",
     `## System prompt\n\n${ACTIVITY_SYSTEM_PROMPT}\n\n## User message\n\n${activityMessage({ task: { key: "{{TASK_KEY}}", title: "{{TASK_TITLE}}", summary: "{{TASK_SUMMARY}}" }, agent: { title: "{{AGENT_TITLE}}", description: "{{AGENT_DESCRIPTION}}", activity: "{{PREVIOUS_STATUS}}" }, siblings: [exampleAgent], prompt: "{{USER_PROMPT}}" })}`),
   active("kairos-launch", "Kairos launch instructions", "Every managed launch receives Kairos's task and CLI context. Orchestrators also receive the built-in orchestration rules, and other agents the name of their task's orchestrator. When you move the role, Kairos types the messages below into the task's agents. Signed project contracts are added separately for the agent's role; each contract file shows these CLI lines in its Kairos CLI section, and an edited, signed section replaces them.",

@@ -23,6 +23,9 @@ const ADMIN_PREFIX: &str = "/admin/";
 /// The Mac app's bundle IDs: Standalone (`macsys`) and App Store (`macos`).
 const BUNDLES: &[&str] = &["io.tailscale.ipn.macsys", "io.tailscale.ipn.macos"];
 
+/// KAI-191: the only screen address: `node.screen.open`'s tunnel on this Mac's loopback.
+const SCREEN_PREFIX: &str = "vnc://127.0.0.1:";
+
 /// What `/usr/bin/open` is asked to open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
@@ -31,8 +34,8 @@ pub enum Target {
 }
 
 impl Target {
-    /// The `open` arguments. A URL target always starts with `https://`, so it
-    /// can never be read as an option.
+    /// The `open` arguments. A URL target always starts with `https://` or
+    /// `vnc://`, so it can never be read as an option.
     pub fn args(&self) -> Vec<&str> {
         match self {
             Self::Url(url) => vec![url.as_str()],
@@ -45,7 +48,15 @@ fn denied(message: impl Into<String>) -> IpcError {
     IpcError { code: E_IPC_DENIED, message: message.into() }
 }
 
-/// Accepts only the strategy section 6.5 allowlist. The URL must parse and
+/// True for exactly `vnc://127.0.0.1:<1024 to 65535>`: no user, path, query, or
+/// other host. Digits only, with no sign or leading zero, so nothing else fits.
+fn is_screen(target: &str) -> bool {
+    target
+        .strip_prefix(SCREEN_PREFIX)
+        .is_some_and(|port| port.bytes().all(|b| b.is_ascii_digit()) && !port.starts_with('0') && port.parse::<u16>().is_ok_and(|p| p >= 1024))
+}
+
+/// Accepts only the strategy section 6.5 allowlist and a KAI-191 screen. The URL must parse and
 /// re-serialize to exactly the input, so no encoding trick, userinfo, port,
 /// query, or fragment can slip a different page past the prefix check.
 pub fn parse_target(target: &str) -> Result<Target, IpcError> {
@@ -54,6 +65,9 @@ pub fn parse_target(target: &str) -> Result<Target, IpcError> {
     }
     if target == DOWNLOAD_URL {
         return Ok(Target::Url(DOWNLOAD_URL.to_string()));
+    }
+    if is_screen(target) {
+        return Ok(Target::Url(target.to_string()));
     }
     let url = Url::parse(target).map_err(|_| denied(format!("{target:?} is not an allowed target")))?;
     let page = url.path().strip_prefix(ADMIN_PREFIX);
@@ -65,7 +79,9 @@ pub fn parse_target(target: &str) -> Result<Target, IpcError> {
         && url.password().is_none()
         && url.query().is_none()
         && url.fragment().is_none()
-        && page.is_some_and(|p| !p.is_empty() && p.split('/').all(|seg| !seg.is_empty() && seg.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')));
+        && page.is_some_and(|p| {
+            !p.is_empty() && p.split('/').all(|seg| !seg.is_empty() && seg.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+        });
     if allowed { Ok(Target::Url(target.to_string())) } else { Err(denied(format!("{target:?} is not an allowed target"))) }
 }
 
@@ -109,6 +125,15 @@ mod tests {
     }
 
     #[test]
+    fn accepts_a_screen_tunnel_on_this_macs_loopback() {
+        for target in ["vnc://127.0.0.1:1024", "vnc://127.0.0.1:5901", "vnc://127.0.0.1:52291", "vnc://127.0.0.1:65535"] {
+            let parsed = parse_target(target).unwrap();
+            assert_eq!(parsed, Target::Url(target.into()), "{target}");
+            assert_eq!(parsed.args(), vec![target]);
+        }
+    }
+
+    #[test]
     fn refuses_everything_else() {
         let refused = [
             "",
@@ -139,6 +164,33 @@ mod tests {
             "io.tailscale.ipn",
             "com.apple.Terminal",
             "javascript:alert(1)",
+            "vnc://127.0.0.1",
+            "vnc://127.0.0.1:",
+            "vnc://127.0.0.1:0",
+            "vnc://127.0.0.1:1023",
+            "vnc://127.0.0.1:65536",
+            "vnc://127.0.0.1:118085",
+            "vnc://127.0.0.1:05901",
+            "vnc://127.0.0.1:+5901",
+            "vnc://127.0.0.1:5901/",
+            "vnc://127.0.0.1:5901/path",
+            "vnc://127.0.0.1:5901?quality=low",
+            "vnc://127.0.0.1:5901#x",
+            "vnc://127.0.0.1:5901 ",
+            " vnc://127.0.0.1:5901",
+            "vnc://127.0.0.1:5901\n",
+            "vnc://user@127.0.0.1:5901",
+            "vnc://user:secret@127.0.0.1:5901",
+            "vnc://127.0.0.1:5901@evil.example",
+            "vnc://127.0.0.1:5901@evil.example:5901",
+            "vnc://localhost:5901",
+            "vnc://192.0.2.2:5901",
+            "vnc://[::1]:5901",
+            "vnc://127.1:5901",
+            "vnc://0.0.0.0:5901",
+            "VNC://127.0.0.1:5901",
+            "ssh://127.0.0.1:5901",
+            "https://127.0.0.1:5901",
         ];
         for target in refused {
             let err = parse_target(target).unwrap_err();

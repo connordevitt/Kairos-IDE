@@ -5,6 +5,9 @@
 // origin with the M13 section 9.1 baseline, an ungranted plugin command is
 // denied, daemon_status sees no kairosd, and daemon_ensure_started starts a
 // real kairosd through a throwaway LaunchAgent and reaches it with KSP hello.
+// Next it presses File > New Window in the real menu bar and asserts a second
+// workbench window that loads its tasks from that same kairosd, then closes it
+// and asserts the first one stays (KAI-330).
 // Then it quits the app and asserts kairosd is still running and answering,
 // because launchd owns it, never the app (M13 section 8, U8).
 //
@@ -153,8 +156,23 @@ export function checkReport(steps) {
   expect(typeof firstPaintMs === "number", "firstPaintMs is null: the renderer never called window_ready, so the window never showed");
   expect(typeof firstPaintMs !== "number" || firstPaintMs <= VISIBLE_BY_MS, `the window became visible after ${firstPaintMs} ms, past ${VISIBLE_BY_MS} ms (C12 budget ${COLD_START_BUDGET_MS} ms x 2)`);
   expect(steps.done !== undefined, "the probe never reported done");
+  // KAI-330: File > New Window (Cmd+N) opened a second workbench on the same kairosd.
+  const menu = steps.new_window_menu ?? {};
+  expect(menu.item?.menu === "File" && menu.item.index === 0 && menu.item.key === "n", `File > New Window (Cmd+N) is not first in the menu: ${JSON.stringify(menu.item)}`);
+  expect(menu.shown === true, `the second window never showed; in front is ${menu.front}`);
+  const second = steps.second_window ?? {};
+  expect(second.label === "workbench-2" && second.statusBar != null, `the second window did not load its tasks: ${JSON.stringify(second)}`);
+  expect(second.security?.value?.webview === "workbench-2" && second.security.value.window === "workbench-2", `the second window's security_report: ${JSON.stringify(second.security)}`);
+  expect(second.ungranted?.ok === false, "an ungranted plugin command was allowed in the second window");
+  const epoch = started.hello?.daemon_epoch;
+  expect(epoch !== undefined && second.daemon?.value?.hello?.daemon_epoch === epoch, `the second window reached another kairosd: ${JSON.stringify(second.daemon)}`);
+  const closed = steps.second_window_closed ?? {};
+  expect(closed.front === "workbench" && closed.open?.length === 1, `closing the second window did not leave just the first: ${JSON.stringify(closed)}`);
   return failures;
 }
+
+/** Whether every step checkReport reads has arrived. */
+const complete = (steps) => ["done", "new_window_menu", "second_window", "second_window_closed"].every((step) => steps[step] !== undefined);
 
 /** One KSP hello (M2 section 4 frame, role desktop); resolves with the response envelope. */
 export function kspHello(socket, token, timeoutMs = 2000) {
@@ -257,11 +275,11 @@ export async function runSmoke(options) {
     app.stderr.on("data", (chunk) => (stderr = (stderr + chunk).slice(-4000)));
     const exited = new Promise((done) => app.once("exit", (code, signal) => done({ code, signal })));
     const deadline = Date.now() + REPORT_TIMEOUT_MS;
-    while (Date.now() < deadline && readSteps(out).done === undefined && app.exitCode === null) await sleep(100);
+    while (Date.now() < deadline && !complete(readSteps(out)) && app.exitCode === null) await sleep(100);
     const steps = readSteps(out);
     result.evidence.steps = steps;
     result.failures.push(...checkReport(steps));
-    if (steps.done === undefined) result.failures.push(`no complete report within ${REPORT_TIMEOUT_MS} ms; app stderr: ${stderr.trim()}`);
+    if (!complete(steps)) result.failures.push(`no complete report within ${REPORT_TIMEOUT_MS} ms; app stderr: ${stderr.trim()}`);
 
     // Criterion 4: the app's kairosd belongs to launchd, and quitting the app leaves it running.
     const pid = servicePid(target);

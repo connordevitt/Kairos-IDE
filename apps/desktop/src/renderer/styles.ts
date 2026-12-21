@@ -14,6 +14,7 @@ import "./walkthrough/walkthrough.css";
 import "./commands/commands.css"; // KAI-091 lane 10: the command palette
 import "./mobile/mobile.css";
 import "./settings/settings.css"; // KAI-127: Focus Queue's Settings page
+import "./settings/device/device.css"; // KAI-306: the device menu and a phone's settings
 import "./settings/analytics/analytics.css"; // KAI-127: Token analytics
 import "./settings/sections/appearance.css"; // KAI-127 lane 2
 import "./settings/sections/general.css"; // KAI-127 lane 2
@@ -33,4 +34,7 @@ import "./devices-sync/devices-sync.css"; // KAI-193 L4: Devices and sync
 import "./updates/updates.css"; // KAI-195: Settings › Updates and its title-bar pill
 import "./agent-notices.css"; // KAI-240: why messages do not reach an agent, over its terminal
 import "./agent-role.css"; // KAI-236: the task orchestrator's icon, its drag, and its card
+import "./vault/vault.css"; // KAI-298: the Project Vault tab and Vault Manager
+import "./chat/chat.css"; // KAI-299: the Chat view of an agent (Settings › Appearance › Agent view)
 import "./theme/glass.css"; // KAI-223: Liquid Glass, last so it overrides the containers it clears
+import "./theme/no-outlines.css"; // KAI-325 staging preview: remove outlines, borders, and dividers

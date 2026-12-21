@@ -178,6 +178,7 @@ pub struct FrameSplitter {
 impl FrameSplitter {
     /// Returns the whole frames now complete, as one contiguous byte run, plus
     /// each frame's `(frame_type, body range)` inside it.
+    #[expect(clippy::type_complexity, reason = "one caller; the doc comment names the parts")]
     pub fn push(&mut self, chunk: &[u8]) -> Result<(Vec<u8>, Vec<(u8, std::ops::Range<usize>)>), FrameError> {
         self.pending.extend_from_slice(chunk);
         let mut offset = 0;
@@ -279,7 +280,7 @@ mod tests {
         let a = encode_control(&serde_json::json!({"a": 1}));
         assert_eq!(split_whole(&a).unwrap().len(), 1);
         assert!(split_whole(&a[..a.len() - 1]).is_err());
-        assert!(split_whole(&[a.clone(), vec![0, 0]].concat()).is_err());
+        assert!(split_whole(&[a, vec![0, 0]].concat()).is_err());
     }
 
     #[test]

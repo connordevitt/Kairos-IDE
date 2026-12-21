@@ -16,7 +16,10 @@
 //     KAI-241 (the maintainer, 2026-12-16): that layout is the project view: Main branch (against origin),
 //     Worktree (the primary checkout) and Docs (the project files and the repository's docs) as tabs.
 //     Review also shows it when no task is picked, and when the user picks the project.
+//     KAI-298 (2026-12-17): a fourth tab, Vault (the project's secrets and env vars, values hidden), and
+//     its full Vault Manager opens in the file column beside the group, where the project's plan opens.
 //   Prototype: workspace files at the left edge + the M19 canvas (KAI-116, in the "preview" slot).
+//     KAI-304: the files start hidden (the canvas lists its own prototypes); Show worktree brings them back.
 //     The canvas panel owns the agent chat: its side column is that agent's terminal
 //     (canvas/AgentColumn.tsx), so the template adds no agent panel. Prototype keeps
 //     only mockups: a clicked file that is not HTML switches to Review, where files open.
@@ -63,6 +66,7 @@ export function modeTemplate(mode: WorkMode, ctx: ModeContext): Placement[] {
         out.push({ spec: branch });
         out.push({ spec: panelSpec({ kind: "files", root: { kind: "repository", project_id: ctx.projectId } }, REVIEW_WORKTREE_TITLE), position: tab });
         out.push({ spec: panelSpec({ kind: "docs", projectId: ctx.projectId }), position: tab });
+        out.push({ spec: panelSpec({ kind: "vault", projectId: ctx.projectId }), position: tab }); // KAI-298
         break;
       }
       // KAI-091 lane 9: the focused (or last) agent's changed files lead. KAI-122 lane E (the maintainer,
@@ -83,7 +87,7 @@ export function modeTemplate(mode: WorkMode, ctx: ModeContext): Placement[] {
       // queue rail was); the canvas holds the center and talks to the agent from its own terminal column.
       const preview = panelSpec({ kind: "placeholder", slot: "preview" });
       if (ctx.agentId !== null) {
-        const files = panelSpec({ kind: "files", root: { kind: "workspace", agent_id: ctx.agentId } });
+        const files = panelSpec({ kind: "files", root: { kind: "workspace", agent_id: ctx.agentId } }, REVIEW_WORKTREE_TITLE);
         out.push({ spec: files });
         out.push({ spec: preview, position: { referenceId: files.id, direction: "right" } });
       } else {
@@ -95,14 +99,14 @@ export function modeTemplate(mode: WorkMode, ctx: ModeContext): Placement[] {
   return out;
 }
 
-/** KAI-122 lane E: the Review tab that shows the agent's workspace tree. */
+/** KAI-122 lane E: the tab that shows the agent's workspace tree, in Review and (KAI-304) Prototype. */
 export const REVIEW_WORKTREE_TITLE = "Worktree";
 
 /**
  * KAI-122 lane E: kinds that join Review's left tab group (beside Changes) rather than a column of
  * their own: the worktree and other file trees, the evidence list, the task library.
  */
-const REVIEW_TAB_KINDS: ReadonlySet<PanelKind> = new Set<PanelKind>(["files", "evidence", "library", "branch", "docs"]);
+const REVIEW_TAB_KINDS: ReadonlySet<PanelKind> = new Set<PanelKind>(["files", "evidence", "library", "branch", "docs", "vault"]);
 
 /**
  * KAI-122 lane F (the maintainer, 2026-12-04): the task document entering Review opens in the file
@@ -143,10 +147,14 @@ const ROLE: Record<PanelKind, "terminal" | "content" | "aux"> = {
   // KAI-110 lane 4: the Process view opens maximized; guidelines and the map open beside content.
   development: "content", guideline: "content", projectmap: "content",
   branch: "aux", docs: "aux", // KAI-241
+  vault: "aux", vaultview: "content", // KAI-298
 };
 
-/** Panels that show one file; in Review they share the column beside the Changes list. */
-export const FILE_KINDS: ReadonlySet<PanelKind> = new Set<PanelKind>(["diff", "document", "editor"]);
+/**
+ * Panels that show one file; in Review they share the column beside the Changes list. KAI-298: the
+ * Vault Manager joins them, so it opens in the center column beside the project's tab group.
+ */
+export const FILE_KINDS: ReadonlySet<PanelKind> = new Set<PanelKind>(["diff", "document", "editor", "vaultview"]);
 
 /**
  * The hierarchy's width (Review's Changes list, Prototype's workspace tree) once a file column
@@ -178,6 +186,7 @@ export function hierarchyPanel(open: readonly (OpenPanel & { params?: PanelParam
   if (mode === "review") {
     return last(open, (p) => p.kind === "placeholder" && (p.params === undefined || (p.params.kind === "placeholder" && p.params.slot === "diff")))
       ?? last(open, (p) => p.kind === "branch") ?? last(open, (p) => p.kind === "docs") // KAI-241
+      ?? last(open, (p) => p.kind === "vault") // KAI-298
       ?? last(open, (p) => p.kind === "files") ?? last(open, (p) => p.kind === "evidence");
   }
   return undefined;
@@ -233,7 +242,7 @@ export function shownProject(open: readonly { kind: PanelKind; params: PanelPara
     || params.kind === "multiplexer" || (params.kind === "placeholder" && params.slot === "diff") || (params.kind === "files" && params.root.kind !== "project" && params.root.kind !== "repository");
   if (open.some((p) => taskBound(p.params))) return null;
   for (const { params } of [...open].reverse()) {
-    if (params.kind === "branch" || params.kind === "docs") return params.projectId;
+    if (params.kind === "branch" || params.kind === "docs" || params.kind === "vault") return params.projectId;
     if (params.kind === "files" && (params.root.kind === "project" || params.root.kind === "repository")) return params.root.project_id;
   }
   return null;
@@ -285,6 +294,7 @@ export function boundElsewhere(params: PanelParams, agentId: string | null, task
     case "agent": case "changes": case "diff": return params.agentId !== agentId;
     case "evidence": case "library": return params.taskId !== taskId;
     case "branch": case "docs": return true; // KAI-241: the project view's own tabs.
+    case "vault": case "vaultview": return true; // KAI-298: the project's vault and its manager.
     case "document": case "editor": case "files": return root(params.root);
     default: return false;
   }
@@ -337,4 +347,37 @@ export function placementFor(kind: PanelKind, open: OpenPanel[], activeId: strin
   if (role === "terminal") return { referenceId: reference, direction: "left" };
   if (role === "aux") return { direction: "left" };
   return { referenceId: reference, direction: "right" };
+}
+
+/**
+ * KAI-298: where a project's central plan or master plan is, in priority order: the project folder
+ * (Kairos's own plan.md and the master plan beside it), then the repository's root plan and docs.
+ */
+export const PROJECT_PLAN_CANDIDATES: readonly { readonly root: "project" | "repository"; readonly paths: readonly string[] }[] = [
+  { root: "project", paths: ["plan.md", "technical-design-master-plan.md", "master-plan.md"] },
+  { root: "repository", paths: ["plan.md", "docs/technical-design-master-plan.md", "docs/master-plan.md"] },
+];
+
+/** One file.stat answer, as much of it as the lookup reads. */
+export type PlanStat = { path: string; exists: boolean; kind?: "file" | "dir" | "symlink" | null };
+
+/**
+ * KAI-298: the first existing file among PROJECT_PLAN_CANDIDATES (one stat call per root), or null.
+ * A root that cannot be read (a project with no repository) falls through to the next.
+ */
+export async function resolveProjectPlan(projectId: string, stat: (root: FileRoot, paths: string[]) => Promise<readonly PlanStat[]>): Promise<{ root: FileRoot; path: string } | null> {
+  for (const candidate of PROJECT_PLAN_CANDIDATES) {
+    const root: FileRoot = candidate.root === "project" ? { kind: "project", project_id: projectId } : { kind: "repository", project_id: projectId };
+    let entries: readonly PlanStat[];
+    try {
+      entries = await stat(root, [...candidate.paths]);
+    } catch {
+      continue;
+    }
+    for (const path of candidate.paths) {
+      const entry = entries.find((e) => e.path === path);
+      if (entry?.exists === true && entry.kind !== "dir") return { root, path };
+    }
+  }
+  return null;
 }

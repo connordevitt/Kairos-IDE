@@ -1,0 +1,12 @@
+{
+  "type": "vault.exec",
+  "direction": "request",
+  "body": {
+    "argv": []
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/argv",
+    "keyword": "minItems"
+  }
+}

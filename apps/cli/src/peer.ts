@@ -2,10 +2,12 @@
 // the GitHub account, the members and candidates, joining with a six-digit code, approving or
 // denying a join on a member Mac, and revocation. Changes are journaled mutations with receipts
 // like every other CLI command.
+import { uuidv7 } from "@kairos/storage";
 import { type Parsed, UsageError } from "./args.js";
 import type { Connection } from "./connect.js";
 import type { Endpoint } from "./endpoint.js";
 import { EXIT, type ExitCode } from "./errors.js";
+import { type Activity, activityLine, readActivity } from "./hosts.js";
 import { type Io, printResult } from "./render.js";
 import { runMutation, type RunOptions } from "./runner.js";
 import { THIS_HOST } from "@kairos/domain/host";
@@ -25,6 +27,27 @@ export interface PeerDeps {
   runOptions(args: Parsed, endpoint: Endpoint): RunOptions;
   query<T>(endpoint: Endpoint, io: Io, work: (c: Connection) => Promise<T>): Promise<T | ExitCode>;
   mutationFlags: readonly string[];
+  /** For tests: what `peer link-setup` reads. */
+  stdin?: AsyncIterable<string | Uint8Array> | undefined;
+}
+
+const MAX_SETUP = 4_096;
+
+async function readSetup(stdin: AsyncIterable<string | Uint8Array>): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of stdin) {
+    const bytes = Buffer.from(chunk as Uint8Array);
+    if ((size += bytes.length) > MAX_SETUP) break;
+    chunks.push(bytes);
+  }
+  try {
+    const { password, github, from } = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>;
+    return { password, github, from };
+  } catch {
+    // Never the text itself: it holds a password.
+    throw new UsageError("peer link-setup reads its settings from standard input; kairos node link runs it");
+  }
 }
 
 type Github = { state: string; login: string | null; user_id: number | null; guidance: string | null };
@@ -52,8 +75,12 @@ export function joinLines(j: Join): string[] {
   return [`join        ${j.join_id}  ${who}  code ${j.code}  ${j.state}${j.state === "pending" ? ` until ${j.expires_at}` : ""}`];
 }
 
-export function listLines(b: Record<string, unknown>): string[] {
-  const members = (b["members"] as Member[]).map((m) => `member      ${m.host_id}  ${m.label}${m.self ? ` (this ${THIS_HOST})` : ""}  ${m.revoked_at !== null ? `revoked ${m.revoked_at}` : m.self ? "" : m.connected ? "connected" : m.online === false ? "offline" : "not connected"}`.trimEnd());
+/** KAI-193 L6: `activity` (live agents and open attention per host_id, "" for this Mac) adds a line under each live member. */
+export function listLines(b: Record<string, unknown>, activity: ReadonlyMap<string, Activity> | null = null): string[] {
+  const members = (b["members"] as Member[]).flatMap((m) => {
+    const line = `member      ${m.host_id}  ${m.label}${m.self ? ` (this ${THIS_HOST})` : ""}  ${m.revoked_at !== null ? `revoked ${m.revoked_at}` : m.self ? "" : m.connected ? "connected" : m.online === false ? "offline" : "not connected"}`.trimEnd();
+    return activity === null || m.revoked_at !== null ? [line] : [line, activityLine(activity.get(m.self ? "" : m.host_id))];
+  });
   const candidates = (b["candidates"] as Candidate[]).filter((c) => !c.member).map((c) => `candidate   ${c.host_id}  ${c.label}  ${c.dns_name}  ${c.same_account ? "same GitHub account" : "other GitHub account"}`);
   return [...syncLines(b["sync"] as Sync), ...githubLines(b["github"] as Github), ...members, ...candidates, ...(b["joins"] as Join[]).filter((j) => j.state === "pending").flatMap(joinLines)];
 }
@@ -77,10 +104,27 @@ export async function peerCommand(verb: string | undefined, argv: string[], io: 
   if (verb === "list" || verb === "github") {
     const args = deps.parse(argv, { boolean: verb === "list" ? ["refresh"] : [] });
     if (args.positionals.length || args.rest.length) throw new UsageError(`peer ${verb} takes flags only`);
-    const body = await deps.query(deps.endpointOf(args), io, (c) => (verb === "list" ? c.call("peer.list", args.has("refresh") ? { refresh: true } : {}) : c.call("peer.github", {})));
-    if (typeof body === "number") return body;
-    const lines = verb === "list" ? listLines(body) : githubLines(body["github"] as Github);
-    io.out(args.has("json") ? `${JSON.stringify(body)}\n` : `${lines.join("\n")}\n`);
+    const read = await deps.query(deps.endpointOf(args), io, async (c) => {
+      if (verb !== "list") return { body: await c.call("peer.github", {}), activity: null };
+      const body = await c.call("peer.list", args.has("refresh") ? { refresh: true } : {});
+      // KAI-193 L6: one place to look: each Mac's live agents and open attention, from this Mac's merged lists.
+      return { body, activity: await readActivity(c) };
+    });
+    if (typeof read === "number") return read;
+    const { body, activity } = read;
+    const lines = verb === "list" ? listLines(body, activity) : githubLines(body["github"] as Github);
+    const json = activity === null ? body : { ...body, activity: Object.fromEntries([...activity].map(([host, a]) => [host === "" ? "this" : host, a])) };
+    io.out(args.has("json") ? `${JSON.stringify(json)}\n` : `${lines.join("\n")}\n`);
+    return EXIT.ok;
+  }
+  // KAI-191: the linking Mac runs this here over SSH. Its password comes on stdin, never as an argument.
+  if (verb === "link-setup") {
+    const args = deps.parse(argv, {});
+    if (args.positionals.length || args.rest.length) throw new UsageError("peer link-setup takes flags only");
+    const setup = await readSetup(deps.stdin ?? process.stdin);
+    const answer = await deps.query(deps.endpointOf(args), io, (c) => c.call("peer.link_setup", { command_id: uuidv7(), ...setup }));
+    if (typeof answer === "number") return answer;
+    io.out(`${JSON.stringify(answer)}\n`);
     return EXIT.ok;
   }
   const mutations: Record<string, { type: string; field: string | null; extra?: Record<string, unknown> }> = {

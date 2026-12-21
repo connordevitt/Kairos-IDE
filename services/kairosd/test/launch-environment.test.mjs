@@ -51,6 +51,24 @@ test("launch puts ~/.local/bin, where install-cli links kairos, first on the age
   assert.equal(host.spawns[0].env.PATH, "/Users/someone/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin");
 });
 
+test("an agent gets the web proxy kairosd's own unit has, and none when it has none (KAI-191)", async (t) => {
+  const store = await openLaunchStore();
+  t.after(() => store.close());
+  const repo = scratch("kairos-launch-proxy-");
+  t.after(repo.cleanup);
+  const seeded = await seedRepo(store, makeRepo(repo.dir));
+  const base = { PATH: "/usr/bin:/bin", HOME: "/Users/someone", UNRELATED: "must-not-leak" };
+  const proxy = { HTTPS_PROXY: "http://10.0.0.1:8888", https_proxy: "http://10.0.0.1:8888", NO_PROXY: "localhost,127.0.0.1" };
+  for (const [baseEnv, expected] of [[{ ...base, ...proxy, HTTP_PROXY: "" }, proxy], [base, {}]]) {
+    const host = fakeHost();
+    const { pipeline } = makePipeline(store, { host, baseEnv });
+    await pipeline.create(createBody(seeded));
+    const env = host.spawns[0].env;
+    assert.deepEqual(Object.fromEntries(Object.entries(env).filter(([name]) => /proxy/i.test(name))), expected);
+    assert.ok(!("UNRELATED" in env));
+  }
+});
+
 test("agentPath adds the folder once, keeps the rest in order, and leaves a homeless PATH alone", () => {
   assert.equal(agentPath({ PATH: "/a:/Users/x/.local/bin:/b", HOME: "/Users/x" }), "/Users/x/.local/bin:/a:/b");
   assert.equal(agentPath({ HOME: "/Users/x" }), "/Users/x/.local/bin");

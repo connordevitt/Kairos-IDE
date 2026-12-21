@@ -25,6 +25,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { kspError } from "@kairos/ksp/ksp";
 import { failWith, type HandlerRegistry } from "./ksp/handlers.js";
+import { antigravitySignIn } from "./launch/antigravity-sign-in.js";
 import { providerPath } from "./launch/copilot.js";
 import { resolveBinary } from "./launch/resolve-binary.js";
 
@@ -252,7 +253,7 @@ export function catalogSources(options: SourceOptions = {}): CatalogSource[] {
     copilot,
     cli("antigravity", "agy", async (path, env) => {
       const { GEMINI_API_KEY: _key, AGY_ADC_AUTH: _adc, ...rest } = env;
-      const agy = { ...rest, AGY_CLI_DISABLE_AUTO_UPDATE: "true" };
+      const agy = { ...rest, ...antigravitySignIn(raw), AGY_CLI_DISABLE_AUTO_UPDATE: "true" };
       const signedIn = await ask(path, ["login", "--status"], agy, null, (_output, ended) => (ended ? true : null));
       return signedIn === true ? ask(path, ["models"], agy, null, whole(parseAntigravityModels)) : null;
     }),

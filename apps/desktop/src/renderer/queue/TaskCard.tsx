@@ -12,6 +12,7 @@ import type { ListModel } from "../load.js";
 import type { QueueTask } from "../api/tasks.js";
 import type { WorkbenchIntents } from "../workbench/intents.js";
 import { AgentRow, agentTitle } from "./AgentRow.js";
+import { uuidV7Time } from "./agent-labels.js";
 import { useNow } from "../hooks.js";
 import { isArchivedAgent } from "../supervise/model.js";
 import { useViewPrefs } from "../shell/view-prefs.js";
@@ -21,7 +22,7 @@ import { DependenciesSheet, LinkStepSheet, StepChip, WaitsOnLine, type CardDevel
 import { NewAgentButton } from "./NewAgentButton.js";
 import { NoticeList, markTaskNoticesViewed, openNotices } from "./NoticeList.js"; // KAI-156
 import type { Placement } from "./order-key.js";
-import { agentsDone, formatTimestamp, OPEN_STATUSES, PRIORITIES, statusLabel, SUMMARY_PLACEHOLDER, taskHandle, taskPriority } from "./queue-view.js";
+import { agentsDone, formatCreatedDate, formatTimestamp, OPEN_STATUSES, PRIORITIES, statusLabel, SUMMARY_PLACEHOLDER, taskHandle, taskPriority } from "./queue-view.js";
 import { resumeRevision, useTaskUpdate } from "./task-commands.js";
 import { CompletionCircle, IconChevronDown, IconChevronRight, IconEllipsis, IconFolder, IconPin } from "./icons.js";
 import { ChangesIcon as IconChanges } from "../review/icons.js";
@@ -96,6 +97,14 @@ export function TaskCard(props: {
   const [agentsOpen, setAgentsOpen] = useState(true);
   const [showArchived, setShowArchived] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  // KAI-331: in minimalist mode, clicking a task expands it to maximalist details; clicking an agent expands that agent.
+  // When a host (such as mobile TasksScreen) does not control `selected`, tapping toggles local selection.
+  const [localSelected, setLocalSelected] = useState(false);
+  const isSelected = props.selected !== undefined ? props.selected : localSelected;
+  const [clickedAgentId, setClickedAgentId] = useState<string | null>(null);
+  if (!isSelected && clickedAgentId !== null) setClickedAgentId(null);
+  const expandedMinimal = condensed && isSelected;
+  const ultraMinimal = condensed && !expandedMinimal;
   const [editingTitle, setEditingTitle] = useState<string | null>(null);
   const [editingSummary, setEditingSummary] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -130,6 +139,8 @@ export function TaskCard(props: {
   const agentContext = { title: task.title, summary: task.summary ?? null, agentCount: agents.length };
   const longSummary = summary.length > SUMMARY_CLAMP;
   const editing = editingTitle !== null || editingSummary !== null;
+  const createdIso = task.created_at ?? (() => { const ms = uuidV7Time(task.task_id); return ms === null ? null : new Date(ms).toISOString(); })();
+  const createdLabel = formatCreatedDate(createdIso, now);
 
   const saveTitle = async () => {
     if (titleFinished.current) return;
@@ -286,9 +297,17 @@ export function TaskCard(props: {
 
   return (
     <div
-      className={`task fq-card${closed ? " closed" : ""}${condensed ? " condensed" : ""}${drag?.hint ? ` drop-${drag.hint}` : ""}${openAttention ? " needs-attention" : ""}${busy !== null ? " busy" : ""}${props.selected === true ? " selected" : ""}`}
+      className={`task fq-card${closed ? " closed" : ""}${condensed ? " condensed" : ""}${drag?.hint ? ` drop-${drag.hint}` : ""}${openAttention ? " needs-attention" : ""}${busy !== null ? " busy" : ""}${isSelected ? " selected" : ""}`}
       data-task-id={task.task_id}
-      onClickCapture={props.onSelect}
+      onClickCapture={(e) => {
+        if (e.target instanceof Element) {
+          // KAI-331: View Context and ▸ Summary let the user peek without selecting/expanding the task.
+          if (e.target.closest(".fq-summary-toggle, .fq-view-context-inline, .fq-summary-wrap .fq-link") !== null) return;
+          if (e.target.closest(".fq-agent") === null && clickedAgentId !== null) setClickedAgentId(null);
+        }
+        if (props.onSelect !== undefined) props.onSelect();
+        else if (props.selected === undefined) setLocalSelected((v) => !v);
+      }}
       {...dragProps}
     >
       <div className="fq-card-head">
@@ -316,7 +335,7 @@ export function TaskCard(props: {
             </span> : null}
             <div className="fq-card-corner">
               <MenuButton className="fq-more" align="end" ariaLabel={`More options for ${handle}`} title="Pin, prioritize, move, complete, or cancel this task" label={<IconEllipsis />} items={moreItems} />
-              <span className={`fq-key priority-${priority}`}>{handle}</span>
+              <span className={condensed ? "fq-key" : `fq-key priority-${priority}`}>{handle}</span>
             </div>
           </div>
           {editingTitle !== null && titleConflict ? (
@@ -326,21 +345,25 @@ export function TaskCard(props: {
           ) : null}
           <div className="fq-badges">
             {props.projectName != null ? <span className="fq-badge project" title={`Project: ${props.projectName}`}>{props.projectName}</span> : null}
-            {closed ? <span className={`fq-badge priority priority-${priority}`}>{priority}</span> : (
-              <MenuButton className={`fq-badge priority priority-${priority}`} ariaLabel={`Priority: ${priority}`} title="Change task priority" label={priority} items={priorityItems} disabled={busy !== null} />
-            )}
-            {closed ? <span className={`fq-badge status status-${task.status}`}>{statusLabel(task.status)}</span> : (
-              <MenuButton className={`fq-badge status status-${task.status}`} ariaLabel={`Status: ${statusLabel(task.status)}`} title="Change task status" label={statusLabel(task.status)} items={statusItems} disabled={busy !== null} />
-            )}
-            {development !== null && !closed ? <StepChip task={task} development={development} disabled={busy !== null} /> : null}
-            {/* KAI-133 condensed: View Context and the summary disclosure live in the badge row. */}
+            {!ultraMinimal ? (
+              <>
+                {closed ? <span className={`fq-badge priority priority-${priority}`}>{priority}</span> : (
+                  <MenuButton className={`fq-badge priority priority-${priority}`} ariaLabel={`Priority: ${priority}`} title="Change task priority" label={priority} items={priorityItems} disabled={busy !== null} />
+                )}
+                {closed ? <span className={`fq-badge status status-${task.status}`}>{statusLabel(task.status)}</span> : (
+                  <MenuButton className={`fq-badge status status-${task.status}`} ariaLabel={`Status: ${statusLabel(task.status)}`} title="Change task status" label={statusLabel(task.status)} items={statusItems} disabled={busy !== null} />
+                )}
+                {development !== null && !closed ? <StepChip task={task} development={development} disabled={busy !== null} /> : null}
+              </>
+            ) : null}
+            {/* KAI-133 / KAI-331 condensed: View Context and ▸ Summary stay available without selecting the task. */}
             {condensed ? (
               <button type="button" className="fq-view-context-inline" title="Open this task's context (the plan tree)"
-                onClick={() => intents.openFiles({ kind: "task", task_id: task.task_id }, `${handle} context`)}>
+                onClick={() => { markNoticesViewed(); intents.openFiles({ kind: "task", task_id: task.task_id }, `${handle} context`); }}>
                 <IconFolder /> View Context
               </button>
             ) : null}
-            {condensed && summary !== "" ? (
+            {ultraMinimal && summary !== "" ? (
               <button type="button" className={`fq-summary-toggle${summaryShown ? " open" : ""}`} aria-expanded={summaryShown}
                 onClick={() => setSummaryShown((v) => !v)} title={summaryShown ? "Hide the summary" : "Show the summary"}>
                 <IconChevronRight size={10} />Summary
@@ -348,11 +371,14 @@ export function TaskCard(props: {
             ) : null}
             {busy !== null ? <span className="fq-busy">{busy}</span> : null}
           </div>
-          {development !== null && !closed ? <WaitsOnLine task={task} development={development} /> : null}
+          {expandedMinimal && createdLabel !== null ? (
+            <div className="fq-card-created" title={formatTimestamp(createdIso)}>Created {createdLabel}</div>
+          ) : null}
+          {development !== null && !closed && !ultraMinimal ? <WaitsOnLine task={task} development={development} /> : null}
           {!collapsed && !condensed ? summaryBlock : null}
         </div>
       </div>
-      {condensed && !collapsed && (editingSummary !== null || summaryShown) && summaryBlock !== null ? (
+      {condensed && (expandedMinimal || editingSummary !== null || summaryShown) && summaryBlock !== null ? (
         <div className="fq-summary-full">{summaryBlock}</div>
       ) : null}
       {confirmCancel ? (
@@ -376,28 +402,31 @@ export function TaskCard(props: {
               </button>
             </div>
           )}
-          {!closed ? (
+          {!closed && (!ultraMinimal || activeAgents.length > 0 || showArchived) ? (
             <div className="fq-agents">
-              {/* KAI-172: a click opens or closes the list; a right-click offers the archived agents. */}
-              <MenuButton className="fq-agents-toggle" ariaLabel={`Agents (${activeAgents.length})${archivedAgents.length > 0 ? `, ${archivedAgents.length} archived` : ""}`}
-                title={archivedAgents.length > 0 || showArchived ? "Right-click to show or hide archived agents" : "Show or hide this task's agents"}
-                onPrimary={() => setAgentsOpen((v) => !v)} items={() => [archivedToggle()]}
-                label={<>
-                  {agentsOpen ? <IconChevronDown size={10} /> : <IconChevronRight size={10} />}
-                  <span>Agents ({activeAgents.length})</span>
-                  {archivedAgents.length > 0 ? <span className="fq-archived-count">{archivedAgents.length} archived</span> : null}
-                  <span className="spacer" />
-                  {total > 0 ? <span className="fq-done-count">{done}/{total} done</span> : null}
-                </>} />
-              {agentsOpen ? (
+              {/* KAI-172: a click opens or closes the list; a right-click offers the archived agents. KAI-331: hidden in unselected minimalist cards. */}
+              {!ultraMinimal ? (
+                <MenuButton className="fq-agents-toggle" ariaLabel={`Agents (${activeAgents.length})${archivedAgents.length > 0 ? `, ${archivedAgents.length} archived` : ""}`}
+                  title={archivedAgents.length > 0 || showArchived ? "Right-click to show or hide archived agents" : "Show or hide this task's agents"}
+                  onPrimary={() => setAgentsOpen((v) => !v)} items={() => [archivedToggle()]}
+                  label={<>
+                    {agentsOpen ? <IconChevronDown size={10} /> : <IconChevronRight size={10} />}
+                    <span>Agents ({activeAgents.length})</span>
+                    {archivedAgents.length > 0 ? <span className="fq-archived-count">{archivedAgents.length} archived</span> : null}
+                    <span className="spacer" />
+                    {total > 0 ? <span className="fq-done-count">{done}/{total} done</span> : null}
+                  </>} />
+              ) : null}
+              {ultraMinimal || agentsOpen ? (
                 <>
                   {activeAgents.map((agent) => (
                     <AgentRow key={agent.agent_id} bridge={props.bridge} model={props.model} agent={agent} selected={agent.agent_id === props.selectedAgentId} stale={props.stale}
-                      task={agentContext} compact={condensed} restoreTerminalFocus={props.restoreTerminalFocus} onOpen={() => { markNoticesViewed(); intents.openAgent(agent.agent_id); }} />
+                      task={agentContext} queueTask={task} compact={condensed} expanded={condensed ? agent.agent_id === clickedAgentId : undefined} restoreTerminalFocus={props.restoreTerminalFocus}
+                      onOpen={() => { if (condensed) setClickedAgentId(agent.agent_id); markNoticesViewed(); intents.openAgent(agent.agent_id); }} />
                   ))}
-                  {activeAgents.length === 0 ? <div className="fq-empty">No active agents</div> : null}
+                  {!ultraMinimal && activeAgents.length === 0 ? <div className="fq-empty">No active agents</div> : null}
                   {/* KAI-220: the way back to an agent that ended a while ago; its row has Play. */}
-                  {!showArchived && archivedAgents.length > 0 ? (
+                  {!ultraMinimal && !showArchived && archivedAgents.length > 0 ? (
                     <button type="button" className="fq-link fq-show-archived" title="Show this task's ended agents, each with Play to continue it" onClick={() => setShowArchived(true)}>Show {archivedAgents.length} archived</button>
                   ) : null}
                   {showArchived && archivedAgents.length > 0 ? (
@@ -408,13 +437,16 @@ export function TaskCard(props: {
                       </div>
                       {archivedAgents.map((agent) => (
                         <AgentRow key={agent.agent_id} bridge={props.bridge} model={props.model} agent={agent} selected={false} stale={props.stale}
-                          task={agentContext} compact={condensed} restoreTerminalFocus={props.restoreTerminalFocus} onOpen={() => { markNoticesViewed(); intents.openAgent(agent.agent_id); }} />
+                          task={agentContext} queueTask={task} compact={condensed} expanded={condensed ? agent.agent_id === clickedAgentId : undefined} restoreTerminalFocus={props.restoreTerminalFocus}
+                          onOpen={() => { if (condensed) setClickedAgentId(agent.agent_id); markNoticesViewed(); intents.openAgent(agent.agent_id); }} />
                       ))}
                     </div>
                   ) : null}
-                  {props.newAgentNote != null ? <div className="fq-empty fq-access-note">New Agent: {props.newAgentNote}</div> : (
-                    <NewAgentButton bridge={props.bridge} task={task} onLaunched={(id) => intents.openAgent(id)} onSucceeded={() => props.model.commandSucceeded(task.task_id)} dimensions={props.dimensions} />
-                  )}
+                  {!ultraMinimal ? (
+                    props.newAgentNote != null ? <div className="fq-empty fq-access-note">New Agent: {props.newAgentNote}</div> : (
+                      <NewAgentButton bridge={props.bridge} task={task} onLaunched={(id) => intents.openAgent(id)} onSucceeded={() => props.model.commandSucceeded(task.task_id)} dimensions={props.dimensions} />
+                    )
+                  ) : null}
                 </>
               ) : null}
             </div>

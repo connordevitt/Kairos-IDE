@@ -2,19 +2,15 @@
 // row of round swatches, Apple's system colors, then Custom, any color through the system picker.
 // A small preview draws a New Agent button, a selected row, a link, and a focused field in the
 // choice's colors on the chosen background, for the appearance on screen.
-import { useEffect, useSyncExternalStore, type CSSProperties } from "react";
-import { backgroundPrefs, tokensFor, type NeutralTokens } from "../../theme/background-theme.js";
+import { useEffect, type CSSProperties } from "react";
+import { tokensFor, type NeutralTokens } from "../../theme/background-theme.js";
 import {
   BLUE_TOKENS, HIGHLIGHT_PRESETS, highlightPrefs, highlightSwatch, highlightTokensFor,
   type HighlightChoice, type HighlightTokens,
 } from "../../theme/highlight-color.js";
+import { useAppearanceEditor, useBackgroundChoice, useHighlightChoice } from "../appearance-editor.js"; // KAI-306
 import { SettingCaption } from "../primitives.js";
 import { useShownMode } from "./BackgroundPicker.js";
-
-const subscribeHighlight = (listener: () => void) => highlightPrefs.subscribe(listener);
-const currentHighlight = () => highlightPrefs.current;
-const subscribeBackground = (listener: () => void) => backgroundPrefs.subscribe(listener);
-const currentBackground = () => backgroundPrefs.current;
 
 const tokenStyle = (t: NeutralTokens | HighlightTokens) =>
   Object.fromEntries(Object.entries(t).map(([k, v]) => [`--fq-${k}`, v]));
@@ -33,9 +29,10 @@ export function HighlightPreview(props: { neutral: NeutralTokens; highlight: Hig
 }
 
 export function HighlightPicker() {
-  const choice = useSyncExternalStore(subscribeHighlight, currentHighlight, currentHighlight);
-  const background = useSyncExternalStore(subscribeBackground, currentBackground, currentBackground);
-  useEffect(() => { highlightPrefs.refresh(); }, []);
+  const [choice, update] = useHighlightChoice();
+  const [background] = useBackgroundChoice();
+  const own = useAppearanceEditor() === null;
+  useEffect(() => { if (own) highlightPrefs.refresh(); }, [own]);
   const shown = useShownMode();
   const customOn = choice.preset === "custom";
   const customSwatch = choice.custom ?? BLUE_TOKENS[shown].accent;
@@ -57,14 +54,14 @@ export function HighlightPicker() {
             return (
               <button key={preset.id} type="button" role="radio" aria-checked={on} aria-label={preset.label} title={preset.label}
                 className={`hl-swatch${on ? " on" : ""}`} style={{ background: highlightSwatch(sample, shown) }}
-                onClick={() => highlightPrefs.update({ preset: preset.id })} />
+                onClick={() => update({ preset: preset.id })} />
             );
           })}
           <label className={`hl-swatch hl-custom${customOn ? " on" : ""}${choice.custom === null ? " unset" : ""}`}
             title="Custom: any color" style={choice.custom === null ? undefined : { background: choice.custom }}>
             <input type="color" aria-label="Custom highlight color" value={customSwatch}
-              onClick={() => { if (choice.custom !== null) highlightPrefs.update({ preset: "custom" }); }}
-              onChange={(e) => highlightPrefs.update({ preset: "custom", custom: e.target.value.toLowerCase() })} />
+              onClick={() => { if (choice.custom !== null) update({ preset: "custom" }); }}
+              onChange={(e) => update({ preset: "custom", custom: e.target.value.toLowerCase() })} />
           </label>
         </div>
         <span className="hl-name">{name}</span>

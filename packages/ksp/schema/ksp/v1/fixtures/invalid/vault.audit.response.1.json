@@ -1,0 +1,10 @@
+{
+  "type": "vault.audit",
+  "direction": "response",
+  "body": {},
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/entries",
+    "keyword": "required"
+  }
+}

@@ -5,6 +5,7 @@
 // does. A failed call leaves the window opaque: the theme still reads, just without the desktop.
 import { appearancePrefs } from "./appearance-prefs.js";
 import { backgroundPrefs, isGlass } from "./background-theme.js";
+import { surfaceStylePrefs } from "./surface-style.js";
 
 export const GLASS_WINDOW_ATTRIBUTE = "data-glass-window";
 
@@ -56,8 +57,8 @@ export function startGlassWindow(windows: { setGlass?(on: boolean): Promise<void
   try { root = document.documentElement; } catch { /* No document. */ }
   return followGlassWindow({
     setGlass,
-    wanted: () => isGlass(backgroundPrefs.current) && !appearancePrefs.current.opaque,
-    stores: [backgroundPrefs, appearancePrefs],
+    wanted: () => (surfaceStylePrefs.current === "glass" || isGlass(backgroundPrefs.current)) && !appearancePrefs.current.opaque,
+    stores: [backgroundPrefs, surfaceStylePrefs, appearancePrefs],
     root,
   });
 }

@@ -199,7 +199,7 @@ Every case spawns `children/report.mjs`, which prints its `argv0`, arguments, `c
 | `E_SESSION_RUNNING` | SE-02 |
 | `E_SPAWN_CONFLICT` | SP-05, SP-06 |
 | `E_SPAWN_FAILED` | SP-04 |
-| `E_LIMIT_SESSIONS` | SP-07 |
+| `E_LIMIT_SESSIONS` | SP-07 (a host started with `--max-sessions 70`) |
 | `E_LEASE_FENCED` | IN-05, RS-03, RS-04 |
 | `E_INPUT_GAP` | IN-06 |
 | `E_INPUT_WINDOW` | IN-07 |

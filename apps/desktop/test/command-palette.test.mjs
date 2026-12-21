@@ -143,7 +143,7 @@ test("the command hub: reserved keys run and stop, every other key passes untouc
 
   press("k", { metaKey: true });
   assert.notEqual(palette, null);
-  assert.deepEqual(palette.items.map((i) => i.id), ["command:mode.supervise", "command:mode.review", "command:mode.prototype", "command:task.new", "command:rail.toggle", "command:panel.close", "command:layout.reset", "command:inspector.toggle", "command:process.open", "command:taskmap.tree", "command:taskmap.board", "command:taskmap.grid", "command:schedule.toggle", "command:qchat.toggle", "command:settings.open", `agent:${AGENT}`, "task:t1"]);
+  assert.deepEqual(palette.items.map((i) => i.id), ["command:mode.supervise", "command:mode.review", "command:mode.prototype", "command:task.new", "command:rail.toggle", "command:panel.close", "command:layout.reset", "command:inspector.toggle", "command:process.open", "command:taskmap.tree", "command:taskmap.board", "command:taskmap.grid", "command:taskmap.devices", "command:schedule.toggle", "command:qchat.toggle", "command:settings.open", `agent:${AGENT}`, "task:t1"]);
   assert.equal(palette.items.find((i) => i.id === "command:mode.review").shortcut, "⌘2");
   // While open, other reserved keys wait (Cmd+W is swallowed and closes nothing); Cmd+K closes.
   calls.length = 0;

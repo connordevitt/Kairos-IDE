@@ -285,7 +285,14 @@ test("owner.request sends New Task's placed launch to the named Mac, and refuses
   const answer = await call("owner.request", { command_id: inner.command_id, host_id: MINI, type: "session.create", body: inner });
   assert.equal(answer.runtime_epoch, 1);
   assert.deepEqual(fake.sent, [{ hostId: MINI, type: "session.create", body: inner, wire: "session.create" }]);
-  await assert.rejects(call("owner.request", { command_id: randomUUID(), host_id: MINI, type: "settings.update", body: {} }), failsWith("E_INVALID_ARGUMENT"));
+  await assert.rejects(call("owner.request", { command_id: randomUUID(), host_id: MINI, type: "device.revoke", body: {} }), failsWith("E_INVALID_ARGUMENT"));
+  // KAI-306: that Mac's Settings travel the same way, and away they answer with the same reason.
+  fake.answers.set(`${MINI} settings.get`, { settings: { "capture.enabled": true }, malformed: false });
+  assert.deepEqual(await call("owner.request", { command_id: randomUUID(), host_id: MINI, type: "settings.get", body: {} }), { settings: { "capture.enabled": true }, malformed: false });
+  const change = { command_id: randomUUID(), changes: { "capture.enabled": false } };
+  await call("owner.request", { command_id: change.command_id, host_id: MINI, type: "settings.update", body: change });
+  assert.deepEqual(fake.sent.at(-1), { hostId: MINI, type: "settings.update", body: change, wire: "settings.update" });
+  await assert.rejects(call("owner.request", { command_id: randomUUID(), host_id: MACBOOK, type: "settings.get", body: {} }), failsWith("E_OWNER_UNAVAILABLE", (e) => /MacBook offline/.test(e.message)));
   await assert.rejects(call("owner.request", { command_id: randomUUID(), host_id: MACBOOK, type: "session.create", body: inner }), failsWith("E_OWNER_UNAVAILABLE", (e) => /MacBook offline/.test(e.message)));
   await assert.rejects(call("owner.request", { command_id: randomUUID(), host_id: MINI, type: "session.create", body: inner }, "peer"), failsWith("E_ROLE_FORBIDDEN"));
 });
@@ -305,6 +312,17 @@ test("installStateOf reads a peer's sync.status and never guesses installed", ()
   assert.equal(installStateOf({ subscribed_projects: [p] }, p), "installed");
   assert.equal(installStateOf({ something: true }, p), "unknown");
   assert.equal(installStateOf(null, p), "unknown");
+  // KAI-193 L6: L1's sync.status as built: per-project cells per host, and this host's subscriptions.
+  const peer = "01a2bbbb-0000-7000-8000-00000000000b";
+  const other = "01a2cccc-0000-7000-8000-00000000000c";
+  const built = (state, subscriptions = []) => ({ host_id: peer, host: { host_id: peer, subscriptions }, projects: [{ project_id: p, cells: [{ host_id: peer, state }, { host_id: other, state: "up_to_date" }] }] });
+  assert.equal(installStateOf(built("up_to_date"), p), "installed");
+  assert.equal(installStateOf(built("syncing"), p), "installed");
+  assert.equal(installStateOf(built("offline"), p), "installed", "the peer answering keeps the project; offline is about another host");
+  assert.equal(installStateOf(built("data_only"), p), "data_only");
+  assert.equal(installStateOf(built("not_here", [p]), p), "not_installed", "the peer's own cell wins");
+  assert.equal(installStateOf({ host_id: peer, host: { host_id: peer, subscriptions: [p] }, projects: [] }, p), "installed");
+  assert.equal(installStateOf({ host_id: peer, host: { host_id: peer, subscriptions: [] }, projects: [] }, p), "not_installed");
 });
 
 test("Device box: a peer is selectable only online, connected, with the project installed; otherwise it says why", () => {
@@ -430,4 +448,138 @@ test("with the terminal relay wired, a live mirrored agent of an online owner re
   assert.equal(live.status, null, "still no live status claim from a mirror");
   fake.online.clear();
   assert.equal((await call("agent.get", { agent_id: mirroredAgent })).agent.runtime, null, "offline: the owner's last state, no terminal");
+});
+
+// ---- One mirrored row never breaks a list (KAI-193, found by L3: a mirrored `created` session). ----
+
+const REGISTRY = ksp.kspRegistry();
+const wireOk = (type, body) => assert.equal(REGISTRY.validateBody(type, "response", body), null, `${type} passes the wire schema strict kairosd sends with`);
+const quietPeers = (trace = () => {}, links = fakeLinks().links) => new PeerAgents({ storage: () => store.storage, links, now: () => NOW, trace });
+const addSession = (over = {}) => {
+  const row = { id: randomUUID(), task_id: taskA.task_id, agent_id: mirroredAgent, epoch: 1, state: "running", terminating: 0, ended: null, updated_at: ago(90), ...over };
+  return store.sql(
+    "INSERT INTO peer_sessions (host_id, id, task_id, agent_id, workspace_id, runtime_id, epoch, state, terminating, ended, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    MACBOOK, row.id, row.task_id, row.agent_id, randomUUID(), randomUUID(), row.epoch, row.state, row.terminating, row.ended, ago(95), row.updated_at).then(() => row.id);
+};
+const dropSessions = async (ids) => { for (const id of ids) await store.sql("DELETE FROM peer_sessions WHERE id = ?", id); };
+
+test("session.list shows every runtime state another Mac can store as a wire state, and never claims an ambiguous one is live", async () => {
+  const cases = [
+    [{ state: "created" }, "starting"],
+    [{ state: "starting" }, "starting"],
+    [{ state: "running" }, "running"],
+    [{ state: "waiting_input" }, "running"],
+    [{ state: "waiting_approval" }, "running"],
+    [{ state: "blocked" }, "running"],
+    [{ state: "waiting_input", terminating: 1 }, "terminating"],
+    // The mirror has no exit record, so a completed or failed session may have exited: not claimed live.
+    [{ state: "completed" }, "exited"],
+    [{ state: "failed" }, "exited"],
+    [{ state: "cancelled" }, "exited"],
+    [{ state: "sleeping" }, "exited"],
+    [{ state: "failed", ended: "launch_failed" }, "failed"],
+    [{ state: "sleeping", ended: "runtime_lost" }, "orphaned"],
+    [{ state: "sleeping", ended: "epoch_mismatch" }, "orphaned"],
+    [{ state: "a_state_from_a_newer_kairos" }, "exited"],
+  ];
+  const ids = [];
+  for (const [row] of cases) ids.push(await addSession(row));
+  try {
+    const { call } = registry(quietPeers());
+    const answer = await call("session.list", {});
+    wireOk("session.list", answer);
+    const byId = new Map(answer.sessions.map((s) => [s.session_id, s]));
+    assert.deepEqual(ids.map((id) => byId.get(id)?.state), cases.map(([, state]) => state));
+    assert.equal(byId.get(ids[0]).host.state, "created", "the host tag keeps the owner's own word");
+    const starting = await call("session.list", { states: ["starting"] });
+    assert.deepEqual(new Set(starting.sessions.map((s) => s.session_id)), new Set(ids.slice(0, 2)), "a states filter selects by the state the list shows");
+  } finally {
+    await dropSessions(ids);
+  }
+});
+
+test("a mirrored session the wire schema refuses is left out and traced; the rest of the list, and paging past it, still work", async () => {
+  const traces = [];
+  const ids = [await addSession({ epoch: -1 }), await addSession({ task_id: null })];
+  try {
+    const { call } = registry(quietPeers((event, detail) => traces.push({ event, ...detail })));
+    const answer = await call("session.list", {});
+    wireOk("session.list", answer);
+    const listed = answer.sessions.map((s) => s.session_id);
+    assert.ok(listed.includes(mirroredSession) && listed.includes(otherProjectSession), "the good rows stay");
+    assert.ok(!ids.some((id) => listed.includes(id)));
+    assert.deepEqual(new Set(traces.filter((t) => t.event === "peer_agents.row_refused").map((t) => t.id)), new Set(ids));
+    const paged = [];
+    let cursor = null;
+    do {
+      const page = await call("session.list", { limit: 1, ...(cursor === null ? {} : { cursor }) });
+      paged.push(...page.sessions.map((s) => s.session_id));
+      cursor = page.next_cursor;
+    } while (cursor !== null);
+    assert.deepEqual(paged, listed);
+  } finally {
+    await dropSessions(ids);
+  }
+});
+
+test("a bad mirrored agent or attention row leaves task.get and attention.list with every good row", async () => {
+  const badAgent = randomUUID();
+  const oddTime = randomUUID();
+  const noPlace = randomUUID();
+  await store.sql(
+    "INSERT INTO peer_agents (host_id, id, task_id, provider, title, created_at, updated_at, revision) VALUES (?, ?, ?, 'claude', 'bad', ?, ?, -1)",
+    MACBOOK, badAgent, taskA.task_id, ago(60), ago(60));
+  // Times past what a Date holds: one only in updated_at, one in raised_at, the list's order key.
+  const record = (id, raised, updated) => store.sql(
+    "INSERT INTO peer_attention (host_id, id, scope, agent_id, task_id, kind, summary, source, channel, raised_at, updated_at) VALUES (?, ?, 'host', NULL, ?, 'waiting_input', 'x', 'hook', 'hook', ?, ?)",
+    MACBOOK, id, taskA.task_id, raised, updated);
+  await record(oddTime, ago(80), 9_000_000_000_000_000);
+  await record(noPlace, 9_000_000_000_000_000, ago(80));
+  try {
+    const traces = [];
+    const { call } = registry(quietPeers((event, detail) => traces.push({ event, ...detail })));
+    const got = await call("task.get", { task_id: taskA.task_id });
+    wireOk("task.get", got);
+    assert.ok(got.task.agents.some((a) => a.agent_id === mirroredAgent));
+    assert.ok(!got.task.agents.some((a) => a.agent_id === badAgent));
+    assert.ok(got.task.attention.some((r) => r.attention_id === agentRecord));
+    assert.ok(traces.some((t) => t.event === "peer_agents.row_refused" && t.id === badAgent));
+    await assert.rejects(call("agent.get", { agent_id: badAgent }), failsWith("E_NOT_FOUND"));
+    const records = [];
+    let cursor = null;
+    do {
+      const page = await call("attention.list", { scope: "host", open: true, limit: 1, ...(cursor === null ? {} : { cursor }) });
+      records.push(...page.records);
+      cursor = page.next_cursor;
+    } while (cursor !== null);
+    const ids = records.map((r) => r.attention_id);
+    assert.ok(ids.includes(hostRecord) && ids.includes(otherRecord) && !ids.includes(noPlace));
+    assert.equal(records.find((r) => r.attention_id === oddTime).updated_at, null);
+  } finally {
+    await store.sql("DELETE FROM peer_agents WHERE id = ?", badAgent);
+    for (const id of [oddTime, noPlace]) await store.sql("DELETE FROM peer_attention WHERE id = ?", id);
+  }
+});
+
+test("an agent waiting for input on an online Mac keeps its terminal: every live state reports the runtime key", async () => {
+  const fake = fakeLinks();
+  fake.online.set(MACBOOK, "MacBook");
+  const peers = quietPeers(undefined, fake.links);
+  peers.relay.use({ binary: () => true, event: () => {} });
+  const { call } = registry(peers);
+  const runtimeIn = async (state) => {
+    await store.sql("UPDATE peer_sessions SET state = ? WHERE id = ?", state, mirroredSession);
+    const answer = await call("agent.get", { agent_id: mirroredAgent });
+    wireOk("agent.get", answer);
+    return answer.agent.runtime;
+  };
+  try {
+    for (const state of ["starting", "running", "waiting_input", "waiting_approval", "blocked"]) {
+      assert.deepEqual(await runtimeIn(state), { session_id: mirroredSession, runtime_epoch: 2 }, state);
+    }
+    // Not spawned yet, or ended: nothing to attach to.
+    for (const state of ["created", "cancelled", "sleeping"]) assert.equal(await runtimeIn(state), null, state);
+  } finally {
+    await store.sql("UPDATE peer_sessions SET state = 'running' WHERE id = ?", mirroredSession);
+  }
 });

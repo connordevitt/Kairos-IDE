@@ -76,7 +76,9 @@ test("a qchat.get body parses; unreadable messages and tabs drop, and a missing 
   assert.deepEqual(state.conversation.messages.map((m) => m.message_id), ["m1", "m2"]);
   assert.equal(state.conversation.messages[1].failed, true);
   assert.equal(state.auto_clear_minutes, null, "0 reads as never");
-  assert.equal(parseQChatState({ ...body, provider: "kimi" }), null);
+  assert.equal(parseQChatState({ ...body, provider: "kimi" }).provider, "kimi");
+  assert.equal(parseQChatState({ ...body, provider: "antigravity" }).provider, "antigravity");
+  assert.equal(parseQChatState({ ...body, provider: "unknown" }), null);
   assert.equal(parseQChatState({ ...body, tabs: [] }), null);
   assert.equal(parseQChatState({ ...body, conversation: { ...body.conversation, messages: null } }), null);
 });
@@ -587,6 +589,16 @@ test("Settings › Harness › QChat Orchestrator: its model, permissions (bypas
   assert.match(html, /<span>Watch agents<\/span><span class="settings-badge">Experimental<\/span>/);
   assert.match(html, /aria-checked="true" aria-label="Green"/);
   assert.match(html, /Orchestrator needs you/);
+  assert.match(html, /Provider order/);
+  // KAI-301: Antigravity and Kimi are selectable in QChat Orchestrator settings.
+  assert.match(html, />Antigravity</);
+  assert.match(html, />Kimi</);
+  const agy = renderToStaticMarkup(createElement(QChatOrchestratorSection, { ctx: { ...ctx, settings: { "qchat.orchestrator.provider": "antigravity" } } }));
+  assert.match(agy, /<option value="gemini-4-neon" selected="">Gemini 4 Neon<\/option>/);
+  assert.match(agy, /<option value="bypass" selected="">Skip permissions \(default\)<\/option>/);
+  const kimi = renderToStaticMarkup(createElement(QChatOrchestratorSection, { ctx: { ...ctx, settings: { "qchat.orchestrator.provider": "kimi" } } }));
+  assert.match(kimi, /<option value="kimi-code\/k3\.1-pro" selected="">K3\.1 Pro<\/option>/);
+  assert.match(kimi, /Kimi CLI does not accept separate permission flags with --prompt/);
 });
 
 test("the banner notifier polls only while Watch agents and This Mac are on, and announces only new escalations", async () => {

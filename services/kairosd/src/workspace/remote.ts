@@ -245,6 +245,7 @@ export function createRemoteSource(options: RemoteOptions): RemoteSource {
     if (!isUuid(agentId)) return reject("agent_id must be a lowercase UUID", { field: "agent_id" });
     const found = await storage.query<AgentFacts | null>("remote.agent", { agent_id: agentId });
     if (found === null) return failWith(kspError("E_NOT_FOUND", "no agent with that agent_id"));
+    if (found.workspace?.kind === "folder") return failWith(kspError("E_WORKSPACE_UNAVAILABLE", "the agent works directly in a folder, so it has no branch of its own", { kind: "folder" }));
     if (found.workspace === null || found.repository === null) return failWith(kspError("E_NOT_FOUND", "the agent has no workspace"));
     if (found.workspace.kind !== "linked" || !states.includes(found.workspace.state) || found.workspace.branch === null) {
       return failWith(kspError("E_WORKSPACE_UNAVAILABLE", `the agent's workspace is ${found.workspace.state}`, { state: found.workspace.state }));

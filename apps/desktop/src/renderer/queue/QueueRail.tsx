@@ -32,16 +32,18 @@ import type { TaskPromptDraft } from "./task-drafts.js";
 import { runTaskUpdate } from "./task-commands.js";
 import { publishSelection } from "./selection.js";
 import { markTaskNoticesViewed } from "./NoticeList.js";
+import { PlacementList } from "./PlacementList.js"; // KAI-239
 import { TaskCard, type CardMove } from "./TaskCard.js";
 import { IconPlus, IconSearch, IconSort } from "./icons.js";
 // KAI-130: the task map views (dependency tree, Kanban board, grid list) open over the workbench.
-import { TASK_MAP_HINTS, TASK_MAP_LABELS, TASK_MAP_VIEWS, type TaskMapView } from "../taskmap/model.js";
+import { RAIL_MAP_VIEWS, TASK_MAP_HINTS, TASK_MAP_LABELS, type TaskMapView } from "../taskmap/model.js";
 import { VIEW_ICONS } from "../taskmap/parts.js";
 // KAI-128: Focus Queue's Schedule panel opens over the workbench too.
 import { IconSchedule, SCHEDULE_HELP } from "../schedule/entry.js";
 // KAI-129: Focus Queue's capacity panel sits under the header, above the tabs, when Settings turns it on.
 import { CapacityPanel } from "../capacity/CapacityPanel.js";
-import { useViewPrefs } from "../shell/view-prefs.js";
+import { useViewPrefs, type QChatSide } from "../shell/view-prefs.js";
+import type { QChatMode } from "@kairos/domain/qchat";
 // KAI-130 QChat port: Focus Queue's QChat tab beside Focus and Completed.
 import { QChatGrip, QChatPanel, useQChatDockDrag, type QChatDock } from "../qchat/QChatPanel.js";
 import { clickTarget } from "../notifications/os-notifier.js";
@@ -78,6 +80,11 @@ export type QueueRailProps = {
   onQChatOpen?: (open: boolean) => void;
   /** KAI-231: dragging QChat's header to the right side. Without it the header does not drag. */
   qchatDock?: QChatDock;
+  /** KAI-298: the side QChat shows on now, when the app overrides the preference (Project Review puts it left). */
+  qchatSide?: QChatSide;
+  /** KAI-298: the QChat mode to show once per new seq (Project Review's App Assistant). */
+  qchatPreferMode?: QChatMode;
+  qchatPreferSeq?: number;
   /** KAI-193 L5: Review on a Mac's join request (SyncStore.requestApproval). Without it the banner shows no Review. */
   onReviewJoin?: (attentionId: string) => Promise<boolean>;
 };
@@ -87,7 +94,8 @@ type Tab = "focus" | "completed" | "archived";
 export function QueueRail(props: QueueRailProps) {
   const { bridge, model, intents } = props;
   const state = useListState(model);
-  const { capacityPanel, qchatSide } = useViewPrefs();
+  const { capacityPanel, qchatSide: preferredSide } = useViewPrefs();
+  const qchatSide = props.qchatSide ?? preferredSide; // KAI-298: Project Review docks the chat right.
   // KAI-231: the app owns one open flag and the preference owns the side, so switching sides moves an open chat.
   const chatLeft = props.qchatOpen === true && qchatSide === "left";
   const chatRight = props.qchatOpen === true && qchatSide === "right";
@@ -146,15 +154,17 @@ export function QueueRail(props: QueueRailProps) {
   // A task chip in the Process surfaces shows its task here: Focus, Completed or Archived, selected, scrolled to.
   useEffect(() => onReveal((key) => {
     const upper = key.toUpperCase();
-    const open = state.tasks.find((t) => t.key?.toUpperCase() === upper);
-    const closedTask = open === undefined ? (state.closedTasks ?? []).find((t) => t.key?.toUpperCase() === upper) : undefined;
+    // The model's own lists: a reveal right after a project switch comes before this rail has drawn them.
+    const { tasks, closedTasks } = model.current;
+    const open = tasks.find((t) => t.key?.toUpperCase() === upper);
+    const closedTask = open === undefined ? (closedTasks ?? []).find((t) => t.key?.toUpperCase() === upper) : undefined;
     const task = open ?? closedTask;
     if (task === undefined) { setRailMessage(`${upper} is not among this project's loaded tasks.`); return; }
     setTab(task.archived === true ? "archived" : open !== undefined ? "focus" : "completed");
     setQuery("");
     setClickedTaskId(task.task_id);
     setScrollTo((last) => ({ taskId: task.task_id, n: (last?.n ?? 0) + 1 }));
-  }), [state.tasks, state.closedTasks]);
+  }), [model]);
 
   // KAI-121: the agent the user selects beside the rail (a multiplexer tile, the
   // open agent panel) shows its task here: selected (over an earlier card
@@ -293,12 +303,14 @@ export function QueueRail(props: QueueRailProps) {
       {props.onTaskMapView !== undefined || props.onToggleSchedule !== undefined ? (
         // KAI-130: views of the whole project that open in the larger pane; the open one again returns to the workbench.
         <div className="fq-map-views" role="tablist" aria-label="Task map views">
-          {props.onTaskMapView === undefined ? null : TASK_MAP_VIEWS.map((view) => {
+          {props.onTaskMapView === undefined ? null : RAIL_MAP_VIEWS.map((view) => {
             const Icon = VIEW_ICONS[view];
-            const on = props.taskMapView === view;
+            // KAI-307: Devices is a version of the board, so Board stays lit there and goes back to the status columns.
+            const open = props.taskMapView === view;
+            const on = open || (view === "board" && props.taskMapView === "devices");
             return (
-              <button key={view} type="button" role="tab" aria-selected={on} className={on ? "on" : ""} title={on ? "Back to the workbench" : TASK_MAP_HINTS[view]}
-                disabled={project === null} onClick={() => props.onTaskMapView!(on ? null : view)}>
+              <button key={view} type="button" role="tab" aria-selected={on} className={on ? "on" : ""} title={open ? "Back to the workbench" : TASK_MAP_HINTS[view]}
+                disabled={project === null} onClick={() => props.onTaskMapView!(open ? null : view)}>
                 <Icon /> {TASK_MAP_LABELS[view]}
               </button>
             );
@@ -309,7 +321,8 @@ export function QueueRail(props: QueueRailProps) {
       </>}
       {tab === "qchat" ? (
         <QChatPanel bridge={bridge} target={{ kind: "central", projectId: isAppProject(state.selectedProjectId) ? null : state.selectedProjectId }}
-          projects={state.projects} onSelectProject={(id) => { setClickedTaskId(null); void model.selectProject(id); }} projectName={isAppProject(state.selectedProjectId) ? null : project?.name ?? null} onOpenAgent={openAgentAnywhere} />
+          projects={state.projects} onSelectProject={(id) => { setClickedTaskId(null); void model.selectProject(id); }} projectName={isAppProject(state.selectedProjectId) ? null : project?.name ?? null} onOpenAgent={openAgentAnywhere}
+          preferMode={props.qchatPreferMode} preferSeq={props.qchatPreferSeq} />
       ) : <>
       <div className="fq-search-row">
         <label className="fq-search">
@@ -381,7 +394,8 @@ export function QueueRail(props: QueueRailProps) {
         {state.phase === "loading" ? <div className="muted fq-loading">Loading…</div> : null}
       </div>
       </>}
-      {props.footer !== undefined ? <div className="rail-footer">{props.footer}</div> : null}
+      {/* KAI-239: the footer stays in view while the rail scrolls, so a launch's question or failure is never scrolled away, and its rows move none of the controls above. */}
+      {props.footer !== undefined ? <div className="rail-footer"><PlacementList bridge={bridge} />{props.footer}</div> : <PlacementList bridge={bridge} />}
       {sheet === "task" && project !== null ? <NewTaskSheet key={project.project_id} bridge={bridge} model={model} projectId={project.project_id} projectName={project.name} initialDraft={initialDraft} onClose={() => setSheet(null)} onLaunched={(id) => intents.openAgent(id)} dimensions={props.dimensions} scheduledCount={props.scheduledCount ?? 0} /> : null}
       {sheet === "project" ? <NewProjectSheet bridge={bridge} model={model} onClose={() => setSheet(null)} /> : null}
       {sheet === "repository" && project !== null ? <NewProjectSheet bridge={bridge} model={model} existing={project} onClose={() => setSheet(null)} /> : null}

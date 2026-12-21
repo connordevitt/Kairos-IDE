@@ -28,9 +28,8 @@ Phase 1 needs the worker, durability settings, startup assertions, the core sche
 |---|---|---|
 | Operational database | `<support>/data/kairos.db`, with `-wal` and `-shm` beside it | 1 |
 | Search projection database | `<support>/data/index.db`; disposable | 3 (first FTS5 consumer) |
-| Pre-migration backups | `<support>/backups/pre-migration/` | 1 |
-| Daily and weekly backups | `<support>/backups/daily/`, `<support>/backups/weekly/` | 2, outline 2.4 |
-| Pre-upgrade backups | `<support>/backups/pre-upgrade/`; the build that last opened the database is in `<support>/data/opened-by` | 2, outline 2.4 |
+| Pre-migration backups | `<support>/backups/pre-migration/`, only until the migration passes its checks (KAI-317) | 1 |
+| Daily backup | `<support>/backups/daily/`, one copy, only with `backups.enabled` on (KAI-317) | 2, outline 2.4 |
 | Restore reports | `<support>/backups/restore-reports/restore-<utc>.json` | 2, outline 2.4 |
 | Replaced databases | `<support>/data/pre-restore-<utc>/` (kept for diagnostics, never deleted by Kairos) | 2, outline 2.4 |
 | Migration files | `migrations/kairos/NNNN-<slug>.sql` in the repository (master plan §6 `migrations/`) | 1 |
@@ -120,7 +119,8 @@ Migration `0001` (outline 1.2) creates every table below except five. Each of th
 | `project_repositories` | `project_id`; `repository_id` | PK (`project_id`, `repository_id`); FK → `projects`, `repositories` | M8 |
 | `tasks` | `id`; `project_id NOT NULL`; `key TEXT NOT NULL`; `title TEXT NOT NULL`; `status TEXT NOT NULL`; `order_key TEXT NOT NULL`; `created_at`; `updated_at`; `revision`; from migration `0010-task-card-fields` (KAI-091 additive fields, pending the maintainer's confirmation): `summary TEXT CHECK (summary IS NULL OR length(summary) <= 2000)`, `priority TEXT NOT NULL DEFAULT 'medium' CHECK (priority IN ('critical','high','medium','low'))`, `pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0,1))`; from migration `0017-task-archived` (KAI-119, outline 3.4): `archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))` | PK `id`; FK `project_id` → `projects`; UNIQUE `key` | M8 (section 3.1: `key`, such as `KAI-023`, is unique per install and changes only by a rekey that keeps the old key as a same-task alias) |
 | `agents` | `id`; `task_id NOT NULL`; `provider TEXT NOT NULL`; `provider_session_id TEXT`; `title TEXT`; `description TEXT`; `stage TEXT NOT NULL DEFAULT 'backlog'`; `created_at`; `updated_at`; `revision`; from migration `0011-agent-labels-activity` (KAI-104, nullable): `cli TEXT`, `model TEXT`, `effort TEXT`, `activity TEXT`, `activity_at INTEGER`; from migration `0030-agent-role` (KAI-236, nullable): `role` (`engineering` or `orchestrator`), `role_source`, `role_notice` (what the agent has not been told yet), `role_notice_at` | PK `id`; UNIQUE (`id`, `task_id`), the target of `sessions`' composite key; FK `task_id` → `tasks`; partial UNIQUE (`provider`, `provider_session_id`) WHERE `provider_session_id IS NOT NULL` | M8 (stage: section 5.2) |
-| `workspaces` | `id`; `repository_id NOT NULL`; `task_id`; `kind TEXT NOT NULL CHECK (kind IN ('primary','linked'))`; `machine_id TEXT NOT NULL`; `immutable_path TEXT NOT NULL`; `branch TEXT`; `base_oid TEXT`; `state TEXT NOT NULL CHECK (state IN ('provisioning','ready','missing','trashed','purged','failed'))` ([M9](m9-workspace-git.md) section 5); `trash_path TEXT`; `created_at`; `updated_at`; `revision` | PK `id`; FK `repository_id` → `repositories`, `task_id` → `tasks`; UNIQUE (`machine_id`, `immutable_path`); CHECK (`kind = 'primary'` exactly when `task_id IS NULL`) | M9 |
+| `project_folders` | From migration `0032-folder-workspaces` (KAI-327): `project_id`; `path NOT NULL` (1 to 4,096 characters), the folder a project without a repository was set up in on this machine | PK `project_id`; FK → `projects` | M8 |
+| `workspaces` | `id`; `repository_id` (null exactly for `folder` rows, migration `0032-folder-workspaces`, KAI-327); `task_id`; `kind TEXT NOT NULL CHECK (kind IN ('primary','linked','folder'))`; `machine_id TEXT NOT NULL`; `immutable_path TEXT NOT NULL`; `branch TEXT`; `base_oid TEXT`; `state TEXT NOT NULL CHECK (state IN ('provisioning','ready','missing','trashed','purged','failed'))` ([M9](m9-workspace-git.md) section 5); `trash_path TEXT`; `created_at`; `updated_at`; `revision` | PK `id`; FK `repository_id` → `repositories`, `task_id` → `tasks`; UNIQUE (`machine_id`, `immutable_path`) for `primary` and `linked` rows; CHECK (`kind = 'primary'` exactly when `task_id IS NULL`) | M9 |
 | `workspace_assignments` | `agent_id`; `workspace_id NOT NULL`; `assigned_at` | PK `agent_id`; UNIQUE `workspace_id`; FK → `agents`, `workspaces` | M9 |
 | `sessions` | `id`; `task_id NOT NULL`; `agent_id NOT NULL`; `workspace_id NOT NULL`; `runtime_id TEXT NOT NULL`; `epoch INTEGER NOT NULL CHECK (epoch >= 1)`; `state TEXT NOT NULL`; `terminating INTEGER NOT NULL DEFAULT 0 CHECK (terminating IN (0,1))`; `ended TEXT`; `host_instance_id TEXT`; `exit_json`; `remediation TEXT`; `created_at`; `updated_at`; `revision` | PK `id`; UNIQUE `runtime_id`; FK `task_id` → `tasks`; FK (`agent_id`, `task_id`) → `agents` (`id`, `task_id`); FK `workspace_id` → `workspaces` | M8 (runtime state, section 6.1; generations, section 3.3). M1's KSP session state is derived from it ([M8](m8-task-agent.md) section 6.2 mapping). |
 | `observations` | `id`; `agent_id NOT NULL`; `source TEXT NOT NULL`; `observed_at`; `expires_at`; `payload_json NOT NULL` | PK `id`; FK `agent_id` → `agents` | [M8](m8-task-agent.md) section 8 |
@@ -388,15 +388,16 @@ The service owns forward-only numbered migrations, run under the singleton lock 
 4. **Backup first.** Take an online backup to `<support>/backups/pre-migration/kairos-v<from>-to-v<to>-<utc>.db`, run `integrity_check` on the copy, and fsync it. A failed backup stops the run before any migration. A brand-new empty database needs no backup.
 5. **Apply.** Each migration runs in its own `BEGIN IMMEDIATE` transaction with its `schema_migrations` row. A migration that rebuilds a table follows SQLite's documented twelve-step procedure: `foreign_keys` off outside the transaction, `PRAGMA foreign_key_check` returning zero rows before `COMMIT`, `foreign_keys` back on.
 6. **Failure.** The failing migration rolls back. Earlier ones stay committed, so the file sits at the last good version with clean foreign keys. `kairosd` exits `22` and keeps the backup. There are no down migrations.
-7. **After.** Assertions A10 and A11 run again.
-
-Every pre-migration copy is kept in Phase 1. Outline 2.4 adds the retention cap (master plan P8, section 7.1).
+7. **After.** Assertions A10 and A11 run again. Then every pre-migration copy is deleted (KAI-317): the live database passed, so it is the one copy again.
 
 ### 7.1 Scheduled backups and retention (outline 2.4)
 
-- **Pre-upgrade.** When a different build opens an existing database with no pending migration, storage takes an online copy to `backups/pre-upgrade/` before it writes anything. The build name is compared with `data/opened-by`. A pending migration takes its pre-migration copy instead.
-- **Daily and weekly.** Once kairosd is ready (first tick after 5 minutes, then hourly), it takes a daily online backup when the newest daily is 24 hours old, and a weekly one when the newest weekly is 7 days old. Each copy passes `integrity_check` and is fsynced, as in step 4. A failure is traced as `attention.backup_failed` and retried at the next tick.
-- **Retention.** After every tick, the sweep keeps 7 daily, 4 weekly, and every pre-migration and pre-upgrade copy, all under one size cap. The cap is the larger of 1 GiB and 16 times the live database, provisional `[MP]` (KAI-058). Over the cap, the oldest copies go in this order: pre-migration, pre-upgrade, weekly, daily. The newest copy of each kind is never removed, and if those alone exceed the cap, the sweep reports `over_cap` instead. Only these four folders are swept: `manual`, `fq-import` and `fq-rehearsal` belong to the flows that made them. The fixture is Focus Queue's 238 backups and 8.9 GB: the sweep brings them under the cap (`packages/storage/test/backup-restore.test.mjs`).
+The maintainer's rule (2026-12-18, KAI-317): each device needs one copy of the database, the live one, and at most one backup when a setting asks for it. It replaces 7 daily, 4 weekly, and every pre-migration and pre-upgrade copy under a cap of 16 times the database, which reached 6.2 GB in 40 copies on one Mac.
+
+- **The setting.** `backups.enabled` (Settings › General › Database backup), default off. kairosd reads it on every tick, so a change applies within the hour.
+- **Daily.** With the setting on, once kairosd is ready (first tick after 5 minutes, then hourly), it takes an online backup when the newest one is 24 hours old. The copy passes `integrity_check` and is fsynced, as in step 4. A failure is traced as `attention.backup_failed` and retried at the next tick.
+- **Retention.** After every tick, the sweep keeps the newest daily copy with the setting on and nothing with it off. It clears what earlier versions left in `daily`, `weekly`, `pre-migration` and `pre-upgrade`. `manual`, `fq-import` and `fq-rehearsal` belong to the flows that made them and are never swept. The fixture is Focus Queue's 238 backups and 8.9 GB (`packages/storage/test/backup-restore.test.mjs`).
+- **Drains.** `scripts/drain-install.mjs` copies the database before it stops the services, and deletes its copies once the install succeeds. A failed drain keeps them.
 - **Artifact hash manifest.** Not yet included: `artifacts` arrives with M7 (KAI-115), and its manifest joins the backup then.
 
 ### 7.2 Restore (outline 2.4)
@@ -517,7 +518,7 @@ Outline 1.2's gate is M5-C1, C3, and C5. Outline 1.7's gate on ambiguous spawns 
 | M5 Durability settings | 3.2, 3.3 |
 | M5 Live database off network shares and cloud-sync folders | A1 |
 | M5 Heartbeats and metrics coalesce under a freshness policy | 3.4 |
-| M5 Backup | 7 step 4 (pre-migration); daily and weekly at outline 2.4 (13) |
+| M5 Backup | 7 step 4 (pre-migration); the optional daily copy at outline 2.4 (13) |
 | M5 Migrations | 7 |
 | M5 Legacy import is a separate fenced tool | 13 |
 | M5 Failure: fault injection | 9, 10 |
@@ -555,7 +556,7 @@ Outline 1.2's gate is M5-C1, C3, and C5. Outline 1.7's gate on ambiguous spawns 
 
 - **Full schema** (`artifacts`, `scoped_data`, `reports`, `devices`). Outline 2.2.
 - **Durable event cursors, retention, P0 to P3 backpressure.** Outline 2.1.
-- **Daily, weekly, and pre-upgrade backups, retention cap, restore with writers fenced, restore report** (P8). Outline 2.4. The 238-backup, 8.9 GB Focus Queue figure is that item's test fixture.
+- **The optional daily backup, retention, restore with writers fenced, restore report** (P8; KAI-317). Outline 2.4. The 238-backup, 8.9 GB Focus Queue figure is that item's test fixture.
 - **Journal for every side effect, review resolution, and journal retention.** Outline 2.5. Retention is deferred to Phase 5 by decision D1 (section 6.6).
 - **`index.db` and FTS5 projections.** Phase 3, with the first search consumer.
 - **Corrupt-database recovery from backup plus journal.** Outline 2.4, drilled at 5.5.

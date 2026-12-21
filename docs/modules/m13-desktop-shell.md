@@ -68,7 +68,11 @@ On macOS, `tauri-plugin-updater` installed an ad hoc v2 updater archive over an 
 
 **Linux signing (`Phase P: P.1`).** "Signed" means a detached GPG signature plus SHA-256 sums, as KAI-003 SC7 defines it.
 
-**The update feed.** The repo is private, so an anonymous GitHub feed cannot work. The feed is chosen at `Phase 5: 5.4`; KAI-008 R3 logged the options. Until then, drills use a loopback HTTP feed, a drill-only F1 exception. Tauri's updater refuses plain HTTP unless the build sets an insecure-transport flag (not verified, qualified in outline 0.7). Only drill builds may set it, and release builds never carry it. The feed must meet F1 to F4:
+**The version (KAI-290).** The Git tag is the only place a version is set, and `scripts/version.mjs` reads it: `0.2.0` on the tag `v0.2.0`, `0.2.1-dev.5` five commits later, `0.1.0-dev.<commits>` before the first tag. Every manifest in the repository stays at `0.0.0`, which means "not set here". The packages, `kairos --version`, `kairosd --version` and Settings › General › About show the version, all but the packages with the commit (`0.2.0+0123456789ab`). A CLI-installed runtime keeps its `cli-<commit>` folder name and records `app_version` beside `source_commit` in its `manifest.json`. `kairos-pty` still says `0.0.0`: a version compiled into it would change the program at every install, and macOS then asks for its folder access again (KAI-113).
+
+**Releases (KAI-290).** `.github/workflows/release.yml` builds the deb and the AppImage for a tag `v*`, checks and starts both, and prepares a draft GitHub pre-release with SHA-256 sums. A person publishes it. Started by hand, or on a pull request that changes packaging, it only uploads the packages to the run. macOS builds stay out until Developer ID signing (`Phase 5: 5.4`).
+
+**The update feed.** The proposed feed is GitHub Releases: the repository is public (since 2026-12-16), so the app can read a release's files with no credential, as F2 asks. It is not decided or built. It needs the update-signing key (F3), and where that key lives is the maintainer's open decision (section 13). The feed is chosen at `Phase 5: 5.4`; KAI-008 R3 logged the options. Until then, drills use a loopback HTTP feed, a drill-only F1 exception. Tauri's updater refuses plain HTTP unless the build sets an insecure-transport flag (not verified, qualified in outline 0.7). Only drill builds may set it, and release builds never carry it. The feed must meet F1 to F4:
 
 | ID | Requirement |
 |---|---|
@@ -144,7 +148,7 @@ The app itself never loads node-pty or better-sqlite3. Only daemons do. If KAI-0
   logs/
   user/  projects/  tasks/ # M6 layout
   data/                  # kairos.db, index.db (M5); 0700
-  backups/               # pre-migration, daily, weekly (M5); 0700
+  backups/               # one daily copy with backups.enabled on; pre-migration while one runs (M5); 0700
 ```
 
 `<support>` must be on a local disk. Daemons run only from `runtime/<version>/`, never from inside the app. That is what makes "an app update never replaces a running daemon binary" true by construction (D2).
@@ -170,10 +174,16 @@ Files: `~/Library/LaunchAgents/io.github.haelyra.kairos.kairosd.plist` and `io.g
 | `KeepAlive` | `{ SuccessfulExit: false }` | `false` |
 | `ThrottleInterval` | `5` | Default |
 | `ProcessType` | `Interactive` | `Interactive` |
-| `LimitLoadToSessionType` | `Aqua` | `Aqua` |
+| `LimitLoadToSessionType` | `Aqua`; `Background` without a desktop login | The same |
 | `AbandonProcessGroup` | Default, `false` | Default, `false` |
 
 Register with `launchctl bootstrap gui/<uid> <plist>`. Each unit is its own job, so launchd's group cleanup never crosses from one to the other. The payload manifest's `host_impl` picks the host's `ProgramArguments`: `portable-pty` (the selected Rust host, [conformance/pty/SELECTION.md](../../conformance/pty/SELECTION.md)) names its binary, and `node-pty` names Node and `main.js`. The flags include `--model process --model-entry <rt>/kairos-term/main.js --node-path <rt>/node/bin/node` either way.
+
+**Without a desktop login (KAI-191).** A Mac that is only reached over SSH, such as a cluster node, has no `gui/<uid>` domain, and launchd refuses an `Aqua` unit there. `scripts/service-manager/launchd.mjs` then writes `Background` units and loads them in `user/<uid>`, where they outlive the SSH connection. It does so only when `launchctl print` answers that `gui/<uid>` does not exist and `user/<uid>` does. An installed `Background` unit stays one after somebody logs in at the screen, so an upgrade never starts a second copy in the other domain. `kairosd` starts the PTY host in the same domain (`KAIROS_PTY_LAUNCHD_DOMAIN=user` in its unit). launchd does not load these units again by itself after a restart of the Mac while nobody logs in.
+
+No login shell sets an environment for such units, so `<support>/headless.json` (`{ "environment": { ... } }`) may name `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` (and their lowercase forms), `PATH`, and `KAIROS_MACOS_GIT`, the absolute path of a Git for a Mac without Apple's developer tools. Any other name, or a proxy with a user name or password, stops the install. Agents get the proxy variables from `kairosd`. `Aqua` units ignore the file.
+
+Such a Mac has no login Keychain either. Antigravity CLI then keeps its sign-in in a file, which it reads only in an SSH session, so where `KAIROS_PTY_LAUNCHD_DOMAIN=user` `kairosd` sets `SSH_CONNECTION` whenever it runs `agy`: for an agent, the model list, and the usage check (`launch/antigravity-sign-in.ts`). No other agent gets the variable.
 
 **Stable programs (KAI-113).** macOS privacy protection (TCC) records an unbundled program by its absolute path. An ad-hoc signature also pins the record to the binary's CDHash, so a program inside `<rt>` becomes a new System Settings → Files & Folders entry with every runtime. `scripts/install-cli.mjs` therefore runs each unit's program from a fixed path: `<support>/exec/kairosd`, which is a copy of `<rt>/node/bin/node`, and `<support>/exec/kairos-pty`. The remaining arguments still name `<rt>`. The installer replaces a stable program only while both units are stopped, and only when its bytes differ, by renaming a new file over it. A failed activation restores the previous file. Children such as Git, workers and the host's model inherit their launchd program's TCC identity, so they add no entries. The app's `kairos-services` still writes `<rt>` programs. It reads the runtime from `kairosd/main.js` or `--model-entry`, so it accepts either form.
 
@@ -247,7 +257,7 @@ Uninstall removes both units, keeps user data unless asked otherwise, and warns 
 | deb | `apt remove` runs as root and cannot reach user units. The postrm message tells the user to run the command above. |
 | AppImage | App menu item, or the command above |
 
-`kairos-services remove` runs while `kairosd` is still up, in this order: it asks `kairosd` to drain the host (the drain request needs a live coordinator), stops `kairosd`, then removes both units. Without `--drain` it refuses when live sessions exist, and a refusal removes nothing: no drain, no stop, no unit removal. KAI-008 SC9 tested the macOS path on Electron, outline 0.7 re-tests it on Tauri, and `Phase P: P.4` tests the others. Because macOS and deb cannot trigger it automatically, section 14 carries that gap.
+`kairos-services remove` runs while `kairosd` is still up, in this order: it asks `kairosd` to drain the host (the drain request needs a live coordinator), stops `kairosd`, then removes both units. Without `--drain` it refuses when live sessions exist, and a refusal removes nothing: no drain, no stop, no unit removal. Only this Mac's own sessions count and are drained, never those of a Mac it syncs with (KAI-191). KAI-008 SC9 tested the macOS path on Electron, outline 0.7 re-tests it on Tauri, and `Phase P: P.4` tests the others. Because macOS and deb cannot trigger it automatically, section 14 carries that gap.
 
 ## 7. Update rules
 
@@ -287,6 +297,8 @@ The Rust core discovers or starts `kairosd`. The daemon's lifetime stays indepen
 4. Poll the endpoint every 100 ms for up to 5,000 ms.
 5. On failure, the window still opens and shows remediation.
 
+On Windows and Linux the window's first check runs steps 1 to 5, so a new package's first launch stages its runtime and starts `kairosd` with no click (Linux: KAI-290). On macOS the first check runs steps 1 and 2 only, and **Retry** runs the rest. Only one start runs at a time, because staging deletes the partial copies it finds.
+
 `kairos-services` is a short-lived child of the app that exits after `ensure`. The OS service manager starts `kairosd`, never the app. The first window never waits on the daemon, so the cold-start gate measures only the app.
 
 ## 9. Webview security and the bridge
@@ -297,7 +309,7 @@ The workbench webview has no Node or OS access by construction. Tauri capabiliti
 
 | Setting | Value |
 |---|---|
-| Workbench capability | `src-tauri/capabilities/workbench.json` names only the `workbench` webview and grants only the Kairos command permissions (section 9.3) |
+| Workbench capability | `src-tauri/capabilities/workbench.json` names only the workbench webviews (`workbench` and, for the windows File › New Window opens, `workbench-*`; KAI-330) and grants only the Kairos command permissions (section 9.3) |
 | Other webviews | The compact queue webview `queue` has its own capability, `src-tauri/capabilities/queue.json` (outline 3.4, KAI-119): the four relay commands, `focus_workbench`, and `window_glass` (KAI-223), nothing else. Its relay connections are read-only (section 9.3 rule 3). No other capability names a webview; the preview surface (section 9.4) has zero permissions |
 | App commands | Declared in the app manifest (`tauri_build`'s `AppManifest`), so capabilities gate them. Without that declaration, Tauri lets every webview call app commands |
 | Plugins | No fs, shell, http, or other plugin permission is granted to any webview. `tauri-plugin-updater` and `tauri-plugin-notification` run from Rust only |
@@ -327,7 +339,7 @@ The workbench webview has no Node or OS access by construction. Tauri capabiliti
 |---|---|
 | Kairos never passes `--no-sandbox`, and never sets any switch or environment variable that disables the webview sandbox | Ratified |
 | Never ship an AppImage that disables the sandbox (hard rule, D5) | Under electron-builder this read `appImage.executableArgs: []`; restated for Tauri (the maintainer, 2026-11-23, KAI-073) |
-| Report sandbox state at runtime | Whether WebKitGTK's web process sandbox runs under the Tauri deb and AppImage on 24.04 and 26.04, with `kernel.apparmor_restrict_unprivileged_userns=1`, is not verified |
+| Report sandbox state at runtime | Measured on a hosted Ubuntu 24.04 x64 with `kernel.apparmor_restrict_unprivileged_userns=1` (KAI-290, 2026-12-21): **off in the deb and in the AppImage**. WebKitGTK 4.1 turns it on only when the app asks, and Tauri does not. Forced on, both apps crash at start: AppArmor stops `bwrap` in the deb, and the AppImage looks for a `bwrap` it does not carry. What to do is the maintainer's open decision. 26.04 is not verified. `release.yml` measures it in every run (`linux-launch-check.mjs`) |
 | A required sysctl change is never acceptable | It fails review |
 
 **Sandbox reporting.** The Rust core checks its own environment and command line for a sandbox-disabling switch. P.4 defines the running-process check for WebKitGTK's sandbox. If the sandbox is off, the app shows a persistent warning and records it in diagnostics. P.4 verifies this from running processes, not from a successful launch (M13-C4).
@@ -349,7 +361,7 @@ The Rust core is the only owner of KSP sockets. It speaks the [M1](m1-coordinato
 
 1. **The token never enters the webview.** The relay reads `<support>/run/ksp.token` and sends `hello` itself, with role `desktop`. The webview cannot send `hello`. `ksp_open` returns the `hello` response body, which holds no secret.
 2. **Every outgoing frame is checked in Rust.** The relay decodes each frame's header and, for a control frame, the envelope's `kind` and `type` (M4 §4.2). It refuses with `E_IPC_DENIED` a `kind` other than `req` (one exception: the client event `terminal.ack`, `kind` `evt`, on a terminal connection, M4 §6.4), a type outside the allowlist for that connection kind, a body that breaks a body rule, and any binary type other than `input`. A refused frame never reaches the socket. The relay reuses the Rust M2 frame codec (`services/kairos-pty/rust/src/frame.rs`, byte for byte with `packages/ksp/src/pty/frame.ts`) and passes the shared frame fixtures.
-3. **Every command checks its caller.** Capabilities gate each command first (section 9.1). Then the command checks, in Rust, that the calling webview's label is `workbench`, its window's label is the workbench window, and its origin is the app origin. Otherwise it fails with `E_IPC_SENDER`. The webview label matters, because a child webview's calls also come from the workbench window (section 9.4).
+3. **Every command checks its caller.** Capabilities gate each command first (section 9.1). Then the command checks, in Rust, that the calling webview's label is a workbench's (`workbench`, or `workbench-<n>` with n from 2, matched exactly by `security::is_workbench`, KAI-330), its window has that same label, and its origin is the app origin. Otherwise it fails with `E_IPC_SENDER`. The webview label matters, because a child webview's calls also come from the workbench window (section 9.4).
 
    **Limit: the origin check can lag a navigation** (source read of `tauri` 2.12.7 by KAI-077, 2026-11-24). The check reads `webview.url()`, the webview's current URL, not the URL of the frame that sent the call. KAI-083's preview probe showed the lag (M13-C16 run 3, on a build whose navigation guard allowed the preview origin). A preview-origin document ran as the main frame and called a command, while `webview.url()` still read the app origin. Tauri reads the sending frame's URL only for its ACL and drops it before the command runs (`webview/mod.rs:2007`, `:2042`). On the `ipc:` protocol that URL is WebKit's `Origin` header; on the `postMessage` fallback it is the frame's request URL (wry `wry_web_view_delegate.rs:49`). A command receives only the body and headers (`tauri::ipc::Request`, `ipc/mod.rs:148`). The `Origin` in those headers is no substitute. On the fallback the page chooses every header (`ipc/protocol.rs:307`), and a page can force the fallback by making `fetch` fail (`scripts/ipc-protocol.js:66`). Two other guards therefore carry the per-call origin:
 
@@ -377,8 +389,9 @@ The Rust core is the only owner of KSP sockets. It speaks the [M1](m1-coordinato
 | `ksp_close` | `conn_id` | Nothing | Closes the connection |
 | `window_ready` | None | Nothing | Shows the window at first paint and records the cold-start mark (M13-C12) |
 | `security_report` | None | The Rust-side fields of `SecurityReport` | Section 9.1 read-back (M13-C10) |
-| `provider_status` | `provider: "claude" \| "codex" \| "kimi" \| "copilot" \| "gemini" \| "antigravity" \| "github"` | `{ exitCode, stdout, stderr, timedOut }` | Runs that CLI's fixed status command (`claude auth status`, `codex login status`, `kimi provider list`; for Copilot, Gemini CLI and Antigravity a fixed script that prints one marker, the last from `agy login --status`, KAI-148 and KAI-218) through the account's login shell (`-lic`, absolute zsh or bash only), 20 s deadline, stdin closed, 16 KiB per stream. Exit 127 means the CLI is not installed. The walkthrough decides what the output means (KAI-102, decision D1 option A) GitHub (KAI-240) is the walkthrough's own optional step, not an agent: its script prints one marker, signed in, expired, offline or none, from one live `gh api user` request, without GH_TOKEN or GITHUB_TOKEN. Windows has no login shell, so `accounts_windows.rs` runs the same fixed commands through `cmd.exe` |
+| `provider_status` | `provider: "claude" \| "codex" \| "kimi" \| "copilot" \| "gemini" \| "antigravity" \| "github"` | `{ exitCode, stdout, stderr, timedOut }` | Runs that CLI's fixed status command (`claude auth status`, `codex login status`, `kimi provider list`; for Copilot, Gemini CLI and Antigravity a fixed script that prints one marker, the last from `agy login --status`, KAI-148 and KAI-218) through the account's login shell (`-lic`, absolute zsh or bash only), 20 s deadline, stdin closed, 16 KiB per stream. Exit 127 means the CLI is not installed. The walkthrough decides what the output means (KAI-102, decision D1 option A). On Linux its row for a missing CLI names the vendor's installer from `@kairos/domain/cli-install`, the list kairosd's refusal of a launch reads too (KAI-240). GitHub (KAI-240) is the walkthrough's own optional step, not an agent: its script prints one marker, signed in, expired, offline or none, from one live `gh api user` request, without GH_TOKEN or GITHUB_TOKEN. Windows has no login shell, so `accounts_windows.rs` runs the same fixed commands through `cmd.exe` |
 | `provider_sign_in` | Same | Nothing | Writes a 0700 `.command` file running that CLI's own login (`claude auth login`, `codex login`, `kimi login`, `copilot login`, `agy login`; Gemini CLI opens its own first-run dialog) and opens it with `open -a Terminal` (KAI-102). GitHub runs `gh auth login --web` (KAI-240). Linux opens the first terminal program it finds, and Windows a console window. After a failed agent sign-in the same window runs the payload's `bin/report-failure.mjs`, which offers to file a GitHub issue; the CLI's screen is never captured |
+| `node_sign_in` | `node`, `provider: "codex" \| "claude" \| "kimi" \| "copilot" \| "antigravity"` | Nothing | Opens a terminal window, as `provider_sign_in` does, that runs the bundled `kairos node sign-in <provider> --node <node>`: the CLI's own login on a cluster node ([M12](m12-remote.md) section 13). The node's name must be a plain SSH alias, and the CLI refuses one that is not in `~/.ssh/config`. The screen is never captured. Windows answers with the command to run. Workbench only (KAI-306) |
 | `failure_reports` | `mode: "auto" \| "ask" \| "off"`, or null to read | The saved mode | Whether a failed install or sign-in is filed as a GitHub issue without asking. Saved in `<support>/reports/mode`, which `scripts/report-failure.mjs` reads; "ask" until the user chooses. Workbench only (KAI-240) |
 | `open_compact_queue` | None | Nothing | Opens the compact queue window (label `queue`, 340 by 560, always on top, the same bundle), or brings it forward when it is open. Workbench only (outline 3.4, KAI-119) |
 | `focus_workbench` | None | Nothing | Unminimizes, shows, and focuses the workbench window. Compact queue only (KAI-119) |
@@ -408,6 +421,7 @@ interface KairosBridge {
     status(provider: "claude"|"codex"|"kimi"|"copilot"|"gemini"|"antigravity"|"github"): Promise<{ exitCode: number | null,
       stdout: string, stderr: string, timedOut: boolean }>
     signIn(provider: "claude"|"codex"|"kimi"|"copilot"|"gemini"|"antigravity"|"github"): Promise<void>
+    nodeSignIn?(node: string, provider: "codex"|"claude"|"kimi"|"copilot"|"antigravity"): Promise<void>   // KAI-306: node_sign_in
     failureReports?(mode?: "auto"|"ask"|"off"): Promise<"auto"|"ask"|"off">
   }
   windows?: {                   // KAI-119: open_compact_queue, focus_workbench; KAI-223: window_glass
@@ -671,10 +685,10 @@ No §1.1 cell names M13. Its gates are the packaging row of §5.2, M13's own pac
 | Apple identity and lead time | The maintainer | `Phase 5: 5.4`; enroll at Phase 5 entry (the maintainer, 2026-11-11). Enrollment needs separate approval. |
 | Resource targets for packaging | KAI-011 | Master plan §9 row, unchanged |
 | Ubuntu deb sandbox and update prompts on real hardware | Phase P | AP-05, `Phase P: P.4` |
-| Update feed choice | The maintainer | `Phase 5: 5.4`, under F1 to F4; options in KAI-008's log |
+| Update feed choice. Proposed: GitHub Releases (KAI-290, section 3), which needs the update-signing key below | The maintainer | `Phase 5: 5.4`, under F1 to F4; options in KAI-008's log |
 | Can a standard user register a Windows logon task? | Phase P | `Phase P: P.4`; section 6.3 fallback |
 | How does the Rust core detect a translocated or read-only app path and guide the move to `~/Applications`? (**Not verified.**) | `Phase 5: 5.4` | M13-C1 |
-| Must the AppImage build tools be pinned? Tauri's AppImage bundling fetches its own tools (not verified) | Phase P | `Phase P: P.4`; tool versions recorded |
+| Must the AppImage build tools be pinned? Answered yes (KAI-290, 2026-12-21): Tauri 2.12.6 fetches one from a release page whose files are replaced in place, so `package-appimage.mjs` supplies all four by SHA-256 and fails if Tauri fetches another | Phase P | Done |
 | Exact Tauri 2.x, CLI, `@tauri-apps/api`, and plugin pins | The maintainer | Outline 0.7 start |
 | Preview surface mechanism | Outline 0.7 | Section 9.4; M13-C16 |
 | Does `tauri-plugin-updater` install an ad hoc build on the development Mac? Answered yes (KAI-081 drill, 2026-11-24): 0.3.1 to 0.3.2, no bundle swap | Outline 0.7 | M13-C6 |
@@ -695,6 +709,12 @@ No §1.1 cell names M13. Its gates are the packaging row of §5.2, M13's own pac
 ## 15. Later-phase content
 
 - **Windows and Linux packaging.** `Phase P: P.4`, through the Tauri bundler, with the section 9.5 list on WebView2 and WebKitGTK. Their service units are `Phase P: P.5`.
+- **Window management, more workbench windows (the maintainer, 2026-12-21, KAI-330).** On macOS, File › New Window (⌘N, `src-tauri/src/menu.rs`) opens another full workbench. It is a second window of the one app process, so the single-instance rule stands and every window uses the same relay and the same `kairosd`.
+  - **Labels.** The windows are `workbench`, `workbench-2`, `workbench-3`. A new one takes the lowest free number, so a workbench opened after the first one closed is `workbench` again.
+  - **Per window.** KSP connections (section 9.3 rule 6), file drops (section 9.7), banner-click channels (section 9.6), the preview webview (`preview` in `workbench`, `preview-2` in `workbench-2`, each with no permission), show at first paint, and the saved layout (`App.tsx` `windowIdFor`; the first window keeps the ID `main`).
+  - **Shared.** Appearance, drafts, launch choices, and the last project, all in the one `localStorage`. Two windows on one agent follow the writer lease: one types, the other offers Take control.
+  - **Coming forward.** A banner click, `focus_workbench`, and a second launch bring forward the workbench used last (`src-tauri/src/front.rs`).
+  - **Not built.** Extra windows do not reopen after the app restarts, and Windows and Linux have no menu entry. Moving one panel into its own OS window stays post-MVP (M14 popout scope).
 - **Window management, compact queue window.** Shipped in outline 3.4 (KAI-119): the `queue` window, its capability, and its read-only relay (sections 9.1 and 9.3). The renderer picks its view from the webview label, so the window loads the same bundle. Saving the window's position and size is not built.
 - **Full bridge command surface.** Phase 3, M14 to M20, beyond the outline 1.9a surface. The outline 5.3 audit reviews the webview CSP, the Tauri capabilities, and the Rust bridge command surface.
 - **Unprivileged preview surface.** Outline 0.7 chooses and qualifies the mechanism (section 9.4); Phase 3 (M19) builds on it.

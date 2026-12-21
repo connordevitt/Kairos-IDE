@@ -1,0 +1,18 @@
+{
+  "type": "settings.device.report",
+  "direction": "request",
+  "body": {
+    "values": {
+      "terminal.line_breaks": "wrap",
+      "terminal.text_size": 13,
+      "terminal.gpu": true,
+      "appearance.separate": false
+    },
+    "changed": []
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/command_id",
+    "keyword": "required"
+  }
+}

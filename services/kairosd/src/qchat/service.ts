@@ -18,7 +18,7 @@
 // Orchestrator behind that tab. All messages a project's Orchestrator with `kairos orchestrator
 // message`; a reply that All's asking turn did not read is posted in All's chat, and starts no turn.
 import { copilotSnapshot, type UsageEventInput } from "@kairos/analytics";
-import { copilotEnvironment } from "../core-agents/copilot.js";
+import { ProviderCooldowns } from "../core-agents/fallback.js";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -26,9 +26,9 @@ import { basename, delimiter, dirname, join } from "node:path";
 import { kspError } from "@kairos/ksp/ksp";
 import type { AgentView } from "@kairos/domain";
 import {
-  autoClearDue, clipped, conversationKey, nextDefaultTitle, orchestratorScope, parseConversationKey, parseEscalations, QCHAT_ID_PATTERN, QCHAT_LIMITS,
-  QCHAT_ORCHESTRATOR_COLOR_DEFAULT, QCHAT_ORCHESTRATOR_TAB_ID, QCHAT_WATCH, QCHAT_WATCH_REASON_LABELS, qchatAgentsOverview, qchatDocsCatalog,
-  mergeLookingAt, qchatLiveHeadline, qchatLiveLines, qchatLookingAt, qchatOpenTasks, qchatOrchestratorsOverview, qchatOutsideTasks, qchatRecap, qchatSettingsCatalog, qchatSnapshot, qchatTurnPrompt, qchatWatchEvent,
+  autoClearDue, clipped, conversationKey, isDirectProviderLimitReply, nextDefaultTitle, orchestratorScope, parseConversationKey, parseEscalations, QCHAT_ID_PATTERN, QCHAT_LIMITS,
+  QCHAT_ORCHESTRATOR_COLOR_DEFAULT, QCHAT_ORCHESTRATOR_TAB_ID, QCHAT_PROVIDER_LABELS, QCHAT_WATCH, QCHAT_WATCH_REASON_LABELS, qchatAgentsOverview, qchatDocsCatalog,
+  mergeLookingAt, qchatLiveHeadline, qchatLiveLines, qchatLookingAt, qchatModelDefaults, qchatOpenTasks, qchatOrchestratorsOverview, qchatOutsideTasks, qchatRecap, qchatSettingsCatalog, qchatSnapshot, qchatTurnPrompt, qchatWatchEvent,
   tabTitleFrom, taskKeysIn, watchNote,
   type QChatDocLink, type QChatEscalation, type QChatEscalationLine, type QChatLiveLine, type QChatMessage, type QChatMode, type QChatProvider,
   type QChatScope, type QChatSnapshotTask, type QChatTurnScope, type QChatWatchItem,
@@ -37,7 +37,7 @@ import { isAppProject } from "@kairos/domain/project-rules";
 import type { PermissionMode } from "@kairos/providers";
 import { failWith, type RequestContext } from "../ksp/handlers.js";
 import type { IdentityStore, StorageReader } from "../identity/index.js";
-import { claudeReply, codexReply, copilotReply, COPILOT_USAGE_FILE, PROMPT_FILE, qchatCommand, qchatTurnUsage, REPLY_FILE, STDERR_FILE, STDOUT_FILE, type QChatReply } from "./command.js";
+import { antigravityReply, claudeReply, codexReply, copilotReply, COPILOT_USAGE_FILE, kimiReply, PROMPT_FILE, qchatCommand, qchatProviderEnv, qchatTurnUsage, REPLY_FILE, STDERR_FILE, STDOUT_FILE, type QChatReply } from "./command.js";
 import { docLinkCache, type DocProject } from "./docs.js";
 import type { QChatRunner } from "./runner.js";
 import { conversationFile, QChatStore, scopeOfFile, type QChatConversation, type QChatTabsFile, type QChatTurnRecord } from "./store.js";
@@ -63,6 +63,40 @@ export interface QChatSettings extends QChatModeSettings {
   auto_clear_minutes: number | null;
   /** Absent: the orchestrator runs on the assistant's model with watch off. */
   orchestrator?: QChatOrchestratorSettings;
+  /** KAI-301: Settings › Provider order (`models.provider_order`), for automatic backup switching when a provider cannot answer. */
+  provider_order?: readonly QChatProvider[];
+  /** KAI-301: per-provider launch permission default for fallback Assistant turns. */
+  permissionFor?: (provider: QChatProvider) => PermissionMode;
+}
+
+/** One candidate provider in a QChat / Orchestrator fallback chain. */
+export interface QChatFallbackCandidate {
+  provider: QChatProvider;
+  model: string | null;
+  effort: string | null;
+}
+
+/**
+ * KAI-301: the providers to try for a QChat / Orchestrator turn: the mode's chosen provider first
+ * (with its configured model and effort), then every other provider in Settings › Provider order
+ * (`models.provider_order`) on that mode's concrete default model and effort. Cooling providers are
+ * skipped unless every candidate is cooling.
+ */
+export function qchatFallbackChain(
+  primary: QChatFallbackCandidate,
+  mode: QChatMode,
+  order: readonly QChatProvider[] | undefined,
+  cooldowns: ProviderCooldowns,
+): QChatFallbackCandidate[] {
+  const seen = new Set<QChatProvider>([primary.provider]);
+  const chain: QChatFallbackCandidate[] = [primary];
+  for (const provider of order ?? []) {
+    if (seen.has(provider)) continue;
+    seen.add(provider);
+    chain.push({ provider, ...qchatModelDefaults(mode, provider) });
+  }
+  const ready = chain.filter((c) => !cooldowns.cooling(c.provider));
+  return ready.length > 0 ? ready : chain;
 }
 
 export interface QChatServiceOptions {
@@ -90,6 +124,8 @@ export interface QChatServiceOptions {
   env: Record<string, string>;
   now?: () => number;
   trace?: (event: string, data: Record<string, unknown>) => void;
+  /** KAI-301: shared memory of providers that recently hit limits or failed. */
+  cooldowns?: ProviderCooldowns;
   /** Off in tests: no auto-clear, recovery, live, or watch timers. */
   timers?: boolean;
   /**
@@ -193,7 +229,8 @@ const isDir = (path: string): boolean => { try { return statSync(path).isDirecto
 /** childEnvironment's rule (core-agents/model-call.ts) without its core-agent marker: no agent identity, KAIROS_*, or FOCUS_QUEUE_*. */
 const SESSION_VARIABLES = new Set([
   "CLAUDECODE", "CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ATTENDED",
-  "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_PID", "CLAUDE_EFFORT", "CODEX_SESSION_ID", "CODEX_THREAD_ID", "TMUX", "TMUX_PANE", "WEZTERM_PANE",
+  "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_PID", "CLAUDE_EFFORT", "CODEX_SESSION_ID", "CODEX_THREAD_ID",
+  "ANTIGRAVITY_SOURCE_METADATA", "KIMI_SESSION_ID", "TMUX", "TMUX_PANE", "WEZTERM_PANE",
 ]);
 
 /**
@@ -280,6 +317,7 @@ export function createQChatService(options: QChatServiceOptions): QChatService {
   const { support, storage, identity, runner } = options;
   const now = options.now ?? Date.now;
   const trace = options.trace ?? (() => {});
+  const cooldowns = options.cooldowns ?? new ProviderCooldowns(now);
   const docs = options.docs ?? docLinkCache(support, now);
   const store = new QChatStore(support);
   let tabs: QChatTabsFile = store.loadTabs();
@@ -661,7 +699,16 @@ export function createQChatService(options: QChatServiceOptions): QChatService {
     }
     const stdout = store.readTurnFile(turnId, STDOUT_FILE) ?? "";
     const stderr = store.readTurnFile(turnId, STDERR_FILE) ?? "";
-    return provider === "copilot" ? copilotReply(stdout, stderr, code) : provider === "claude" ? claudeReply(stdout, stderr, code) : codexReply(store.readTurnFile(turnId, REPLY_FILE), stdout, stderr, code);
+    const reply = provider === "copilot" ? copilotReply(stdout, stderr, code)
+      : provider === "claude" ? claudeReply(stdout, stderr, code)
+      : provider === "antigravity" ? antigravityReply(stdout, stderr, code)
+      : provider === "kimi" ? kimiReply(stdout, stderr, code)
+      : codexReply(store.readTurnFile(turnId, REPLY_FILE), stdout, stderr, code);
+    if (reply.ok && isDirectProviderLimitReply(reply.text)) {
+      const ranTool = qchatLiveLines(provider, stdout).some((line) => line.kind === "command" || line.kind === "tool");
+      if (!ranTool) return { ok: false, error: `${QCHAT_PROVIDER_LABELS[provider]} reached a usage or rate limit: ${reply.text}` };
+    }
+    return reply;
   }
 
   type TaskRow = { task_id: string; project_id: string; key: string; title: string; status: string; priority: string; revision: number; order_key: string; pinned: boolean; archived: boolean };
@@ -799,48 +846,101 @@ export function createQChatService(options: QChatServiceOptions): QChatService {
     return { prompt, cwd: cwd ?? options.env["HOME"] ?? homedir() };
   }
 
-  async function runTurn(scope: QChatScope, turnId: string, text: string, recap: string, projectId: string | null, watch: readonly QChatWatchItem[] | null = null): Promise<void> {
+  function planChain(mode: QChatMode, settings: QChatSettings): QChatFallbackCandidate[] {
+    const current = modeSettings(settings, mode);
+    return qchatFallbackChain({ provider: current.provider, model: current.model, effort: current.effort }, mode, settings.provider_order, cooldowns);
+  }
+
+  async function runTurn(scope: QChatScope, turnId: string, text: string, recap: string, projectId: string | null, watch: readonly QChatWatchItem[] | null = null, planned?: readonly QChatFallbackCandidate[]): Promise<void> {
     const c = conversation(scope);
-    const provider = c.turn?.provider ?? "claude";
+    const mode = c.turn?.mode ?? modeOf(scope);
+    const initialSettings = options.settings();
+    const chain = planned && planned.length > 0 ? planned : planChain(mode, initialSettings);
+    const errors: string[] = [];
     try {
-      const mode = c.turn?.mode ?? modeOf(scope);
-      const current = modeSettings(options.settings(), mode);
-      // A provider switched since the message was sent keeps the turn on its provider, on that provider's defaults.
-      const sameProvider = current.provider === provider;
-      const executable = options.resolve(provider);
-      if (executable === null) throw new Error(`${provider === "claude" ? "Claude" : provider === "copilot" ? "Copilot" : "Codex"} is not installed, or kairosd cannot find it. Install it, or pick the other provider in Settings › Harness › QChat.`);
-      const { prompt, cwd } = await buildTurn(scope, mode, provider, text, recap, projectId, watch);
+      for (let i = 0; i < chain.length; i += 1) {
+        if (closed || c.turn?.turn_id !== turnId) return;
+        const candidate = chain[i]!;
+        const provider = candidate.provider;
+        if (i > 0) {
+          store.removeTurn(turnId);
+          liveCache.delete(turnId);
+          liveSizes.delete(turnId);
+          c.turn = { ...c.turn, provider, pid: null, executable: null };
+          save(scope);
+          bump();
+          trace("qchat.provider_fallback", { turn_id: turnId, from: chain[i - 1]!.provider, provider, model: candidate.model, mode, kind: c.turn.kind ?? "user" });
+        }
+        const executable = options.resolve(provider);
+        if (executable === null) {
+          const message = `${QCHAT_PROVIDER_LABELS[provider]} is not installed, or kairosd cannot find it. Install it, or pick another provider in Settings › Harness › QChat.`;
+          cooldowns.refused(provider);
+          errors.push(message);
+          trace("qchat.provider_failed", { turn_id: turnId, provider, message });
+          continue;
+        }
+        const latest = options.settings();
+        const current = modeSettings(latest, mode);
+        const permission = mode === "orchestrator" ? current.permission : (latest.permissionFor?.(provider) ?? current.permission);
+        const { prompt, cwd } = await buildTurn(scope, mode, provider, text, recap, projectId, watch);
+        if (closed || c.turn?.turn_id !== turnId) return;
+        const dir = store.makeTurnDir(turnId);
+        const stdinFile = store.writeTurnFile(turnId, PROMPT_FILE, prompt);
+        if (provider === "copilot") {
+          mkdirSync(join(dir, ".github", "copilot"), { recursive: true });
+          writeFileSync(join(dir, ".github", "copilot", "settings.json"), JSON.stringify({ disableAllHooks: true }), { mode: 0o600 });
+        } else if (provider === "kimi") {
+          mkdirSync(join(support, "tasks"), { recursive: true, mode: 0o700 });
+        }
+        const kairosBin = options.resolve("kairos");
+        const command = qchatCommand({
+          provider, mode, executable, model: candidate.model, effort: candidate.effort,
+          permission, cwd, support, turnDir: dir, prompt, ...(provider === "copilot" && kairosBin !== null ? { kairos: kairosBin } : {}),
+        });
+        let started;
+        try {
+          started = await runner.start({
+            argv: command.argv, cwd: command.cwd,
+            env: qchatProviderEnv(provider, turnEnvironment(options.env, support, kairosBin, scope), executable, candidate.effort),
+            stdinFile, stdoutFile: join(dir, STDOUT_FILE), stderrFile: join(dir, STDERR_FILE),
+          });
+        } catch (error) {
+          if (closed || c.turn?.turn_id !== turnId) return;
+          const message = String((error as Error)?.message ?? error).slice(0, 600);
+          cooldowns.refused(provider);
+          errors.push(message);
+          trace("qchat.provider_failed", { turn_id: turnId, provider, message });
+          continue;
+        }
+        if (closed) {
+          runner.kill(started.pid);
+          return;
+        }
+        if (c.turn?.turn_id !== turnId) {
+          runner.kill(started.pid);
+          store.removeTurn(turnId);
+          return;
+        }
+        c.turn = { ...c.turn, provider, pid: started.pid, executable };
+        save(scope);
+        bump();
+        trace("qchat.turn_started", { turn_id: turnId, provider, mode, kind: c.turn.kind ?? "user", permission });
+        const { code } = await started.exited;
+        if (closed || c.turn?.turn_id !== turnId) return;
+        const reply = collect(provider, turnId, code);
+        if (reply.ok) {
+          cooldowns.answered(provider);
+          finish(scope, turnId, reply);
+          return;
+        }
+        cooldowns.refused(provider);
+        errors.push(reply.error);
+        trace("qchat.provider_failed", { turn_id: turnId, provider, message: reply.error.slice(0, 300) });
+      }
       if (closed || c.turn?.turn_id !== turnId) return;
-      const dir = store.makeTurnDir(turnId);
-      const stdinFile = store.writeTurnFile(turnId, PROMPT_FILE, prompt);
-      if (provider === "copilot") {
-        mkdirSync(join(dir, ".github", "copilot"), { recursive: true });
-        writeFileSync(join(dir, ".github", "copilot", "settings.json"), JSON.stringify({ disableAllHooks: true }), { mode: 0o600 });
-      }
-      const kairos = provider === "copilot" ? options.resolve("kairos") : null;
-      const command = qchatCommand({
-        provider, mode, executable, model: sameProvider ? current.model : null, effort: sameProvider ? current.effort : null,
-        permission: current.permission, cwd, support, turnDir: dir, prompt, ...(kairos === null ? {} : { kairos }),
-      });
-      const started = await runner.start({
-        argv: command.argv, cwd: command.cwd, env: provider === "copilot" ? copilotEnvironment(turnEnvironment(options.env, support, options.resolve("kairos"), scope), executable) : turnEnvironment(options.env, support, options.resolve("kairos"), scope),
-        stdinFile, stdoutFile: join(dir, STDOUT_FILE), stderrFile: join(dir, STDERR_FILE),
-      });
-      if (closed) {
-        runner.kill(started.pid);
-        return;
-      }
-      if (c.turn?.turn_id !== turnId) {
-        runner.kill(started.pid);
-        store.removeTurn(turnId);
-        return;
-      }
-      c.turn = { ...c.turn, pid: started.pid, executable };
-      save(scope);
-      bump();
-      trace("qchat.turn_started", { turn_id: turnId, provider, mode, kind: c.turn.kind ?? "user", permission: current.permission });
-      const { code } = await started.exited;
-      finish(scope, turnId, collect(provider, turnId, code));
+      const lastError = errors.at(-1) ?? "No configured QChat provider could answer.";
+      const finalError = errors.length <= 1 ? lastError : `All configured providers failed (${chain.map((x) => QCHAT_PROVIDER_LABELS[x.provider]).join(" → ")}). Last error: ${lastError}`;
+      finish(scope, turnId, { ok: false, error: finalError.slice(0, 2_000) });
     } catch (error) {
       trace("qchat.turn_failed", { turn_id: turnId, message: String((error as Error)?.message ?? error).slice(0, 300) });
       finish(scope, turnId, { ok: false, error: String((error as Error)?.message ?? error).slice(0, 2_000) });
@@ -855,16 +955,17 @@ export function createQChatService(options: QChatServiceOptions): QChatService {
     if (c.turn !== null) return false;
     const recap = qchatRecap(c.messages);
     append(c, { role: "watch", text: watchNote(items) });
-    const settings = orchestratorSettings(options.settings());
+    const allSettings = options.settings();
+    const chain = planChain("orchestrator", allSettings);
     const turnId = `t${shortId()}${randomBytes(4).toString("hex")}`;
     c.turn = {
-      turn_id: turnId, provider: settings.provider, started_at: iso(), pid: null, executable: null, mode: "orchestrator", kind: "watch",
+      turn_id: turnId, provider: chain[0]!.provider, started_at: iso(), pid: null, executable: null, mode: "orchestrator", kind: "watch",
       analyzing: items.map((i) => ({ task_key: i.task_key, agent_id: i.agent_id, label: agentLabel({ title: i.agent_title, provider: i.provider }), reason: i.reason, attention_id: i.attention_id })),
     };
     lastWatchAt = iso();
     save(scope);
     bump();
-    track(runTurn(scope, turnId, qchatWatchEvent(items), recap, null, items));
+    track(runTurn(scope, turnId, qchatWatchEvent(items), recap, null, items, chain));
     return true;
   }
 
@@ -1007,16 +1108,16 @@ export function createQChatService(options: QChatServiceOptions): QChatService {
       }
       append(c, { role: "user", text, ...(fromAll ? { from: { project_id: null, name: "All" } } : {}) });
       const mode = modeOf(scope);
-      const provider = modeSettings(options.settings(), mode).provider;
+      const chain = planChain(mode, options.settings());
       const turnId = `t${shortId()}${randomBytes(4).toString("hex")}`;
       c.turn = {
-        turn_id: turnId, provider, started_at: iso(), pid: null, executable: null, mode, kind: "user",
+        turn_id: turnId, provider: chain[0]!.provider, started_at: iso(), pid: null, executable: null, mode, kind: "user",
         ...(taskProject === undefined || isAppProject(taskProject) ? {} : { project_id: taskProject }),
         ...(fromAll ? { asked_by_all: { turn_id: conversation(ALL).turn?.turn_id ?? null } } : {}),
       };
       save(scope);
       bump();
-      track(runTurn(scope, turnId, text, recap, shownProject(body)));
+      track(runTurn(scope, turnId, text, recap, shownProject(body), null, chain));
       return state(scope, body);
     },
 

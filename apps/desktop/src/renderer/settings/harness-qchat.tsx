@@ -10,7 +10,7 @@
 import { useEffect, useRef } from "react";
 import {
   AUTO_CLEAR_RANGES, AUTO_CLEAR_UNIT_LABELS, AUTO_CLEAR_UNITS, autoClear, autoClearFromMinutes, autoClearMinutes, autoClearSummary,
-  isQChatColor, qchatModelDefaults, QCHAT_ORCHESTRATOR_COLOR_DEFAULT, QCHAT_ORCHESTRATOR_PERMISSION_DEFAULT, QCHAT_PROVIDER_LABELS, switchAutoClearUnit, type AutoClear, type AutoClearUnit, type QChatMode, type QChatProvider,
+  isQChatColor, isQChatProvider, qchatModelDefaults, QCHAT_ORCHESTRATOR_COLOR_DEFAULT, QCHAT_ORCHESTRATOR_PERMISSION_DEFAULT, QCHAT_PROVIDER_LABELS, QCHAT_PROVIDERS, switchAutoClearUnit, type AutoClear, type AutoClearUnit, type QChatMode, type QChatProvider,
 } from "@kairos/domain/qchat";
 import type { CoreSettings } from "../api/core-agents.js";
 import { PERMISSION_HELP, PERMISSION_LABELS, PROVIDER_PERMISSION_MODES, type PermissionMode } from "../launch-options.js";
@@ -36,8 +36,8 @@ export function autoClearCaption(value: AutoClear): string {
     : `A QChat tab with no new message for ${autoClearSummary(value)} is cleared: its transcript is erased and its session closes. Task chats are never cleared automatically.`;
 }
 
-const QCHAT_PROVIDERS: readonly QChatProvider[] = ["claude", "codex", "copilot"];
-const isProvider = (value: unknown): value is QChatProvider => value === "claude" || value === "codex" || value === "copilot";
+export const KIMI_QCHAT_CAPABILITIES = "Kimi runs non-interactive prompt turns directly; Kimi CLI does not accept separate permission flags with --prompt.";
+export const ORCHESTRATOR_FALLBACK_HELP = "When the Orchestrator's provider hits a usage limit or cannot answer, Kairos automatically switches down the backup chain in Provider order above.";
 
 /** One mode's agent, model, and effort rows on that mode's keys. */
 function ModelRows(props: { ctx: SettingsContext; mode: QChatMode; label: string }) {
@@ -46,7 +46,7 @@ function ModelRows(props: { ctx: SettingsContext; mode: QChatMode; label: string
   const s = ctx.settings as Record<string, unknown> | null;
   const keys = qchatSettingKeys(mode);
   const disabled = ctx.disabled;
-  const provider: QChatProvider = isProvider(s?.[keys.provider]) ? s[keys.provider] as QChatProvider : "claude";
+  const provider: QChatProvider = isQChatProvider(s?.[keys.provider]) ? s[keys.provider] as QChatProvider : "claude";
   // KAI-184: no "Default" choice; an unset key shows the mode's concrete default model and effort.
   const model = typeof s?.[keys.model] === "string" ? s[keys.model] as string : qchatModelDefaults(mode, provider).model;
   const stored = typeof s?.[keys.effort] === "string" ? s[keys.effort] as string : null;
@@ -62,6 +62,7 @@ function ModelRows(props: { ctx: SettingsContext; mode: QChatMode; label: string
   return (
     <>
       {provider === "copilot" ? <SettingCaption>{COPILOT_QCHAT_CAPABILITIES}</SettingCaption> : null}
+      {provider === "kimi" ? <SettingCaption>{KIMI_QCHAT_CAPABILITIES}</SettingCaption> : null}
       <Segmented label={label} value={provider} disabled={disabled}
         choices={QCHAT_PROVIDERS.map((p) => ({ value: p, label: QCHAT_PROVIDER_LABELS[p] }))}
         onChange={(next) => { if (next !== provider) change({ [keys.provider]: next, [keys.model]: null, [keys.effort]: null }); }} />
@@ -104,7 +105,7 @@ export function orchestratorPermission(settings: Record<string, unknown> | null 
 function OrchestratorPermission(props: { ctx: SettingsContext }) {
   const { ctx } = props;
   const s = ctx.settings as Record<string, unknown> | null;
-  const provider: QChatProvider = isProvider(s?.["qchat.orchestrator.provider"]) ? s["qchat.orchestrator.provider"] as QChatProvider : "claude";
+  const provider: QChatProvider = isQChatProvider(s?.["qchat.orchestrator.provider"]) ? s["qchat.orchestrator.provider"] as QChatProvider : "claude";
   const value = orchestratorPermission(s, provider);
   return (
     <SettingRow label="Permissions" detail={qchatPermissionHelp(provider, value)}>
@@ -169,15 +170,16 @@ export function QChatOrchestratorSection(props: { ctx: SettingsContext }) {
   const s = ctx.settings;
   return (
     <SettingsSection title="QChat Orchestrator" detail={ORCHESTRATOR_SECTION_DETAIL}>
-      <QChatPosition />
+      {ctx.otherDevice === undefined ? <QChatPosition /> : null}
       <ModelRows ctx={ctx} mode="orchestrator" label="Orchestrator agent" />
       <OrchestratorPermission ctx={ctx} />
-      {s?.["qchat.orchestrator.provider"] !== "copilot" ? <SettingCaption>{ORCHESTRATOR_PERMISSION_HELP}</SettingCaption> : null}
+      {s?.["qchat.orchestrator.provider"] !== "copilot" && s?.["qchat.orchestrator.provider"] !== "kimi" ? <SettingCaption>{ORCHESTRATOR_PERMISSION_HELP}</SettingCaption> : null}
+      <SettingCaption>{ORCHESTRATOR_FALLBACK_HELP}</SettingCaption>
       <SettingToggle label="Watch agents" badge="Experimental" detail={WATCH_HELP} checked={s?.["qchat.orchestrator.watch"] === true} disabled={ctx.disabled}
         onChange={(next) => ctx.change({ "qchat.orchestrator.watch": next })} />
       <SettingToggle label="Quiet while it watches" badge="Experimental" detail={QUIET_HELP} checked={s?.["qchat.orchestrator.quiet"] !== false} disabled={ctx.disabled}
         onChange={(next) => ctx.change({ "qchat.orchestrator.quiet": next })} />
-      <SettingCaption>When it needs you, it notifies you as Notifications › Orchestrator needs you sets (This {remoteHost()} is on by default).</SettingCaption>
+      <SettingCaption>When it needs you, it notifies you as Notifications › Orchestrator needs you sets ({ctx.otherDevice ?? `This ${remoteHost()}`} is on by default).</SettingCaption>
       <OrchestratorColor ctx={ctx} />
     </SettingsSection>
   );

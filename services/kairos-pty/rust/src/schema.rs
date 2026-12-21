@@ -15,9 +15,31 @@ const FILES: [(&str, &str); 6] = [
 ];
 
 const KEYWORDS: [&str; 25] = [
-    "$schema", "$id", "$defs", "$ref", "$comment", "title", "description", "type", "properties", "required",
-    "additionalProperties", "enum", "const", "minimum", "maximum", "minLength", "maxLength", "pattern", "items",
-    "minItems", "maxItems", "allOf", "anyOf", "oneOf", "propertyNames",
+    "$schema",
+    "$id",
+    "$defs",
+    "$ref",
+    "$comment",
+    "title",
+    "description",
+    "type",
+    "properties",
+    "required",
+    "additionalProperties",
+    "enum",
+    "const",
+    "minimum",
+    "maximum",
+    "minLength",
+    "maxLength",
+    "pattern",
+    "items",
+    "minItems",
+    "maxItems",
+    "allOf",
+    "anyOf",
+    "oneOf",
+    "propertyNames",
 ];
 
 const UUID_PATTERN: &str = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
@@ -63,7 +85,6 @@ impl Schemas {
 
     fn check(&self, schema: &Value, value: &Value, path: &str, file: &str) -> Option<String> {
         let s = match schema {
-            Value::Bool(true) => return None,
             Value::Bool(false) => return Some(format!("{path}: not allowed")),
             Value::Object(map) => map,
             _ => return None,
@@ -88,56 +109,56 @@ impl Schemas {
                 return Some(format!("{path}: expected {}", types.join(" or ")));
             }
         }
-        if let Some(c) = s.get("const") {
-            if !deep_equal(c, value) {
-                return Some(format!("{path}: expected {c}"));
-            }
+        if let Some(c) = s.get("const")
+            && !deep_equal(c, value)
+        {
+            return Some(format!("{path}: expected {c}"));
         }
-        if let Some(Value::Array(options)) = s.get("enum") {
-            if !options.iter().any(|o| deep_equal(o, value)) {
-                return Some(format!("{path}: not one of {}", Value::Array(options.clone())));
-            }
+        if let Some(Value::Array(options)) = s.get("enum")
+            && !options.iter().any(|o| deep_equal(o, value))
+        {
+            return Some(format!("{path}: not one of {}", Value::Array(options.clone())));
         }
         if let Some(n) = value.as_f64() {
-            if let Some(min) = s.get("minimum").and_then(Value::as_f64) {
-                if n < min {
-                    return Some(format!("{path}: below {min}"));
-                }
+            if let Some(min) = s.get("minimum").and_then(Value::as_f64)
+                && n < min
+            {
+                return Some(format!("{path}: below {min}"));
             }
-            if let Some(max) = s.get("maximum").and_then(Value::as_f64) {
-                if n > max {
-                    return Some(format!("{path}: above {max}"));
-                }
+            if let Some(max) = s.get("maximum").and_then(Value::as_f64)
+                && n > max
+            {
+                return Some(format!("{path}: above {max}"));
             }
         }
         if let Value::String(text) = value {
             let length = text.chars().count() as u64;
-            if let Some(min) = s.get("minLength").and_then(Value::as_u64) {
-                if length < min {
-                    return Some(format!("{path}: shorter than {min}"));
-                }
+            if let Some(min) = s.get("minLength").and_then(Value::as_u64)
+                && length < min
+            {
+                return Some(format!("{path}: shorter than {min}"));
             }
-            if let Some(max) = s.get("maxLength").and_then(Value::as_u64) {
-                if length > max {
-                    return Some(format!("{path}: longer than {max}"));
-                }
+            if let Some(max) = s.get("maxLength").and_then(Value::as_u64)
+                && length > max
+            {
+                return Some(format!("{path}: longer than {max}"));
             }
-            if let Some(Value::String(pattern)) = s.get("pattern") {
-                if !pattern_matches(pattern, text) {
-                    return Some(format!("{path}: does not match {pattern}"));
-                }
+            if let Some(Value::String(pattern)) = s.get("pattern")
+                && !pattern_matches(pattern, text)
+            {
+                return Some(format!("{path}: does not match {pattern}"));
             }
         }
         if let Value::Array(items) = value {
-            if let Some(min) = s.get("minItems").and_then(Value::as_u64) {
-                if (items.len() as u64) < min {
-                    return Some(format!("{path}: fewer than {min} items"));
-                }
+            if let Some(min) = s.get("minItems").and_then(Value::as_u64)
+                && (items.len() as u64) < min
+            {
+                return Some(format!("{path}: fewer than {min} items"));
             }
-            if let Some(max) = s.get("maxItems").and_then(Value::as_u64) {
-                if items.len() as u64 > max {
-                    return Some(format!("{path}: more than {max} items"));
-                }
+            if let Some(max) = s.get("maxItems").and_then(Value::as_u64)
+                && items.len() as u64 > max
+            {
+                return Some(format!("{path}: more than {max} items"));
             }
             if let Some(item_schema) = s.get("items") {
                 for (i, item) in items.iter().enumerate() {
@@ -147,10 +168,10 @@ impl Schemas {
                 }
             }
         }
-        if let Value::Object(record) = value {
-            if let Some(e) = self.check_object(s, record, path, file) {
-                return Some(e);
-            }
+        if let Value::Object(record) = value
+            && let Some(e) = self.check_object(s, record, path, file)
+        {
+            return Some(e);
         }
         if let Some(Value::Array(subs)) = s.get("allOf") {
             for sub in subs {
@@ -189,15 +210,15 @@ impl Schemas {
                 if let Some(e) = self.check(sub, child, &child_path, file) {
                     return Some(e);
                 }
-            } else if let Some(extra) = s.get("additionalProperties") {
-                if let Some(e) = self.check(extra, child, &child_path, file) {
-                    return Some(e);
-                }
+            } else if let Some(extra) = s.get("additionalProperties")
+                && let Some(e) = self.check(extra, child, &child_path, file)
+            {
+                return Some(e);
             }
-            if let Some(names) = s.get("propertyNames") {
-                if let Some(e) = self.check(names, &Value::String(name.clone()), &format!("{path}{{{name}}}"), file) {
-                    return Some(e);
-                }
+            if let Some(names) = s.get("propertyNames")
+                && let Some(e) = self.check(names, &Value::String(name.clone()), &format!("{path}{{{name}}}"), file)
+            {
+                return Some(e);
             }
         }
         None
@@ -242,9 +263,7 @@ fn audit(node: &Value, at: &str) -> Result<(), String> {
 fn pattern_matches(pattern: &str, text: &str) -> bool {
     match pattern {
         UUID_PATTERN => crate::frame::is_uuid(text),
-        ERROR_CODE_PATTERN => {
-            text.len() > 2 && text.starts_with("E_") && text[2..].bytes().all(|b| b.is_ascii_uppercase() || b == b'_')
-        }
+        ERROR_CODE_PATTERN => text.len() > 2 && text.starts_with("E_") && text[2..].bytes().all(|b| b.is_ascii_uppercase() || b == b'_'),
         _ => false,
     }
 }
@@ -279,9 +298,7 @@ fn deep_equal(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
         (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| deep_equal(p, q)),
-        (Value::Object(x), Value::Object(y)) => {
-            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| deep_equal(v, w)))
-        }
+        (Value::Object(x), Value::Object(y)) => x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| deep_equal(v, w))),
         _ => a == b,
     }
 }

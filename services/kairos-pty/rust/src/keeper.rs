@@ -80,7 +80,7 @@ pub fn main(_args: &[std::ffi::OsString]) -> ! {
             libc::signal(libc::SIGTTOU, libc::SIG_DFL);
             libc::execv(exe.as_ptr(), argv_ptrs.as_ptr());
             let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::ENOEXEC);
-            libc::write(status_fd, (&errno as *const i32).cast(), std::mem::size_of::<i32>());
+            libc::write(status_fd, (&raw const errno).cast(), size_of::<i32>());
             libc::_exit(127);
         }
         if pid > 0 {
@@ -180,7 +180,7 @@ fn wait_status(pid: i32) -> i32 {
     let mut status: libc::c_int = 0;
     loop {
         // SAFETY: `status` is a valid out pointer.
-        let r = unsafe { libc::waitpid(pid, &mut status, 0) };
+        let r = unsafe { libc::waitpid(pid, &raw mut status, 0) };
         if r == pid {
             return status;
         }
@@ -194,9 +194,8 @@ fn wait_status(pid: i32) -> i32 {
 /// and marks the socket close-on-exec so the command never sees it.
 #[cfg(unix)]
 fn close_inherited_fds() {
-    let open: Vec<i32> = std::fs::read_dir("/dev/fd")
-        .map(|dir| dir.flatten().filter_map(|e| e.file_name().to_str().and_then(|n| n.parse().ok())).collect())
-        .unwrap_or_default();
+    let open: Vec<i32> =
+        std::fs::read_dir("/dev/fd").map(|dir| dir.flatten().filter_map(|e| e.file_name().to_str().and_then(|n| n.parse().ok())).collect()).unwrap_or_default();
     // SAFETY: close and fcntl take plain integers; closing an fd that is already closed is harmless here.
     unsafe {
         for fd in open.into_iter().filter(|fd| *fd > CTL_FD) {

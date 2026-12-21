@@ -6,7 +6,7 @@
 // calls the other host's service. Nothing here touches the live kairosd, the network, or a real Mac.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync, readdirSync, symlinkSync, utimesSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync, rmSync, readdirSync, symlinkSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -329,9 +329,23 @@ test("the FSEvents watcher (not manual) records an editor's save within seconds"
     await service.close();
     await store.close();
   });
+  const reported = [];
+  const hint = service.hint.bind(service);
+  service.hint = (relative) => {
+    reported.push(relative);
+    hint(relative);
+  };
   mkdirSync(join(store.dir, "user"), { recursive: true });
   service.start();
   await service.idle(); // the start scan
+  // macOS may start listening a few milliseconds after start() returns, and reports nothing that was
+  // saved before. So save only once it has reported something: a temp file, which never syncs.
+  for (let i = 0; i < 100 && !reported.includes("user/.probe.tmp"); i += 1) {
+    writeFileSync(join(store.dir, "user", ".probe.tmp"), String(i));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.ok(reported.includes("user/.probe.tmp"), "the watcher listens within 5 seconds");
+  await service.idle(); // the temp file's own events
   writeFileSync(join(store.dir, "user", "data.md"), "- saved by an editor\n");
   const deadline = Date.now() + 10_000;
   let rows = [];
@@ -341,6 +355,7 @@ test("the FSEvents watcher (not manual) records an editor's save within seconds"
     rows = await store.all("SELECT path, size FROM sync_files");
   }
   assert.deepEqual(rows, [{ path: "data.md", size: 21 }]);
+  assert.ok(reported.includes("user/data.md"), "the watcher reported the save itself");
 });
 
 test("L2's onSettings: turning sync.enabled on starts the watcher and a first scan at once", async () => {
@@ -532,6 +547,111 @@ test("R3 m2: Plan.md on one Mac and plan.md on the other are one row; neither te
     const texts = readdirSync(join(h.support, "tasks", key)).map((n) => read(h, `tasks/${key}/${n}`)).sort();
     assert.deepEqual(texts, ["# from A\n", "# from B\n"], `${h.name}: both texts kept (one as a conflict copy)`);
   }
+});
+
+/** Linux disks keep `Plan.md` and `plan.md` apart; a Mac's disk does not, so these cases cannot arise there. */
+const oneNameOneFile = (() => {
+  const dir = mkdtempSync(join(tmpdir(), "kairos-case-"));
+  writeFileSync(join(dir, "a"), "");
+  const same = existsSync(join(dir, "A"));
+  rmSync(dir, { recursive: true });
+  return same ? "this disk treats Plan.md and plan.md as one file" : false;
+})();
+const names = (h, key) => readdirSync(join(h.support, "tasks", key)).sort();
+
+test("KAI-240: one host holds Plan.md and plan.md: one stays, the other becomes a synced conflict copy with one notice", { skip: oneNameOneFile }, async () => {
+  const { a, b, key } = await pair();
+  write(a, `tasks/${key}/Plan.md`, "# capital\n");
+  write(a, `tasks/${key}/plan.md`, "# small\n");
+  await a.service.scan();
+  await a.service.idle();
+  await converge(a, b);
+  for (const h of [a, b]) {
+    const [copy, kept] = names(h, key);
+    assert.match(copy, /^Plan\.conflict-MacBook-\d{4}-\d{2}-\d{2}\.md$/, `${h.name}: the copy`);
+    assert.equal(kept, "plan.md", `${h.name}: the lowercase spelling stays at the path`);
+    assert.equal(names(h, key).length, 2);
+    assert.equal(read(h, `tasks/${key}/${copy}`), "# capital\n");
+    assert.equal(read(h, `tasks/${key}/plan.md`), "# small\n");
+    const conflicts = await h.service.conflicts({});
+    assert.equal(conflicts.length, 1, `${h.name}: one conflict recorded`);
+    assert.deepEqual([conflicts[0].path, conflicts[0].copy_path], ["plan.md", copy]);
+  }
+  const notices = await a.store.all("SELECT summary, notice_json FROM attention WHERE channel = 'sync:files'");
+  assert.equal(notices.length, 1, "one notice, on the host that had both files");
+  assert.match(JSON.stringify(notices[0]), /had both plan\.md and Plan\.md/);
+  // Settled: later passes add nothing.
+  await a.service.scan();
+  await b.service.scan();
+  await converge(a, b);
+  assert.equal(names(a, key).length, 2);
+  assert.equal((await a.service.conflicts({})).length, 1);
+});
+
+test("KAI-240: a second spelling that appears later is set aside by the watcher path; the synced file and its edits stay", { skip: oneNameOneFile }, async () => {
+  const { a, b, key } = await pair();
+  write(a, `tasks/${key}/Plan.md`, "# one\n");
+  await a.service.scan();
+  await converge(a, b);
+  assert.deepEqual(names(b, key), ["Plan.md"], "the other host gets the same spelling");
+  write(b, `tasks/${key}/plan.md`, "# two\n");
+  b.service.hint(`tasks/${key}/plan.md`);
+  await b.service.idle();
+  await converge(a, b);
+  for (const h of [a, b]) {
+    assert.equal(read(h, `tasks/${key}/Plan.md`), "# one\n", `${h.name}: the manifest's spelling keeps the path`);
+    const [copy] = names(h, key).filter((n) => n.startsWith("plan.conflict-"));
+    assert.equal(read(h, `tasks/${key}/${copy}`), "# two\n", `${h.name}: the other text is beside it`);
+  }
+  // Both at once, with the same text: nothing to keep apart, and removing one deletes nothing elsewhere.
+  write(b, `tasks/${key}/plan.md`, "# one\n");
+  await b.service.scan();
+  assert.equal((await b.service.conflicts({})).length, 1);
+  rmSync(join(b.support, `tasks/${key}/plan.md`));
+  b.service.hint(`tasks/${key}/plan.md`);
+  await b.service.idle();
+  await converge(a, b);
+  assert.equal(read(a, `tasks/${key}/Plan.md`), "# one\n");
+  assert.equal(read(b, `tasks/${key}/Plan.md`), "# one\n");
+});
+
+test("KAI-240: a file renamed only in case stays one file when the other host edits or deletes it", { skip: oneNameOneFile }, async () => {
+  const { a, b, key } = await pair();
+  write(a, `tasks/${key}/plan.md`, "# v1\n");
+  await a.service.scan();
+  await converge(a, b);
+  renameSync(join(b.support, `tasks/${key}/plan.md`), join(b.support, `tasks/${key}/PLAN.md`));
+  await b.service.scan();
+  await converge(a, b);
+  assert.deepEqual(names(b, key), ["PLAN.md"], "a rename alone is left as it is");
+  write(a, `tasks/${key}/plan.md`, "# v2, longer\n");
+  await a.service.scan();
+  await converge(a, b);
+  assert.deepEqual(names(b, key), ["plan.md"], "the edit arrives in the same file, not beside it");
+  assert.equal(read(b, `tasks/${key}/plan.md`), "# v2, longer\n");
+  renameSync(join(b.support, `tasks/${key}/plan.md`), join(b.support, `tasks/${key}/PLAN.md`));
+  rmSync(join(a.support, `tasks/${key}/plan.md`));
+  await a.service.scan();
+  await converge(a, b);
+  assert.deepEqual(names(b, key), [], "the delete reaches the renamed file");
+  assert.equal((await b.service.conflicts({})).length, 0);
+});
+
+test("KAI-240: folders that differ in case: files in both sync, and one that never syncs is left alone", { skip: oneNameOneFile }, async () => {
+  const { a, b, key } = await pair();
+  write(a, `tasks/${key}/Evidence/log.md`, "capital\n");
+  write(a, `tasks/${key}/evidence/log.md`, "small\n");
+  write(a, `tasks/${key}/evidence/only.md`, "only\n");
+  write(a, `tasks/${key}/Scratch/note.md`, "synced\n");
+  write(a, `tasks/${key}/scratch/note.md`, "never synced\n");
+  await a.service.scan();
+  await converge(a, b);
+  const texts = (dir) => readdirSync(join(b.support, "tasks", key, dir)).map((n) => read(b, `tasks/${key}/${dir}/${n}`)).sort();
+  assert.deepEqual([...texts("Evidence"), ...texts("evidence")].sort(), ["capital\n", "only\n", "small\n"]);
+  assert.equal(read(b, `tasks/${key}/Scratch/note.md`), "synced\n");
+  assert.equal(read(a, `tasks/${key}/scratch/note.md`), "never synced\n");
+  assert.equal(existsSync(join(b.support, `tasks/${key}/scratch`)), false);
+  assert.equal((await a.service.conflicts({})).length, 1);
 });
 
 test("R3 m3: a large file with a corrupt chunk leaves no file and no temp file; an old orphaned temp file is removed by the scan", async () => {

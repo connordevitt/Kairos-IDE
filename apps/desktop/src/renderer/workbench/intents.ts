@@ -61,12 +61,19 @@ export interface WorkbenchIntents {
   /** KAI-241 addition: opens Review on the project (the title's search). */
   openProject?(projectId: string): void;
   /**
+   * KAI-298 addition: opens the project's full Vault Manager in the file column of Review's project
+   * view (Main branch | Worktree | Docs | Vault beside it).
+   */
+  openProjectVault?(projectId: string): void;
+  /**
    * KAI-121 addition: the user selected a task card; its agent gets the
    * multiplexer's highlight. Highlight only: nothing opens or takes focus.
    * KAI-179: agentId is null when the task has no agent to highlight; Review
    * then shows that task (its Evidence and plan) instead of another task's agent.
    */
   selectTask?(taskId: string, agentId: string | null): void;
+  /** KAI-295 addition: shows a task of any project in the sidebar, and leaves what is open beside it (Settings) alone. */
+  revealTask?(taskId: string): void;
 }
 
 /** Stable identity for a root, for panel IDs and maps. */

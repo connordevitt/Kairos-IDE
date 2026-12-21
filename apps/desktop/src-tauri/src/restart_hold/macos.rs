@@ -21,14 +21,14 @@ use std::time::Instant;
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Imp, NSObject, NSObjectProtocol, Sel};
-use objc2::{define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
+use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSApplicationTerminateReply, NSBackingStoreType, NSPanel, NSProgressIndicator, NSProgressIndicatorStyle, NSTextField,
-    NSWindowStyleMask, NSWorkspace, NSWorkspaceWillPowerOffNotification,
+    NSApplication, NSApplicationTerminateReply, NSBackingStoreType, NSPanel, NSProgressIndicator, NSProgressIndicatorStyle, NSTextField, NSWindowStyleMask,
+    NSWorkspace, NSWorkspaceWillPowerOffNotification,
 };
 use objc2_foundation::{NSAppleEventDescriptor, NSAppleEventManager, NSNotification, NSPoint, NSRect, NSSize, NSString};
 
-use super::{decide, hold_message, log_line, Decision, Reason, HOLD_CAP, KEY_AE_QUIT_REASON, WATCHDOG_SLACK};
+use super::{Decision, HOLD_CAP, KEY_AE_QUIT_REASON, Reason, WATCHDOG_SLACK, decide, hold_message, log_line};
 use crate::lifecycle::support;
 
 struct State {
@@ -118,6 +118,7 @@ define_class!(
 impl Observer {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(());
+        // SAFETY: NSObject's init, on a fresh allocation whose ivars are set.
         unsafe { msg_send![super(this), init] }
     }
 }
@@ -131,6 +132,8 @@ fn logs() -> std::path::PathBuf {
 fn perform(selector: Sel) {
     if let Some(&address) = OBSERVER.get() {
         let observer = address as *const AnyObject;
+        // SAFETY: install leaked the observer (Retained::into_raw), so the address stays valid.
+        // performSelectorOnMainThread: may be called from any thread.
         unsafe {
             let _: () = msg_send![&*observer, performSelectorOnMainThread: selector, withObject: None::<&AnyObject>, waitUntilDone: false];
         }
@@ -145,12 +148,15 @@ fn show_panel(mtm: MainThreadMarker, text: &str) {
             return;
         }
         let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(420.0, 84.0));
-        let panel = NSPanel::initWithContentRect_styleMask_backing_defer(NSPanel::alloc(mtm), rect, NSWindowStyleMask::Titled, NSBackingStoreType::Buffered, false);
+        let panel =
+            NSPanel::initWithContentRect_styleMask_backing_defer(NSPanel::alloc(mtm), rect, NSWindowStyleMask::Titled, NSBackingStoreType::Buffered, false);
+        // SAFETY: the panel is kept in PANEL, so AppKit must not release it on close.
         unsafe { panel.setReleasedWhenClosed(false) };
         panel.setTitle(&NSString::from_str("Kairos"));
         let spinner = NSProgressIndicator::new(mtm);
         spinner.setStyle(NSProgressIndicatorStyle::Spinning);
         spinner.setFrame(NSRect::new(NSPoint::new(20.0, 26.0), NSSize::new(32.0, 32.0)));
+        // SAFETY: any sender is allowed, nil included; this is the main thread (mtm).
         unsafe { spinner.startAnimation(None) };
         let label = NSTextField::labelWithString(&NSString::from_str(text), mtm);
         label.setFrame(NSRect::new(NSPoint::new(64.0, 31.0), NSSize::new(340.0, 22.0)));
@@ -169,6 +175,7 @@ fn current_quit_reason() -> Option<Reason> {
     let event = NSAppleEventManager::sharedAppleEventManager().currentAppleEvent()?;
     // attributeDescriptorForKeyword: is gated on objc2-core-services, which is
     // not an approved crate; AEKeyword is a FourCharCode (u32).
+    // SAFETY: the selector takes one AEKeyword (u32) and returns a descriptor or nil.
     let reason: Option<Retained<NSAppleEventDescriptor>> = unsafe { msg_send![&*event, attributeDescriptorForKeyword: KEY_AE_QUIT_REASON] };
     let reason = reason?;
     super::reason_from_quit_code(reason.enumCodeValue())
@@ -244,11 +251,12 @@ pub fn install() -> Result<(), String> {
     if class.instance_method(selector).is_some() {
         return Err(format!("{} already answers applicationShouldTerminate:", class.name().to_string_lossy()));
     }
-    let imp: Imp = unsafe {
-        std::mem::transmute::<unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> usize, Imp>(should_terminate)
-    };
+    // SAFETY: Imp is the untyped form of the same C ABI function pointer; the runtime calls it
+    // with the types registered below.
+    let imp: Imp = unsafe { std::mem::transmute::<unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> usize, Imp>(should_terminate) };
     // NSUInteger (self, SEL, NSApplication *): "Q@:@" on 64-bit macOS.
-    let added = unsafe { objc2::ffi::class_addMethod(class as *const AnyClass as *mut AnyClass, selector, imp, c"Q@:@".as_ptr()) };
+    // SAFETY: the class is live, the encoding is NUL-terminated, and `imp` matches it.
+    let added = unsafe { objc2::ffi::class_addMethod(std::ptr::from_ref::<AnyClass>(class).cast_mut(), selector, imp, c"Q@:@".as_ptr()) };
     if !added.as_bool() {
         return Err("class_addMethod refused applicationShouldTerminate:".into());
     }
@@ -257,6 +265,7 @@ pub fn install() -> Result<(), String> {
     app.setDelegate(Some(&delegate));
     let observer = Observer::new(mtm);
     let center = NSWorkspace::sharedWorkspace().notificationCenter();
+    // SAFETY: the observer answers powerOff: with one notification argument, and is leaked below.
     unsafe { center.addObserver_selector_name_object(&observer, sel!(powerOff:), Some(NSWorkspaceWillPowerOffNotification), None) };
     let _ = OBSERVER.set(Retained::into_raw(observer) as usize);
     Ok(())

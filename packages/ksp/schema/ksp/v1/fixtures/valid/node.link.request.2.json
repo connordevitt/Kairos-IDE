@@ -1,0 +1,8 @@
+{
+  "type": "node.link",
+  "direction": "request",
+  "body": {
+    "command_id": "01a285c9-d086-742d-8229-068277afc17a",
+    "node": "build-2"
+  }
+}

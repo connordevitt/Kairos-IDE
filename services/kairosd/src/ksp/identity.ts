@@ -21,8 +21,10 @@ export type AgentRow = { agent_id: string; task_id: string; provider: string; pr
   // KAI-125: how the user finished the agent and when (RFC 3339); null while open.
   & Partial<{ resolution: string | null; resolved_at: string | null }>
   // KAI-236: the task role, why, and what the agent has not been told yet.
-  & Partial<{ role: string | null; role_source: string | null; role_notice: string | null }>;
-const AGENT_LABEL_FIELDS = ["title", "description", "revision", "cli", "model", "effort", "activity", "activity_at", "resolution", "resolved_at", "role", "role_source", "role_notice"] as const;
+  & Partial<{ role: string | null; role_source: string | null; role_notice: string | null }>
+  // KAI-307: the cluster node its latest launch named; null when it works on this Mac.
+  & Partial<{ node: string | null }>;
+const AGENT_LABEL_FIELDS = ["title", "description", "revision", "cli", "model", "effort", "activity", "activity_at", "resolution", "resolved_at", "role", "role_source", "role_notice", "node"] as const;
 export type RuntimeKey = { session_id: string; runtime_epoch: number };
 
 export interface IdentitySource {

@@ -38,7 +38,7 @@
 .bg-picker { display: flex; flex-direction: column; gap: 8px; }
 .bg-picker-heading { display: flex; flex-direction: column; gap: 2px; }
 .bg-picker-heading > span { font-size: 13px; font-weight: 600; }
-.bg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; }
+.bg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 8px; }
 .settings-page button.bg-option {
   display: flex; flex-direction: column; gap: 5px; padding: 5px; text-align: left;
   background: transparent; border: 1px solid var(--fq-border); border-radius: var(--fq-radius);
@@ -52,6 +52,12 @@
   display: flex; gap: 6px; height: 64px; padding: 6px; box-sizing: border-box;
   background: var(--fq-bg); border-radius: var(--fq-radius-sm); overflow: hidden;
   border: 1px solid rgba(127, 127, 127, 0.22); color: var(--fq-text);
+  box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.14);
+}
+.bg-preview.blank {
+  background: var(--fq-surface-sunken);
+  align-items: center;
+  justify-content: center;
 }
 /* KAI-223: Liquid Glass's card, its translucent window over a stand-in desktop. */
 .bg-preview.glass {

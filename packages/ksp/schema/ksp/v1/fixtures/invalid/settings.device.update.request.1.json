@@ -1,0 +1,16 @@
+{
+  "type": "settings.device.update",
+  "direction": "request",
+  "body": {
+    "command_id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708193",
+    "device_id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708194",
+    "changes": {
+      "terminal.text_size": 18
+    }
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/changes/terminal.text_size",
+    "keyword": "maximum"
+  }
+}

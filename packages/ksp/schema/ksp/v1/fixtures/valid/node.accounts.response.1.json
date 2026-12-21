@@ -1,0 +1,30 @@
+{
+  "type": "node.accounts",
+  "direction": "response",
+  "body": {
+    "node": "build-2",
+    "reachable": true,
+    "note": null,
+    "accounts": [
+      {
+        "provider": "antigravity",
+        "state": "setup_unfinished",
+        "reason": null,
+        "version": "1.6.0"
+      },
+      {
+        "provider": "claude",
+        "state": "unknown",
+        "reason": "The keychain on build-2 is locked, so the CLI could not read its sign-in over SSH",
+        "version": "2.1.352"
+      },
+      {
+        "provider": "codex",
+        "state": "not_installed",
+        "reason": null,
+        "version": null
+      }
+    ],
+    "observed_at": "2026-12-18T20:00:00.000Z"
+  }
+}

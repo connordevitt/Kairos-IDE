@@ -52,8 +52,13 @@ const WRITES = {
   // fire_at, each named by the schedule's id. Neither carries a stored record's other fields.
   "schedule.add": "create", "schedule.cancel": "action", "schedule.retime": "patch",
   "install.drain": "action",
+  "node.screen.open": "action", // KAI-191: opens an SSH tunnel; stores nothing
+  "node.link": "action", // KAI-191: starts or ends an SSH link; kairosd keeps one flag of its own in nodes.json
+  "peer.link_setup": "action", // KAI-191: unlocks the node's Keychain and turns sync on; stores none of the body
   // ECX-030 (services/kairosd/src/approvals/service.ts): types a key into the agents' open dialogs; stores nothing.
   "approval.answer": "action",
+  // KAI-295 (services/kairosd/src/core-agents/cleaner.ts): start a run; set one flag on the named tasks through task.update.
+  "cleaner.run": "action", "cleaner.decide": "action",
   "project.update": "patch", // KAI-156 lane F: changes only task_prefix (and, with rekey, task keys)
   // KAI-130 QChat (services/kairosd/src/qchat/service.ts): send appends a user message and tab.create
   // makes a tab; stop, clear, tab.close and tab.select act on the chat or tab their IDs name.
@@ -76,8 +81,16 @@ const WRITES = {
   // KAI-193 L5: owner.request relays one request to another Mac; it stores nothing here, and the
   // owner's own row (session.create, task.update, prompt.record) applies its classification there.
   "owner.request": "action",
+  // KAI-306 (services/kairosd/src/remote/store-module.ts): update sets only the settings it names; report
+  // replaces this phone's own values, which only that phone writes, and keeps the closed list's keys alone.
+  "settings.device.update": "patch", "settings.device.report": "action",
   // KAI-193 L5: owner.agent_update runs agent.update's own handler for a peer.
   "owner.agent_update": "action",
+  // KAI-298 vault (services/kairosd/src/vault/service.ts): set keeps the kind, description and value a
+  // request omits, and configure the auto-lock minutes; import_env and request add records; the rest
+  // are transitions named by the project, key or request.
+  "vault.set": "patch", "vault.configure": "patch", "vault.import_env": "create", "vault.request": "create",
+  "vault.delete": "action", "vault.unlock": "action", "vault.lock": "action", "vault.dismiss_request": "action",
 };
 
 test("every Mutation row is classified as create, action, patch or whole, and whole rows are only the ones this suite tests", () => {

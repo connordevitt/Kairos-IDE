@@ -18,13 +18,14 @@
 //   screen. Commands back to the editor are a fixed uc:* list, serialized with
 //   serde_json and evaluated as `window.__eccUiCanvasHandle(<json>)`.
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use serde::Deserialize;
 use tauri::http::{Method, Response, StatusCode};
 use tauri::ipc::Channel;
 
-use crate::preview::{ORIGIN, WEBVIEW_LABEL};
+use crate::preview::{ORIGIN, is_preview, label_for};
 
 /// The in-page editor (ported from Focus Queue's UICanvasEditorScript, MIT from ECC).
 pub const EDITOR_JS: &str = include_str!("../../../../packages/domain/src/canvas-editor.js");
@@ -51,16 +52,7 @@ pub const MAX_MESSAGE_BYTES: usize = 8 * 1024 * 1024;
 pub const CONTENT_CSP: &str = "default-src 'none'; script-src 'unsafe-inline' preview://localhost; style-src 'unsafe-inline' preview://localhost; img-src data: blob: preview://localhost; font-src data: preview://localhost; media-src data: blob:; connect-src preview://localhost; form-action 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'";
 
 /// Messages the editor may send the workbench.
-pub const FROM_EDITOR: &[&str] = &[
-    "uc:ready",
-    "uc:selection",
-    "uc:edits",
-    "uc:status",
-    "uc:toggle-mode",
-    "uc:scroll",
-    "uc:viewport",
-    "uc:export",
-];
+pub const FROM_EDITOR: &[&str] = &["uc:ready", "uc:selection", "uc:edits", "uc:status", "uc:toggle-mode", "uc:scroll", "uc:viewport", "uc:export"];
 
 /// Messages the workbench may send the editor.
 pub const TO_EDITOR: &[&str] = &[
@@ -84,7 +76,7 @@ pub const TO_EDITOR: &[&str] = &[
     "uc:scroll-to",
 ];
 
-/// The canvas on screen: one at a time (the docking caveat, M13 section 9.4).
+/// The canvas on screen: one at a time in each workbench window (the docking caveat, M13 section 9.4).
 pub struct Shown {
     pub key: String,
     pub nonce: String,
@@ -100,16 +92,26 @@ impl Shown {
 
 #[derive(Default)]
 pub struct CanvasState {
-    pub shown: Mutex<Option<Shown>>,
-    /// Held by show, bounds and hide while they move the one webview, so a page closing as another
+    /// By the label of the preview webview that shows it (KAI-330: each window has its own).
+    pub shown: Mutex<HashMap<String, Shown>>,
+    /// Held by show, bounds and hide while they move a preview webview, so a page closing as another
     /// opens (the canvas and a dropped file's tab, KAI-174) never blanks or hides the newer one.
     pub turn: tauri::async_runtime::Mutex<()>,
 }
 
 impl CanvasState {
-    /// Whether the page `key` names is the one on the surface.
-    pub fn shows(&self, key: &str) -> bool {
-        self.shown.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|s| s.key == key)
+    fn shown(&self) -> std::sync::MutexGuard<'_, HashMap<String, Shown>> {
+        self.shown.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Whether the page `key` names is the one on the surface `preview`.
+    pub fn shows(&self, preview: &str, key: &str) -> bool {
+        self.shown().get(preview).is_some_and(|s| s.key == key)
+    }
+
+    /// The workbench window was destroyed, and its preview webview with it.
+    pub fn closed(&self, workbench: &str) {
+        self.shown().remove(&label_for(workbench));
     }
 }
 
@@ -130,11 +132,7 @@ pub fn with_editor(html: &[u8]) -> Vec<u8> {
         .or_else(|| lower.find("<html").and_then(|start| lower[start..].find('>').map(|end| start + end + 1)))
         .unwrap_or_else(|| {
             // After a leading doctype, if any.
-            if lower.trim_start().starts_with("<!doctype") {
-                lower.find('>').map(|end| end + 1).unwrap_or(0)
-            } else {
-                0
-            }
+            if lower.trim_start().starts_with("<!doctype") { lower.find('>').map_or(0, |end| end + 1) } else { 0 }
         });
     let mut out = String::with_capacity(text.len() + tag.len());
     out.push_str(&text[..at]);
@@ -143,6 +141,7 @@ pub fn with_editor(html: &[u8]) -> Vec<u8> {
     out.into_bytes()
 }
 
+#[expect(clippy::expect_used, reason = "every header name and value is a constant of this file")]
 fn response(status: StatusCode, content_type: Option<&str>, body: Vec<u8>) -> Response<Cow<'static, [u8]>> {
     let mut builder = Response::builder()
         .status(status)
@@ -169,7 +168,7 @@ pub enum Relay {
 /// Checks one editor POST: it must come from the preview webview, while a
 /// canvas is on screen, for that page, with a known uc: type.
 pub fn editor_message(webview_label: &str, shown: Option<&Shown>, body: &[u8]) -> Relay {
-    if webview_label != WEBVIEW_LABEL {
+    if !is_preview(webview_label) {
         return Relay::Drop("not the preview webview");
     }
     let Some(shown) = shown else { return Relay::Drop("no canvas on screen") };
@@ -195,29 +194,22 @@ pub fn editor_message(webview_label: &str, shown: Option<&Shown>, body: &[u8]) -
 /// Serves the canvas paths of the preview scheme; None for every other path
 /// (preview.rs then answers as before). Nothing is served unless a canvas is on
 /// screen, and only to the preview webview.
-pub fn serve(
-    webview_label: &str,
-    state: &CanvasState,
-    method: &Method,
-    path: &str,
-    body: &[u8],
-) -> Option<Response<Cow<'static, [u8]>>> {
+pub fn serve(webview_label: &str, state: &CanvasState, method: &Method, path: &str, body: &[u8]) -> Option<Response<Cow<'static, [u8]>>> {
     if path != EDITOR_PATH && path != CHANNEL_PATH && !path.starts_with("/canvas/") {
         return None;
     }
-    let shown = state.shown.lock().unwrap_or_else(|p| p.into_inner());
-    if webview_label != WEBVIEW_LABEL || shown.is_none() {
+    let shown = state.shown();
+    let Some(current) = shown.get(webview_label).filter(|_| is_preview(webview_label)) else {
         return Some(not_found());
-    }
-    let current = shown.as_ref().unwrap();
+    };
     if path == CHANNEL_PATH {
         if method != Method::POST {
             return Some(response(StatusCode::METHOD_NOT_ALLOWED, None, Vec::new()));
         }
-        if let Relay::Forward(message) = editor_message(webview_label, Some(current), body) {
-            if let Some(channel) = &current.channel {
-                let _ = channel.send(message);
-            }
+        if let Relay::Forward(message) = editor_message(webview_label, Some(current), body)
+            && let Some(channel) = &current.channel
+        {
+            let _ = channel.send(message);
         }
         return Some(response(StatusCode::NO_CONTENT, None, Vec::new()));
     }
@@ -264,16 +256,26 @@ impl Bounds {
     /// Finite, non-negative, at most 100,000 px, zoom 0.05 to 4.
     pub fn checked(self) -> Option<Self> {
         let ok = |v: f64| v.is_finite() && (0.0..=100_000.0).contains(&v);
-        (ok(self.x) && ok(self.y) && ok(self.width) && ok(self.height) && self.zoom.is_finite() && (0.05..=4.0).contains(&self.zoom))
-            .then_some(self)
+        (ok(self.x) && ok(self.y) && ok(self.width) && ok(self.height) && self.zoom.is_finite() && (0.05..=4.0).contains(&self.zoom)).then_some(self)
     }
+}
+
+/// How much of the window's content the title bar covers, in points. Tauri's default title bar
+/// style lays the content under the title bar (tauri-runtime-wry: `Visible` sets the full size
+/// content view). `WebKit` then starts the workbench page below the bar, but a child webview is
+/// placed from the top of the content, so it sat that much too high: over the canvas's mode and
+/// edit buttons (KAI-304). 0 in full screen, where the bar is gone. `layout_top` is the top edge
+/// of the part the bar leaves free, measured like `AppKit` does from the bottom.
+pub fn title_bar_height(content_height: f64, layout_top: f64) -> f64 {
+    let covered = content_height - layout_top;
+    if covered.is_finite() { covered.max(0.0) } else { 0.0 }
 }
 
 #[cfg(desktop)]
 pub mod commands {
     //! The workbench-only canvas commands. Async: `Window::add_child` waits on
     //! the main thread, so these must not run on it.
-    use super::*;
+    use super::{Bounds, CanvasState, Channel, MAX_HTML_BYTES, Shown, handle_script, label_for, page_url, valid_key};
     use crate::preview::is_preview_url;
     use crate::security::IpcError;
     use tauri::{LogicalPosition, LogicalSize, Manager, State, Webview, WebviewBuilder, WebviewUrl};
@@ -286,18 +288,38 @@ pub mod commands {
         IpcError { code: "E_PREVIEW", message: format!("{what}: {e}") }
     }
 
+    /// The page's bounds as window bounds: the workbench page starts below the title bar.
+    #[cfg(target_os = "macos")]
+    fn in_window(workbench: &Webview, bounds: Bounds) -> Bounds {
+        use objc2_app_kit::NSWindow;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let asked = workbench.with_webview(move |platform| {
+            // SAFETY: `ns_window()` is the live NSWindow of this webview, and `with_webview` runs
+            // this on the main thread; the reference does not outlive the closure.
+            let window = unsafe { platform.ns_window().cast::<NSWindow>().as_ref() };
+            let height = window.and_then(|window| {
+                let free = window.contentLayoutRect();
+                Some(super::title_bar_height(window.contentView()?.frame().size.height, free.origin.y + free.size.height))
+            });
+            let _ = tx.send(height.unwrap_or(0.0));
+        });
+        let top = if asked.is_ok() { rx.recv().unwrap_or(0.0) } else { 0.0 };
+        Bounds { y: bounds.y + top, ..bounds }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn in_window(_workbench: &Webview, bounds: Bounds) -> Bounds {
+        bounds
+    }
+
     fn place(preview: &Webview, bounds: Bounds) -> Result<(), IpcError> {
-        preview
-            .set_position(LogicalPosition::new(bounds.x, bounds.y))
-            .map_err(|e| failed("position", e))?;
-        preview
-            .set_size(LogicalSize::new(bounds.width.max(1.0), bounds.height.max(1.0)))
-            .map_err(|e| failed("size", e))?;
+        preview.set_position(LogicalPosition::new(bounds.x, bounds.y)).map_err(|e| failed("position", e))?;
+        preview.set_size(LogicalSize::new(bounds.width.max(1.0), bounds.height.max(1.0))).map_err(|e| failed("size", e))?;
         preview.set_zoom(bounds.zoom).map_err(|e| failed("zoom", e))
     }
 
     fn preview_webview(webview: &Webview) -> Option<Webview> {
-        webview.app_handle().get_webview(WEBVIEW_LABEL)
+        webview.app_handle().get_webview(&label_for(webview.label()))
     }
 
     #[tauri::command(rename_all = "snake_case")]
@@ -320,11 +342,13 @@ pub mod commands {
         let _turn = state.turn.lock().await;
         let nonce = format!("{:016x}", rand_nonce());
         let url = {
-            let mut shown = state.shown.lock().unwrap_or_else(|p| p.into_inner());
-            *shown = Some(Shown { key, nonce, html: html.into_bytes(), channel: Some(channel) });
-            page_url(shown.as_ref().unwrap())
+            let page = Shown { key, nonce, html: html.into_bytes(), channel: Some(channel) };
+            let url = page_url(&page);
+            state.shown().insert(label_for(webview.label()), page);
+            url
         };
         let url = tauri::Url::parse(&url).map_err(|e| failed("url", e))?;
+        let bounds = in_window(&webview, bounds);
         let preview = match preview_webview(&webview) {
             Some(preview) => {
                 preview.navigate(url).map_err(|e| failed("navigate", e))?;
@@ -335,8 +359,8 @@ pub mod commands {
                 .add_child(
                     // KAI-083's qualified builder (navigation pinned to the preview origin), plus: a
                     // mockup opens no window and saves no download.
-                    WebviewBuilder::new(WEBVIEW_LABEL, WebviewUrl::CustomProtocol(url))
-                        .on_navigation(|url| is_preview_url(url))
+                    WebviewBuilder::new(label_for(webview.label()), WebviewUrl::CustomProtocol(url))
+                        .on_navigation(is_preview_url)
                         .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Deny)
                         .on_download(|_webview, _event| false),
                     LogicalPosition::new(bounds.x, bounds.y),
@@ -349,32 +373,33 @@ pub mod commands {
     }
 
     #[tauri::command(rename_all = "snake_case")]
-    pub async fn preview_canvas_bounds(webview: Webview, state: State<'_, CanvasState>, bounds: Bounds, visible: bool, key: Option<String>) -> Result<(), IpcError> {
+    pub async fn preview_canvas_bounds(
+        webview: Webview,
+        state: State<'_, CanvasState>,
+        bounds: Bounds,
+        visible: bool,
+        key: Option<String>,
+    ) -> Result<(), IpcError> {
         check(&webview)?;
         let bounds = bounds.checked().ok_or_else(|| IpcError::sender("bounds out of range"))?;
         let _turn = state.turn.lock().await;
         // A panel moves or hides only its own page.
-        if key.is_some_and(|key| !state.shows(&key)) {
+        if key.is_some_and(|key| !state.shows(&label_for(webview.label()), &key)) {
             return Ok(());
         }
         let Some(preview) = preview_webview(&webview) else { return Ok(()) };
         if !visible {
             return preview.hide().map_err(|e| failed("hide", e));
         }
-        place(&preview, bounds)?;
+        place(&preview, in_window(&webview, bounds))?;
         preview.show().map_err(|e| failed("show", e))
     }
 
     #[tauri::command(rename_all = "snake_case")]
-    pub async fn preview_canvas_send(
-        webview: Webview,
-        state: State<'_, CanvasState>,
-        key: String,
-        message: serde_json::Value,
-    ) -> Result<(), IpcError> {
+    pub async fn preview_canvas_send(webview: Webview, state: State<'_, CanvasState>, key: String, message: serde_json::Value) -> Result<(), IpcError> {
         check(&webview)?;
         let script = handle_script(&message).map_err(IpcError::sender)?;
-        if !state.shows(&key) {
+        if !state.shows(&label_for(webview.label()), &key) {
             return Err(IpcError::sender("that canvas is not on screen"));
         }
         let Some(preview) = preview_webview(&webview) else { return Ok(()) };
@@ -385,10 +410,13 @@ pub mod commands {
     pub async fn preview_canvas_hide(webview: Webview, state: State<'_, CanvasState>, key: String) -> Result<(), IpcError> {
         check(&webview)?;
         let _turn = state.turn.lock().await;
-        if state.shows(&key) {
-            *state.shown.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        let label = label_for(webview.label());
+        if state.shows(&label, &key) {
+            state.shown().remove(&label);
             if let Some(preview) = preview_webview(&webview) {
-                let _ = preview.navigate(tauri::Url::parse("preview://localhost/").expect("static URL"));
+                if let Ok(blank) = tauri::Url::parse("preview://localhost/") {
+                    let _ = preview.navigate(blank);
+                }
                 preview.hide().map_err(|e| failed("hide", e))?;
             }
         }
@@ -399,7 +427,7 @@ pub mod commands {
     fn rand_nonce() -> u64 {
         use std::hash::{BuildHasher, Hasher};
         let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-        hasher.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+        hasher.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
         hasher.finish()
     }
 }
@@ -407,13 +435,19 @@ pub mod commands {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::preview::WEBVIEW_LABEL;
 
     fn shown() -> Shown {
-        Shown { key: "0123456789ab".into(), nonce: "00000000000000aa".into(), html: b"<!doctype html><html><head><title>t</title></head><body><h1>Hi</h1></body></html>".to_vec(), channel: None }
+        Shown {
+            key: "0123456789ab".into(),
+            nonce: "00000000000000aa".into(),
+            html: b"<!doctype html><html><head><title>t</title></head><body><h1>Hi</h1></body></html>".to_vec(),
+            channel: None,
+        }
     }
 
     fn state(with: Option<Shown>) -> CanvasState {
-        CanvasState { shown: Mutex::new(with), ..Default::default() }
+        CanvasState { shown: Mutex::new(with.map(|page| (WEBVIEW_LABEL.to_string(), page)).into_iter().collect()), ..Default::default() }
     }
 
     #[test]
@@ -431,6 +465,22 @@ mod tests {
         assert_eq!(serve(WEBVIEW_LABEL, &on, &Method::POST, &page, b"").unwrap().status(), StatusCode::METHOD_NOT_ALLOWED);
     }
 
+    /// KAI-330: a canvas in one window neither serves nor hides the other window's.
+    #[test]
+    fn each_window_shows_its_own_canvas() {
+        let both = state(Some(shown()));
+        let other = Shown { key: "ba9876543210".into(), ..shown() };
+        let other_page = other.page_path();
+        both.shown().insert(label_for("workbench-2"), other);
+        assert!(both.shows("preview", "0123456789ab") && both.shows("preview-2", "ba9876543210"));
+        assert!(!both.shows("preview", "ba9876543210"));
+        assert_eq!(serve("preview-2", &both, &Method::GET, &other_page, b"").unwrap().status(), StatusCode::OK);
+        assert_eq!(serve("preview", &both, &Method::GET, &other_page, b"").unwrap().status(), StatusCode::NOT_FOUND);
+        both.closed("workbench-2");
+        assert_eq!(serve("preview-2", &both, &Method::GET, &other_page, b"").unwrap().status(), StatusCode::NOT_FOUND);
+        assert!(both.shows("preview", "0123456789ab"), "the first window keeps its canvas");
+    }
+
     #[test]
     fn canvas_responses_carry_the_content_csp() {
         let on = state(Some(shown()));
@@ -440,7 +490,16 @@ mod tests {
             assert_eq!(r.headers()["Cache-Control"], "no-store");
         }
         // No network, no frames, no forms, no plugins, no base rewrite.
-        for directive in ["default-src 'none'", "connect-src preview://localhost;", "form-action 'none'", "frame-src 'none'", "child-src 'none'", "object-src 'none'", "base-uri 'none'", "worker-src 'none'"] {
+        for directive in [
+            "default-src 'none'",
+            "connect-src preview://localhost;",
+            "form-action 'none'",
+            "frame-src 'none'",
+            "child-src 'none'",
+            "object-src 'none'",
+            "base-uri 'none'",
+            "worker-src 'none'",
+        ] {
             assert!(CONTENT_CSP.contains(directive), "{directive}");
         }
         assert!(!CONTENT_CSP.contains("http"), "no web origin is reachable");
@@ -452,7 +511,10 @@ mod tests {
         let out = String::from_utf8(with_editor(&shown().html)).unwrap();
         assert!(out.starts_with("<!doctype html><html><head><script src=\"/__kairos/editor.js\"></script><title>"), "{out}");
         assert_eq!(String::from_utf8(with_editor(b"<h1>bare</h1>")).unwrap(), "<script src=\"/__kairos/editor.js\"></script><h1>bare</h1>");
-        assert_eq!(String::from_utf8(with_editor(b"<!DOCTYPE html><h1>x</h1>")).unwrap(), "<!DOCTYPE html><script src=\"/__kairos/editor.js\"></script><h1>x</h1>");
+        assert_eq!(
+            String::from_utf8(with_editor(b"<!DOCTYPE html><h1>x</h1>")).unwrap(),
+            "<!DOCTYPE html><script src=\"/__kairos/editor.js\"></script><h1>x</h1>"
+        );
         assert!(String::from_utf8(with_editor(b"<HTML lang=en><HEAD data-x=1><p>")).unwrap().contains("<HEAD data-x=1><script src"));
     }
 
@@ -463,13 +525,16 @@ mod tests {
         let msg = |t: &str, p: &str| format!("{{\"type\":\"{t}\",\"page\":\"{p}\",\"edits\":[]}}").into_bytes();
         match editor_message(WEBVIEW_LABEL, Some(&s), &msg("uc:edits", &page)) {
             Relay::Forward(v) => assert_eq!(v["key"], "0123456789ab"),
-            other => panic!("{other:?}"),
+            Relay::Drop(why) => panic!("dropped: {why}"),
         }
         assert_eq!(editor_message("workbench", Some(&s), &msg("uc:edits", &page)), Relay::Drop("not the preview webview"));
         assert_eq!(editor_message(WEBVIEW_LABEL, None, &msg("uc:edits", &page)), Relay::Drop("no canvas on screen"));
         assert_eq!(editor_message(WEBVIEW_LABEL, Some(&s), &msg("uc:set-mode", &page)), Relay::Drop("unknown type"), "a host command is not an editor message");
         assert_eq!(editor_message(WEBVIEW_LABEL, Some(&s), &msg("ksp_open", &page)), Relay::Drop("unknown type"));
-        assert_eq!(editor_message(WEBVIEW_LABEL, Some(&s), &msg("uc:edits", "/canvas/0123456789ab/old/index.html")), Relay::Drop("from a page no longer on screen"));
+        assert_eq!(
+            editor_message(WEBVIEW_LABEL, Some(&s), &msg("uc:edits", "/canvas/0123456789ab/old/index.html")),
+            Relay::Drop("from a page no longer on screen")
+        );
         assert_eq!(editor_message(WEBVIEW_LABEL, Some(&s), b"[1]"), Relay::Drop("not a JSON object"));
         assert_eq!(editor_message(WEBVIEW_LABEL, Some(&s), &vec![b' '; MAX_MESSAGE_BYTES + 1]), Relay::Drop("message too large"));
         let on = state(Some(shown()));
@@ -502,6 +567,15 @@ mod tests {
     }
 
     #[test]
+    fn the_title_bar_pushes_the_page_down_and_full_screen_does_not() {
+        // A window 800 points tall whose page measured 768 (KAI-304's native run).
+        assert!((title_bar_height(800.0, 768.0) - 32.0).abs() < f64::EPSILON);
+        assert!(title_bar_height(800.0, 800.0).abs() < f64::EPSILON, "full screen: no title bar");
+        assert!(title_bar_height(800.0, 832.0).abs() < f64::EPSILON, "never above the window");
+        assert!(title_bar_height(f64::NAN, 768.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
     fn keys_bounds_and_the_canvas_capability() {
         assert!(valid_key("0123456789ab"));
         for bad in ["0123456789AB", "0123456789a", "../../../etc", "0123456789abc", "g123456789ab"] {
@@ -513,7 +587,7 @@ mod tests {
         assert!(Bounds { width: f64::NAN, ..b }.checked().is_none());
         assert!(Bounds { x: -1.0, ..b }.checked().is_none());
         let capability: serde_json::Value = serde_json::from_str(WORKBENCH_CANVAS_CAPABILITY).unwrap();
-        assert_eq!(capability["webviews"], serde_json::json!(["workbench"]), "only the workbench may drive the canvas");
+        assert_eq!(capability["webviews"], serde_json::json!(["workbench", "workbench-*"]), "only the workbench windows may drive the canvas");
         assert!(capability.get("windows").is_none(), "a window grant would cover the preview child webview");
         assert!(capability.get("remote").is_none());
         assert_eq!(

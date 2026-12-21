@@ -66,14 +66,14 @@ fn the_suspend_deadline_fits_inside_the_hold_cap() {
     assert_eq!(suspend_deadline_ms(HOLD_CAP), SUSPEND_DEADLINE_MS);
     assert_eq!(suspend_deadline_ms(Duration::from_millis(6_000)), 5_000);
     assert_eq!(suspend_deadline_ms(Duration::from_millis(200)), 1_000, "never below lane 2's minimum");
-    assert!(HOLD_CAP >= Duration::from_millis(SUSPEND_DEADLINE_MS) + crate::ksp::HELLO_TIMEOUT);
+    assert!(HOLD_CAP >= Duration::from_millis(SUSPEND_DEADLINE_MS) + ksp::HELLO_TIMEOUT);
     assert!(HOLD_CAP <= Duration::from_secs(15), "a restart is held at most about 10 s plus the handshake");
 }
 
 #[test]
 fn command_ids_are_canonical_uuid_v7() {
     let id = uuid_v7();
-    assert!(crate::ksp::frame::is_uuid(&id), "{id}");
+    assert!(ksp::frame::is_uuid(&id), "{id}");
     assert_eq!(&id[14..15], "7");
     assert!(matches!(&id[19..20], "8" | "9" | "a" | "b"), "{id}");
     assert_ne!(uuid_v7(), id);
@@ -160,7 +160,7 @@ fn a_silent_kairosd_cannot_hold_past_the_deadline() {
 /// A support folder with a token and a listening socket. The path stays short:
 /// a Unix socket path is at most 104 bytes on macOS.
 #[cfg(unix)]
-fn fake_endpoint() -> (std::path::PathBuf, crate::lifecycle::support::Endpoint, std::os::unix::net::UnixListener) {
+fn fake_endpoint() -> (std::path::PathBuf, Endpoint, std::os::unix::net::UnixListener) {
     let dir = std::path::PathBuf::from("/tmp").join(format!("kh-{}", &uuid_v7()[24..]));
     std::fs::create_dir_all(dir.join("run")).unwrap();
     let socket = dir.join("k.sock");
@@ -183,8 +183,8 @@ fn fake_endpoint() -> (std::path::PathBuf, crate::lifecycle::support::Endpoint, 
 #[cfg(unix)]
 #[test]
 fn the_client_counts_every_page_then_suspends() {
-    use std::io::{Read, Write};
     use crate::ksp::frame;
+    use std::io::{Read, Write};
     let (dir, endpoint, listener) = fake_endpoint();
     let server = std::thread::spawn(move || {
         let (mut peer, _) = listener.accept().unwrap();

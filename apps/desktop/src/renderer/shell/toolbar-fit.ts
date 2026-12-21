@@ -47,6 +47,12 @@ function overflows(bar: HTMLElement): boolean {
 export function fitToolbar(bar: HTMLElement): void {
   const apply = (steps: readonly FitStep[]) => { bar.dataset["fit"] = steps.join(" "); };
   apply(stepsToFit((steps) => { apply(steps); return !overflows(bar); }));
+  // The control that had the keyboard focus may be hidden now: the one that stands in for it gets the focus.
+  const focused = document.activeElement;
+  if (focused === null || !bar.contains(focused) || focused.getClientRects().length > 0) return;
+  const within = (selector: string) => focused.closest(selector) !== null;
+  const standIn = within(".wb-mode-menu") ? ".wb-segmented [aria-checked=true]" : within(".wb-segmented") ? ".wb-mode-menu button" : within(".toolbar-more") ? "[data-fit-hide=reset]" : ".toolbar-more button";
+  bar.querySelector<HTMLElement>(standIn)?.focus({ preventScroll: true });
 }
 
 /** Fits the bar before it is first painted, and again when its width, its content or the fonts change. */

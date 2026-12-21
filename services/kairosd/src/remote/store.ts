@@ -4,10 +4,11 @@
 import { kspError } from "@kairos/ksp/ksp";
 import { STORAGE_CODES, UUID_V7, type ApplyOutcome, type CommandMeta, type CommandOutcome } from "@kairos/storage";
 import { failWith } from "../ksp/handlers.js";
-import { receipted, type Receipt } from "../ksp/receipted.js";
+import { mappedStorageError, receipted, type Receipt } from "../ksp/receipted.js";
 import { codeHash, newPairingCode, normalizeCode } from "./crypto.js";
 import { deviceOf, settingsOf, type Access, type DeviceRecord, type ProjectScope, type Settings } from "./views.js";
-import type { DeviceRow, OfferRow, PairOutcome, SettingsRow } from "./store-module.js";
+import { pickDeviceSettings, type DeviceSettingValues } from "@kairos/domain/device-settings";
+import type { DeviceRow, DeviceSettingsRow, OfferRow, PendingSetting, PairOutcome, SettingsRow } from "./store-module.js";
 
 export { deviceOf, deviceView, settingsOf, type Access, type DeviceRecord, type DeviceView, type ProjectScope, type Settings } from "./views.js";
 
@@ -27,6 +28,28 @@ function scopeOf(value: unknown): ProjectScope {
   if (value === "all") return "all";
   if (Array.isArray(value) && value.length > 0 && value.every((id) => typeof id === "string" && UUID_V7.test(id))) return [...new Set(value as string[])].sort();
   return reject('project_scope must be "all" or a non-empty list of project UUIDv7s');
+}
+
+/** KAI-306: what the Mac knows of one phone's own settings. `reported_at` null: the phone never reported any. */
+export type DeviceSettingsRecord = {
+  device_id: string;
+  reported_at: string | null;
+  values: DeviceSettingValues;
+  /** The Mac's changes the phone has not confirmed yet. */
+  pending: { key: string; value: unknown; set_at: string }[];
+  revision: number;
+};
+
+function settingsRecord(deviceId: string, row: DeviceSettingsRow | null): DeviceSettingsRecord {
+  if (row === null) return { device_id: deviceId, reported_at: null, values: {}, pending: [], revision: 0 };
+  const pending = JSON.parse(row.pending_json) as Record<string, PendingSetting>;
+  return {
+    device_id: deviceId,
+    reported_at: row.reported_at,
+    values: JSON.parse(row.reported_json) as DeviceSettingValues,
+    pending: Object.entries(pending).map(([key, change]) => ({ key, value: change.value, set_at: new Date(change.set_at).toISOString() })),
+    revision: row.revision,
+  };
 }
 
 export type PairBeginResult = { offer_id: string; code: string; pair_url: string; expires_at: string; receipt: Receipt };
@@ -102,6 +125,47 @@ export class RemoteStore {
   async revoke(body: Record<string, unknown>, role: string): Promise<{ device: DeviceRecord; receipt: Receipt }> {
     const { result, receipt } = await this.#receipted<DeviceRow>("device.revoke", body, ["device_id", "reason"], role, (b) => b);
     return { device: deviceOf(result), receipt };
+  }
+
+  // ---- A phone's own settings (KAI-306) ----
+
+  async #live(deviceId: string): Promise<DeviceRecord> {
+    const device = await this.device(deviceId);
+    if (device === null) return failWith(kspError("E_NOT_FOUND", "no device with that device_id"));
+    if (device.revoked_at !== null) return failWith(kspError("E_DEVICE_REVOKED", "this device was revoked", { device_id: deviceId }));
+    return device;
+  }
+
+  async deviceSettings(deviceId: string): Promise<DeviceSettingsRecord> {
+    await this.#live(deviceId);
+    return settingsRecord(deviceId, await this.#storage.query<DeviceSettingsRow | null>("device.settings", { device_id: deviceId }));
+  }
+
+  async updateDeviceSettings(body: Record<string, unknown>, role: string): Promise<{ record: DeviceSettingsRecord; receipt: Receipt }> {
+    const { values, problem } = pickDeviceSettings(body["changes"]);
+    if (problem !== null) return reject(problem);
+    if (Object.keys(values).length === 0) return reject("changes must name at least one known device setting");
+    const { receipt } = await receipted<{ device_id: string; revision: number }>(this.#storage, {
+      type: "settings.device.update", handler: "device.settings_update", raw: { ...body, changes: values }, fields: ["device_id", "changes"], role,
+      receiptQuery: "remote.receipt", now: this.#now, codes: STORAGE_CODES,
+    });
+    return { record: await this.deviceSettings(body["device_id"] as string), receipt };
+  }
+
+  /** A phone's report of its own settings. Repeating one changes nothing, so it keeps no receipt (and no copy of the values). */
+  async reportDeviceSettings(deviceId: string, body: Record<string, unknown>): Promise<{ record: DeviceSettingsRecord; changed: boolean }> {
+    const { values, problem } = pickDeviceSettings(body["values"]);
+    if (problem !== null) return reject(problem);
+    // Read the clock on arrival: a write that waits its turn must not make the phone's change look newer.
+    const received = this.#now();
+    const changedAt = Object.fromEntries(((body["changed"] as { key: string; age_ms: number }[] | undefined) ?? []).map((c) => [c.key, received - c.age_ms]));
+    try {
+      const { result } = await this.#storage.apply("device.settings_report", { device_id: deviceId, values, changed_at: changedAt, applied_revision: body["applied_revision"] ?? null });
+      const { row, changed } = result as { row: DeviceSettingsRow; changed: boolean };
+      return { record: settingsRecord(deviceId, row), changed };
+    } catch (error) {
+      return mappedStorageError(error, STORAGE_CODES);
+    }
   }
 
   /** POST /api/pair, after the gateway's filters and rate limits. */

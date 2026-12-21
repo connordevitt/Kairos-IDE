@@ -1,0 +1,13 @@
+{
+  "type": "project.repositories",
+  "direction": "response",
+  "body": {
+    "project_id": "0193a0c0-0000-7000-8000-000000000001",
+    "repositories": []
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/folder",
+    "keyword": "required"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "type": "settings.changed",
+  "direction": "event",
+  "body": {
+    "settings": {
+      "capture.enabled": true,
+      "capture.store_user_prompts": true,
+      "placement.enabled": true,
+      "activity.enabled": true,
+      "placement.provider": "claude",
+      "placement.model": null,
+      "placement.effort": null,
+      "extraction.provider": null,
+      "extraction.model": null,
+      "extraction.effort": null,
+      "appearance.theme": "neon"
+    },
+    "malformed": false
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/settings/appearance.theme",
+    "keyword": "enum"
+  }
+}

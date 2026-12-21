@@ -20,7 +20,9 @@
 //
 // Output: <out>/Kairos.app, <out>/Kairos_<version>_aarch64.dmg, with --drill
 // <out>/Kairos.app.tar.gz and .sig, and <out>/build-record.json.
-// Usage: node apps/desktop/scripts/package-mac.mjs --version <v> [--out <dir>] [--drill] [--features <list>] [--host <file>]
+// The version comes from the Git tags (scripts/version.mjs). Only a drill may type one: install scripts
+// saved before KAI-290 still pass their own next 0.0.x, which sorts below what is installed.
+// Usage: node apps/desktop/scripts/package-mac.mjs [--out <dir>] [--drill [--version <v>]] [--features <list>] [--host <file>]
 // The signing identity comes from KAIROS_MAC_IDENTITY ("-", ad hoc, by default).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -29,6 +31,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { assembleRealRuntime } from "./assemble-daemon-payload.mjs";
+import { repoVersion } from "../../../scripts/version.mjs";
 
 const desktopDir = fileURLToPath(new URL("..", import.meta.url));
 const repoRoot = join(desktopDir, "..", "..");
@@ -81,12 +84,13 @@ export function verifyPayload(daemon) {
   return { files: manifest.files.length, version: manifest.version, sourceCommit: manifest.source_commit, problems };
 }
 
-function parse(argv) {
+export function parse(argv) {
   const value = (flag) => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : undefined);
-  const options = { version: value("--version"), out: value("--out"), drill: argv.includes("--drill"), features: value("--features"), host: value("--host") };
-  if (!options.version || !/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(options.version)) {
-    throw new Error("usage: package-mac.mjs --version <semver> [--out <dir>] [--drill] [--features <list>] [--host <file>]");
+  const options = { version: (argv.includes("--drill") && value("--version")) || repoVersion(repoRoot).version, out: value("--out"), drill: argv.includes("--drill"), features: value("--features"), host: value("--host") };
+  if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(options.version)) {
+    throw new Error("usage: package-mac.mjs [--out <dir>] [--drill --version <semver>] [--features <list>] [--host <file>]");
   }
+  if (value("--version") && value("--version") !== options.version) console.error(`package-mac: --version ${value("--version")} is ignored; the Git tags give ${options.version}`);
   options.out = resolve(options.out ?? join(desktopDir, "release", options.version));
   return options;
 }
@@ -105,7 +109,7 @@ async function tauri({ version, out, drill, features, host }) {
   writeFileSync(configFile, JSON.stringify(buildConfig({ version, drill, pubkey: keys?.publicKey() })));
   const bundleDir = join(TARGET_DIR, "release", "bundle");
   rmSync(bundleDir, { recursive: true, force: true });
-  const env = tauriBuildEnv({ version, targetDir: TARGET_DIR, signingEnv: keys ? keys.signingEnv() : {} });
+  const env = tauriBuildEnv({ version: manifest.version, targetDir: TARGET_DIR, signingEnv: keys ? keys.signingEnv() : {} });
   try {
     run("pnpm", ["exec", "tauri", "build", "--bundles", "app,dmg", "--config", configFile, ...(featureList.length ? ["--features", featureList.join(",")] : [])], desktopDir, env);
   } finally {

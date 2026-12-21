@@ -1,0 +1,23 @@
+{
+  "type": "settings.device.get",
+  "direction": "response",
+  "body": {
+    "device_id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708194",
+    "connected": false,
+    "reported_at": "2026-12-18T12:00:00.000Z",
+    "values": {
+      "terminal.line_breaks": "wrap",
+      "terminal.text_size": 13,
+      "terminal.gpu": true,
+      "appearance.separate": false
+    },
+    "pending": [
+      {
+        "key": "terminal.text_size",
+        "value": 15,
+        "set_at": "2026-12-18T12:00:00.000Z"
+      }
+    ],
+    "revision": 1
+  }
+}

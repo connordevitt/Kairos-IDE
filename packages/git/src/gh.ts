@@ -2,12 +2,16 @@
 // and opens or reads the pull request for an agent branch. `gh` keeps its own credentials (its
 // config or the OS keyring); Kairos never reads, prints, passes, or stores a token. Output is
 // parsed only from `--json`, and stderr is redacted before it can reach a log or an error.
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import { GitError, redactStderr, STDERR_KEEP_BYTES } from "./errors.js";
 
 export const GH_TIMEOUT_MS = 60_000;
+/** A clone downloads a whole repository, so the 60 s of an API call would cut it on a slow link. */
+export const GH_CLONE_TIMEOUT_MS = 30 * 60_000;
+/** After SIGTERM, how long a cut clone's processes get before SIGKILL. */
+const CLONE_KILL_GRACE_MS = 3_000;
 
 /** Variables that keep `gh` non-interactive and its output plain; never a credential. */
 export const GH_QUIET_ENV: Readonly<Record<string, string>> = {
@@ -134,6 +138,57 @@ export class Gh {
     });
   }
 
+  /**
+   * Runs gh with the processes it starts in their own process group. Ending gh alone leaves its
+   * `git clone` writing into the folder, so a timeout or an abort ends the whole group, and this
+   * resolves only when none of them holds the output pipe any more.
+   */
+  #runGroup(args: string[], options: { cwd: string; timeoutMs: number; signal?: AbortSignal | undefined }): Promise<GhRun & { aborted: boolean }> {
+    this.#onRun?.(args);
+    return new Promise((resolve, reject) => {
+      const group = process.platform !== "win32";
+      const child = spawn(this.ghPath, args, { cwd: options.cwd, env: this.#env, stdio: ["ignore", "pipe", "pipe"], detached: group, windowsHide: true });
+      let stderr = "";
+      let stdout = "";
+      let timedOut = false;
+      let aborted = false;
+      let killer: NodeJS.Timeout | null = null;
+      const signalAll = (signal: NodeJS.Signals) => {
+        try {
+          if (group && child.pid !== undefined) process.kill(-child.pid, signal);
+          else child.kill(signal);
+        } catch {
+          /* already gone */
+        }
+      };
+      const end = () => {
+        if (killer !== null) return;
+        signalAll("SIGTERM");
+        killer = setTimeout(() => signalAll("SIGKILL"), CLONE_KILL_GRACE_MS);
+      };
+      const timer = setTimeout(() => { timedOut = true; end(); }, options.timeoutMs);
+      const onAbort = () => { aborted = true; end(); };
+      if (options.signal?.aborted) onAbort();
+      else options.signal?.addEventListener("abort", onAbort, { once: true });
+      const done = () => {
+        clearTimeout(timer);
+        if (killer !== null) clearTimeout(killer);
+        options.signal?.removeEventListener("abort", onAbort);
+      };
+      // Progress can be long: keep the end, where git and gh say why they failed.
+      child.stdout.setEncoding("utf8").on("data", (text: string) => { stdout = (stdout + text).slice(-STDERR_KEEP_BYTES); });
+      child.stderr.setEncoding("utf8").on("data", (text: string) => { stderr = (stderr + text).slice(-STDERR_KEEP_BYTES); });
+      child.on("error", (error: NodeJS.ErrnoException) => {
+        done();
+        reject(error.code === "ENOENT" ? new GitError("E_GH_MISSING", `gh is not installed at ${this.ghPath}`) : error);
+      });
+      child.on("close", (code) => {
+        done();
+        resolve({ code, stdout, stderr: redactSecrets(stderr), timedOut, aborted });
+      });
+    });
+  }
+
   #failed(what: string, run: GhRun): GitError {
     return new GitError("E_GH_FAILED", `gh ${what} ${run.timedOut ? "timed out" : `exited ${String(run.code)}`}`, { exit_code: run.code, error_class: run.timedOut ? "timeout" : "exit", stderr: run.stderr });
   }
@@ -178,9 +233,10 @@ export class Gh {
    * stderr is redacted; E_GH_AUTH when signed out, E_GH_FAILED (with `not_found` true when GitHub
    * answers that the repository does not exist or is not visible to this account) otherwise.
    */
-  async repoClone(cwd: string, repo: string, path: string): Promise<void> {
-    const run = await this.run(["repo", "clone", repo, path], { cwd });
+  async repoClone(cwd: string, repo: string, path: string, options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<void> {
+    const run = await this.#runGroup(["repo", "clone", repo, path], { cwd, timeoutMs: options.timeoutMs ?? GH_CLONE_TIMEOUT_MS, signal: options.signal });
     if (run.code === 0) return;
+    if (run.aborted) throw new GitError("E_GH_FAILED", "gh repo clone was stopped", { error_class: "aborted" });
     if (!run.timedOut && (run.code === 4 || /gh auth login|not logged in/i.test(run.stderr))) throw new GitError("E_GH_AUTH", "gh is not logged in; run gh auth login", { exit_code: run.code });
     const notFound = /could not resolve to a repository|repository not found|not found|HTTP 404/i.test(run.stderr);
     const failed = this.#failed("repo clone", run);

@@ -435,8 +435,8 @@ test("project.setup in an existing folder with a remote: documents, context, PRD
   assert.equal(statSync(join(dir, "development.json")).mode & 0o777, 0o600);
   const [project] = await f.store.all("SELECT name, task_prefix FROM projects WHERE id = ?", request.project_id);
   assert.deepEqual(project, { name: "Example project", task_prefix: "EXP" });
-  const repos = await f.store.all("SELECT r.id, r.primary_path, r.integration_ref FROM project_repositories pr JOIN repositories r ON r.id = pr.repository_id WHERE pr.project_id = ?", request.project_id);
-  assert.deepEqual(repos, [{ id: done.repository_id, primary_path: realpathSync(folder), integration_ref: "refs/heads/trunk" }]);
+  const repos = await f.store.all("SELECT r.id, r.primary_path, r.integration_ref, r.origin_url FROM project_repositories pr JOIN repositories r ON r.id = pr.repository_id WHERE pr.project_id = ?", request.project_id);
+  assert.deepEqual(repos, [{ id: done.repository_id, primary_path: realpathSync(folder), integration_ref: "refs/heads/trunk", origin_url: "github.com/example/product" }]);
   // The same command_id replays the receipt and writes nothing new.
   const replay = await f.call("project.setup", { command_id: commandId, draft: request });
   assert.equal(replay.receipt.replayed, true);

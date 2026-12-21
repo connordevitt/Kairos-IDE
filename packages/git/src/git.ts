@@ -8,6 +8,8 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { GitError, redactStderr } from "./errors.js";
+import { normalizeOriginUrl } from "./origin-url.js";
+import { nativePath, samePath } from "./paths.js";
 import { parseStatusV2, parseWorktreeList, type StatusSummary, type WorktreeEntry } from "./porcelain.js";
 
 /** Section 4.2 `[Proposed]`: worktree list -z and rev-parse --path-format need at least this. */
@@ -255,7 +257,7 @@ export class Git {
     const [toplevel, commonDir, gitDir] = dirs.stdout.split("\n");
     if (!toplevel || !commonDir || !gitDir) throw this.#failed("rev-parse", dirs);
     const head = await this.run(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], { cwd: path, read: true });
-    return { toplevel, commonDir, gitDir, head: head.code === 0 ? head.stdout.trim() : null };
+    return { toplevel: nativePath(toplevel), commonDir: nativePath(commonDir), gitDir: nativePath(gitDir), head: head.code === 0 ? head.stdout.trim() : null };
   }
 
   /** The admin directory and common directory Git reports at a worktree path (section 2: always asked, never derived). */
@@ -264,14 +266,21 @@ export class Git {
     const run = await this.run(["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"], { cwd: path, read: true });
     if (run.code !== 0) return null;
     const [gitDir, commonDir] = run.stdout.split("\n");
-    return gitDir && commonDir ? { gitDir, commonDir } : null;
+    return gitDir && commonDir ? { gitDir: nativePath(gitDir), commonDir: nativePath(commonDir) } : null;
+  }
+
+  /** The normalized key of the repository's `origin` remote (origin-url.ts); null without one, and on any failure. */
+  async originKey(cwd: string): Promise<string | null> {
+    const run = await this.run(["config", "--get", "remote.origin.url"], { cwd, read: true }).catch(() => null);
+    return run === null || run.code !== 0 ? null : normalizeOriginUrl(run.stdout);
   }
 
   async worktreeList(commonDir: string): Promise<WorktreeEntry[]> {
     assertAbsolute(commonDir, "common_dir");
     const run = await this.run(["worktree", "list", "--porcelain", "-z"], { cwd: commonDir, read: true });
     if (run.code !== 0) throw this.#failed("worktree list", run);
-    return parseWorktreeList(run.stdout);
+    // Git prints forward slashes on every system; callers compare against Node's spelling.
+    return parseWorktreeList(run.stdout).map((w) => ({ ...w, path: nativePath(w.path) }));
   }
 
   /** Null when the ref does not resolve to a commit. */
@@ -510,7 +519,7 @@ export class Git {
   async worktreeMove(repo: { primary: string; commonDir: string }, from: string, to: string): Promise<void> {
     assertAbsolute(from, "from");
     assertAbsolute(to, "to");
-    const entry = (await this.worktreeList(repo.commonDir)).find((w) => w.path === from);
+    const entry = (await this.worktreeList(repo.commonDir)).find((w) => samePath(w.path, from));
     if (entry === undefined) throw new GitError("E_INVALID_ARGUMENT", "the source is not a registered worktree", { path: from });
     if (entry.locked) throw new GitError("E_INVALID_ARGUMENT", "the worktree is locked", { path: from });
     if (pathExists(to)) throw new GitError("E_PATH_OCCUPIED", "something already exists at the destination", { path: to });
@@ -522,7 +531,7 @@ export class Git {
   /** Section 4.3 `worktreeRemove`, purge only: `worktree remove --force <path>`, then `worktree prune`. */
   async worktreeRemove(repo: { primary: string; commonDir: string }, path: string): Promise<void> {
     assertAbsolute(path, "path");
-    const entry = (await this.worktreeList(repo.commonDir)).find((w) => w.path === path);
+    const entry = (await this.worktreeList(repo.commonDir)).find((w) => samePath(w.path, path));
     if (entry === undefined) throw new GitError("E_INVALID_ARGUMENT", "the path is not a registered worktree", { path });
     if (entry.locked) throw new GitError("E_INVALID_ARGUMENT", "the worktree is locked", { path });
     if (path === repo.primary) throw new GitError("E_INVALID_ARGUMENT", "the primary checkout is never removed", { path });
@@ -530,6 +539,42 @@ export class Git {
     if (run.code !== 0) throw this.#failed("worktree remove", run);
     const prune = await this.run(["worktree", "prune"], { cwd: repo.primary, read: false });
     if (prune.code !== 0) throw this.#failed("worktree prune", prune);
+  }
+
+  /** `worktree prune`: forgets worktrees whose folder is gone, such as one just moved to the Mac Trash (KAI-317). */
+  async worktreePrune(repo: { primary: string }): Promise<void> {
+    const run = await this.run(["worktree", "prune"], { cwd: repo.primary, read: false });
+    if (run.code !== 0) throw this.#failed("worktree prune", run);
+  }
+
+  /**
+   * KAI-317: brings a removed worktree back at `path` on `branch` (created at `oid` when it is gone;
+   * null: detached at `oid`), then lays the files of `snapshot` (an archive of uncommitted work) over it, unstaged.
+   */
+  async worktreeRestore(repo: { primary: string; commonDir: string }, path: string, branch: string | null, oid: string, snapshot: string | null): Promise<void> {
+    if (branch !== null && (await this.refOid(repo.primary, `refs/heads/${branch}`)) === null) await this.worktreeAdd(repo, path, branch, oid);
+    else {
+      assertAbsolute(path, "path");
+      assertOid(oid, "oid");
+      if (branch !== null) assertNotOption(branch, "branch");
+      if (pathExists(path)) throw new GitError("E_PATH_OCCUPIED", "something already exists at the worktree path", { path });
+      const run = await this.run(branch === null ? ["worktree", "add", "--detach", path, oid] : ["worktree", "add", path, branch], { cwd: repo.primary, read: false, timeoutMs: this.#timeouts.worktreeAdd });
+      if (run.code !== 0) throw this.#failed("worktree add", run);
+    }
+    if (snapshot === null) return;
+    assertOid(snapshot, "snapshot");
+    // The snapshot's tree becomes the files, then the index returns to HEAD, so its changes read as uncommitted.
+    for (const args of [["read-tree", "-u", "--reset", snapshot], ["reset", "-q", "--mixed", "HEAD"]]) {
+      const run = await this.run(args, { cwd: path, read: false });
+      if (run.code !== 0) throw this.#failed(args[0]!, run);
+    }
+  }
+
+  /** The ignored folders of a worktree, outermost first, relative to it (KAI-317: build output is not worth trashing). */
+  async ignoredDirs(path: string): Promise<string[]> {
+    const run = await this.run(["ls-files", "-o", "-i", "--exclude-standard", "--directory", "-z"], { cwd: path, read: true });
+    if (run.code !== 0) throw this.#failed("ls-files", run);
+    return run.stdout.split("\0").filter((entry) => entry.endsWith("/")).map((entry) => entry.slice(0, -1));
   }
 
   /**

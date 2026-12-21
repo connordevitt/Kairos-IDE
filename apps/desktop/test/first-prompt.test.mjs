@@ -57,9 +57,10 @@ test("a queued prompt waits for the box, is sent once as one bracketed paste, an
   assert.equal(hasFirstPrompt(key), false);
 });
 
-test("a prompt whose box never shows expires once, with its text for the notice", () => {
+test("a prompt whose box never shows expires once, timed from the first view, with its text for the notice", () => {
   clearFirstPrompts();
-  queueFirstPrompt(key, "kimi", "Fix it", 1_000);
+  queueFirstPrompt(key, "kimi", "Fix it");
+  assert.equal(checkFirstPrompt(key, BOOTING, 1_000).kind, "waiting", "the first view starts the wait, however late it opens");
   assert.equal(checkFirstPrompt(key, BOOTING, 1_000 + FIRST_PROMPT_TIMEOUT_MS - 1).kind, "waiting");
   assert.deepEqual(checkFirstPrompt(key, BOOTING, 1_000 + FIRST_PROMPT_TIMEOUT_MS), { kind: "expired", text: "Fix it" });
   assert.deepEqual(checkFirstPrompt(key, READY, 1_000 + FIRST_PROMPT_TIMEOUT_MS), { kind: "none" });
@@ -71,7 +72,7 @@ test("the paste keeps line breaks inside one message and cannot be ended early b
 });
 
 test("the sheets queue Kimi's prompt under the runtime session.create returned, and nothing for argv providers", async () => {
-  const { queueLaunchPrompt } = await import("../dist/renderer/queue/Sheets.js");
+  const { queueLaunchPrompt } = await import("../dist/renderer/queue/placements.js");
   const { profilePlan } = await import("../dist/renderer/launch-options.js");
   const on = { model: "", effort: "", includePrompt: true };
   clearFirstPrompts();

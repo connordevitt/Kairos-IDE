@@ -5,6 +5,7 @@
 // only host that may claim a live process (the M12 and Focus Queue rule M21 keeps).
 import type { MirrorAgent, MirrorHost, MirrorSession } from "./queries.js";
 import { THIS_HOST } from "@kairos/domain/host";
+import { kspSessionState, type KspSessionState } from "@kairos/domain";
 
 /** The owner tag on every mirrored row (identity.schema.json HostTag). */
 export type HostTag = {
@@ -60,18 +61,31 @@ export function tagFor(hostId: string, hosts: ReadonlyMap<string, PeerHostState>
   };
 }
 
-/** A mirrored agent as an AgentView row: the owner's labels and activity, no live status. */
-/** A mirrored session the owner still runs: its terminal can be relayed while the owner is online. */
-const LIVE_STATES: ReadonlySet<string> = new Set(["spawning", "starting", "running"]);
+/** Runtime states that exist only while the owner's process is live (M8 section 6.2). */
+const ACTIVE_STATES: ReadonlySet<string> = new Set(["running", "waiting_input", "waiting_approval", "blocked"]);
 
 /**
+ * The KSP SessionState of a mirrored session. Mirrors hold the owner's stored runtime state, and KSP
+ * has no created, waiting_input, or sleeping. The mirror also has no exit record, so a completed or
+ * failed session may have exited: it reads as exited, never as a live process.
+ */
+export function mirroredSessionState(session: { state: string; ended: string | null; terminating: boolean }): KspSessionState {
+  return kspSessionState({ state: session.state, ended: session.ended, exit_json: null, terminating: session.terminating ? 1 : 0 }, ACTIVE_STATES.has(session.state));
+}
+
+/** A spawned session the owner still runs: its terminal can be relayed while the owner is online. */
+const attachableState = (session: { state: string; ended: string | null }): boolean =>
+  session.ended === null && (session.state === "starting" || ACTIVE_STATES.has(session.state));
+
+/**
+ * A mirrored agent as an AgentView row: the owner's labels and activity, no live status.
  * `relaying`: this Mac's terminal relay is wired (relay.ts). Then a live session of an online owner
  * reports its runtime key, so the pane attaches through this kairosd to the owner; otherwise the
  * runtime is null and the pane shows the owner's last state instead of a terminal.
  */
 export function agentView(agent: MirrorAgent, hosts: ReadonlyMap<string, PeerHostState>, now: Date, relaying = false): Record<string, unknown> {
   const session = agent.session;
-  const attachable = relaying && hosts.get(agent.host_id)?.online === true && session !== null && session.ended === null && LIVE_STATES.has(session.state);
+  const attachable = relaying && hosts.get(agent.host_id)?.online === true && session !== null && attachableState(session);
   return {
     agent_id: agent.agent_id, task_id: agent.task_id, provider: agent.provider, provider_session_id: agent.provider_session_id,
     runtime: attachable ? { session_id: session.session_id, runtime_epoch: session.runtime_epoch } : null,
@@ -93,7 +107,7 @@ export function sessionView(session: MirrorSession, hosts: ReadonlyMap<string, P
   return {
     session_id: session.session_id, runtime_epoch: session.runtime_epoch,
     cols: 80, rows: 24,
-    state: session.state, head_seq: null, fidelity: "none", lease_gen: null, exit: null, remediation: null,
+    state: mirroredSessionState(session), head_seq: null, fidelity: "none", lease_gen: null, exit: null, remediation: null,
     task_id: session.task_id, agent_id: session.agent_id,
     host: tagFor(session.host_id, hosts, { state: session.state, at: session.updated_at ?? session.heard_at }, now),
   };

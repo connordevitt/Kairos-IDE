@@ -1,0 +1,28 @@
+{
+  "type": "vault.audit",
+  "direction": "response",
+  "body": {
+    "entries": [
+      {
+        "id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708196",
+        "at": "2026-12-17T18:00:00.000Z",
+        "action": "bogus",
+        "actor_role": "hook",
+        "agent_id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708197",
+        "task_key": "KAI-298",
+        "keys": [
+          "SERVICE_API_KEY"
+        ],
+        "command": "node test.mjs",
+        "exit_code": 0,
+        "redactions": 0,
+        "denied_reason": null
+      }
+    ]
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/entries/0/action",
+    "keyword": "enum"
+  }
+}

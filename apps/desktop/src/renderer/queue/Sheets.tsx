@@ -1,42 +1,41 @@
 // New Task, New Agent, and New Project sheets (Focus Queue's TaskCreatorView,
-// TaskAgentCreatorSheet, and project sheet). Each submit mints one command_id through runCommand. A new task's
-// card appears from the task.created event, not a refetch loop; in degraded
-// mode (no subscription) the model re-reads the one new task.
+// TaskAgentCreatorSheet, and project sheet). New Task and New Agent only check their form: the press
+// hands a job to the placement queue and closes the sheet (KAI-239), and placements.ts mints one
+// command_id per command through runCommand. A new task's card appears from the task.created event,
+// not a refetch loop; in degraded mode (no subscription) the model re-reads the one new task.
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, type FocusEvent as ReactFocusEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { KairosBridge } from "../bridge.js";
 import { runCommand, type CommandPhase } from "../commands.js";
-import { uuidv7 } from "../uuid.js";
 import type { ListModel } from "../load.js";
 import type { TaskView } from "@kairos/ksp/ksp";
 import {
-  addRepositoryBody, AGENT_DESCRIPTION_MAX, AGENT_TITLE_MAX, agentNaming, createProjectBody, createTaskBody, updateAgentBody, updateTaskBody,
-  type TaskChanges, type TaskPriority,
+  addRepositoryBody, AGENT_DESCRIPTION_MAX, AGENT_TITLE_MAX, createProjectBody,
+  type TaskPriority,
 } from "../api/tasks.js";
 import {
-  LAUNCH_PROFILE_ORDER, LAUNCH_PROFILES, PROFILE_CAPS, effortChoices, findTaskMatch, launchFailureMessage, modelChoices, placedLaunchBody, placementNote,
-  profilePlan, rememberChoices, rememberedChoices, rememberedProfile, rememberProfile, titleFromPrompt, validChoices,
+  LAUNCH_PROFILE_ORDER, LAUNCH_PROFILES, PROFILE_CAPS, effortChoices, modelChoices, nodePlan,
+  profilePlan, rememberChoices, rememberedChoices, rememberedProfile, rememberProfile, validChoices,
   PERMISSION_HELP, PERMISSION_LABELS, PROVIDER_PERMISSION_MODES, PERMISSION_PROVIDERS, isProviderPermissionMode, permissionProvider,
-  type LaunchChoices, type LaunchProfile, type PermissionMode, type PermissionProvider, type PlacementChoice, type ProfilePlan, type TaskMatch,
+  type LaunchChoices, type LaunchProfile, type PermissionMode, type PermissionProvider, type ProfilePlan,
 } from "../launch-options.js";
 import { useFreshModels } from "../model-catalog.js"; // KAI-242
-import { sessionCreateBody } from "./NewAgentButton.js";
+import { placementQueueFor } from "./placement-queue.js";
+import { WorkspaceField, useWorkspaceChoice, workspaceNote, type WorkspaceChoice } from "./workspace-choice.js";
+import { createTaskJob, launchAgentJob, launchTaskJob, orchestratorPlan, scheduleTaskJob, type NewTaskRequest } from "./placements.js";
 import { ProjectWizard } from "./ProjectWizard.js";
-import { activityEnabled, loadCoreSettings, permissionSetting, recordPrompt, type PromptRecord } from "../api/core-agents.js";
+import { activityEnabled, loadCoreSettings, permissionSetting } from "../api/core-agents.js";
 import { KairosSandboxLaunchStatus } from "../settings/kairos-sandboxing.js";
 import { PRIORITIES, SUMMARY_PLACEHOLDER } from "./queue-view.js";
-import { queueFirstPrompt } from "../first-prompt.js";
-import { addLaunch } from "../api/schedule.js";
 import { OptionalCapacityPanel } from "../capacity/CapacityPanel.js"; // KAI-129
 import {
-  launchInput, launchSchedule, localInputValue, parseLocalInput, REPEAT_AMOUNT_MAX, REPEAT_UNITS, scheduleProblem, unitLabel, type LaunchTiming, type RepeatUnit,
+  launchSchedule, localInputValue, parseLocalInput, REPEAT_AMOUNT_MAX, REPEAT_UNITS, scheduleProblem, unitLabel, type LaunchTiming, type RepeatUnit,
 } from "./launch-schedule.js";
 import { HoverIntent, TASK_DRAFT_AUTOSAVE_MS, TASK_DRAFT_CHANGE_EVENT, TaskDraftStore, taskDraftMenuPlacement, type TaskPromptDraft } from "./task-drafts.js";
 import { IconClose, IconDocument, IconOrchestrator } from "./icons.js";
-import { mayAppoint } from "../agent-role.js"; // KAI-236
 import { insertIntoField, useFileDropZone } from "../file-drop/useFileDrop.js"; // KAI-174
 import { promptDropText } from "../file-drop/text.js";
-import { LaunchDeviceField, launchTarget, rememberDevice, useLaunchDevices } from "./LaunchDevices.js"; // KAI-190; KAI-193 L5 launchTarget
+import { choiceKey, LaunchDeviceField, launchTarget, rememberDevice, useLaunchDevices, type LaunchTarget } from "./LaunchDevices.js"; // KAI-190; KAI-193 L5 launchTarget; KAI-191 nodes
 import { remoteHost } from "@kairos/domain/host";
 
 function Sheet({ sheetRef, ...props }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; sheetRef?: RefObject<HTMLDivElement | null> }) {
@@ -48,6 +47,21 @@ function Sheet({ sheetRef, ...props }: { title: string; onClose: () => void; chi
       </div>
     </div>
   );
+}
+
+/**
+ * KAI-239: takes a pressed sheet off the screen in the next frame, then runs `work`, which hands the
+ * launch over and unmounts the sheet. Unmounting re-renders the whole rail, which on a busy Mac took
+ * longer than the 0.1 s the sheet may stay. The timer covers a hidden window, which paints no frames.
+ */
+function leaveSheet(sheet: HTMLElement | null, work: () => void): void {
+  const backdrop = sheet?.parentElement ?? null;
+  if (backdrop === null) { work(); return; }
+  backdrop.style.display = "none";
+  let ran = false;
+  const once = () => { if (!ran) { ran = true; work(); } };
+  requestAnimationFrame(() => setTimeout(once, 0));
+  setTimeout(once, 100);
 }
 
 /** KAI-193 L5: Kimi takes its first prompt in its terminal, which opens on the Mac that runs it. */
@@ -64,10 +78,10 @@ async function run(bridge: KairosBridge, type: string, label: string, body: (com
  * KAI-174: a file dropped anywhere on a New task or New agent sheet goes into its prompt, as its
  * path, at the caret (the end when the prompt lacks focus). The agent reads the file itself.
  */
-function usePromptDrop(sheet: RefObject<HTMLDivElement | null>, field: RefObject<HTMLTextAreaElement | null>, prompt: string, change: (next: string) => void, busy: boolean): void {
+function usePromptDrop(sheet: RefObject<HTMLDivElement | null>, field: RefObject<HTMLTextAreaElement | null>, prompt: string, change: (next: string) => void): void {
   useFileDropZone(sheet, {
     label: "Add to the prompt",
-    accepts: () => !busy,
+    accepts: () => true,
     onDrop: (files) => insertIntoField(field.current, prompt, change, promptDropText(files)),
   });
 }
@@ -143,15 +157,14 @@ function useTaskPromptDrafts(projectId: string, taskId: string | null = null, in
     }
     refresh();
   }, [store, projectId, refresh]);
-  const complete = useCallback(() => {
+  /** Saves the prompt and gives its draft to the launch, which removes it once the launch succeeds (KAI-239). */
+  const submit = useCallback(() => {
+    save(false);
     submitted.current = true;
-    if (activeId.current !== null) store.remove(projectId, activeId.current);
-    activeId.current = null;
-    promptRef.current = "";
-    savedPrompt.current = "";
-  }, [store, projectId]);
+    return activeId.current === null ? null : { project_id: projectId, draft_id: activeId.current };
+  }, [save, projectId]);
 
-  return { prompt, drafts, change, save, choose, remove, complete };
+  return { prompt, drafts, change, save, choose, remove, submit };
 }
 
 type DraftMenuSpot = { side: "below" | "above"; maxHeight: number; right: number; top: number; bottom: number };
@@ -259,39 +272,15 @@ export function PromptDraftEntry(props: {
     onChoose={props.onChoose} onRemove={(id) => store.remove(props.projectId ?? "", id)}>{props.children}</TaskCreateActions>;
 }
 
-/** KAI-152: task matching found a likely open task but is not sure, so the user decides before the agent starts. */
-export function MatchQuestion(props: { match: TaskMatch; onJoin: () => void; onKeep: () => void }) {
-  const { task_key: key, title } = props.match;
-  return (
-    <div className="fq-match-question" role="group" aria-label="Likely open task">
-      <span>This may belong to <strong>{key}</strong> · {title}</span>
-      <div className="fq-match-actions">
-        <button type="button" className="primary" onClick={props.onJoin}>Add to {key}</button>
-        <button type="button" onClick={props.onKeep}>Create a new task</button>
-      </div>
-    </div>
-  );
-}
-
-/** KAI-236: the same launch with the orchestrator's role, as `--role orchestrator` sends it. */
-export const orchestratorPlan = <P extends { options: Record<string, unknown> }>(plan: P): P => ({ ...plan, options: { ...plan.options, role: "orchestrator" } });
-
-/** Appoints an agent that launched as the orchestrator of a task with agents, so kairosd tells them. Null when it did. */
-export async function announceOrchestrator(bridge: KairosBridge, agentId: string): Promise<string | null> {
-  try {
-    const { agent } = await bridge.ksp.call("agent.get", { agent_id: agentId }) as { agent: { revision?: number } };
-    const sent = await run(bridge, "agent.update", "Appointing…", (id) => updateAgentBody(id, agentId, agent.revision ?? 0, { role: "orchestrator" }), () => {});
-    if (sent.phase === "done") return null;
-  } catch { /* said below */ }
-  return "The task's other agents were not told about its new orchestrator; click its icon, then Tell them.";
-}
+// KAI-239: the KAI-236 orchestrator helpers moved with the launch work into placements.ts.
+export { announceOrchestrator, orchestratorPlan } from "./placements.js";
 
 /**
  * Focus Queue's + New Task (TaskCreatorView.swift TaskCreatorSheet, KAI-099). The prompt is the
  * only required field. With "Launch an agent now" on, the sheet sends session.create with no
  * task_id and `placement { project_id, prompt }`: kairosd routes it (M8 section 3.6), adding the
  * agent to an open task the prompt names (`Continue KAI-012`) or creating `<PREFIX>-NNN` titled
- * from the prompt's first line, and provisions the agent's worktree. A new task then takes the
+ * from the prompt's first line, and provisions the agent's worktree, if it gets one (KAI-327). A new task then takes the
  * optional title, summary, and priority through task.update. With it off, task.create makes the
  * task from the same fields and the prompt becomes its summary.
  */
@@ -326,6 +315,7 @@ export function NewTaskSheet(props: {
   // KAI-190: the Device box under the Agent box, read once when the launch form shows.
   const showDevices = props.devices !== false && launches;
   const devices = useLaunchDevices(props.bridge, showDevices, props.projectId);
+  const workspace = useWorkspaceChoice(props.bridge, props.projectId, { active: launches, picker: props.devices !== false }); // KAI-327
   // KAI-128: Focus Queue's Start and Repeat (TaskCreatorView launchSchedule). Start defaults to now.
   const [start, setStart] = useState(() => localInputValue(Date.now()));
   const [repeats, setRepeats] = useState(false);
@@ -336,167 +326,71 @@ export function NewTaskSheet(props: {
   const timingFor = (startValue: string, repeatOn: boolean, amount: number, unit: RepeatUnit, launchOn: boolean): LaunchTiming | null =>
     (launchOn ? launchSchedule(parseLocalInput(startValue) ?? Date.now(), Date.now(), repeatOn ? { amount, unit } : null) : null);
   const [timing, setTiming] = useState<LaunchTiming | null>(() => timingFor(start, repeats, repeatAmount, repeatUnit, launches));
-  // A task this sheet created whose launch kairosd did not schedule: a retry schedules it, never a second task.
-  const scheduledTask = useRef<{ id: string; title: string } | null>(null);
   const { extraction, activity, permissions } = useLaunchFeatures(props.bridge);
-  const pending = pendingTaskLaunches.get(props.projectId) ?? null;
-  const [busy, setBusy] = useState<string | null>(pending);
-  const [message, setMessage] = useState<string | null>(pending === null ? null : "A launch from this sheet is still waiting; it finishes in kairosd.");
-  const locked = useRef(pending !== null);
+  const [message, setMessage] = useState<string | null>(null);
   const promptText = prompt.trim();
-  // KAI-152: the likely open task kairosd is not sure of; the user picks it or a new task. It holds for the prompt it was found for.
-  const [asked, setAsked] = useState<{ prompt: string; match: TaskMatch } | null>(null);
-  const likely = asked !== null && asked.prompt === promptText ? asked.match : null;
-  const open = useRef(true);
-  useEffect(() => { open.current = true; return () => { open.current = false; }; }, []);
+  const submitted = useRef(false);
   const close = () => { taskDrafts.save(); props.onClose(); };
-
-  const finish = (text: string | null) => { locked.current = false; pendingTaskLaunches.delete(props.projectId); setBusy(null); setMessage(text); };
-  const submit = async (event?: FormEvent, join?: TaskMatch) => {
-    event?.preventDefault();
-    if (locked.current) return;
-    if (promptText === "") { setMessage("Enter a prompt; it names and routes the task."); return; }
-    const fields = { title: title.trim(), summary: summary.trim(), priority: priority === "auto" ? undefined : priority };
-    const timing = timingFor(start, repeats, repeatAmount, repeatUnit, launches);
-    // KAI-193 L5: the Device box's choice. Another Mac's launch, task fields, and prompt record go to it.
-    const target = launchTarget(props.bridge, launches && showDevices ? devices : null);
-    if (timing !== null && target.remote) { setMessage(`Scheduled launches run on this ${remoteHost()}. Choose This ${remoteHost()}, or launch now on ${target.name}.`); return; }
-    if (timing !== null) { await submitScheduled(fields, timing); return; }
-    if (!launches) {
-      locked.current = true; setMessage(null);
-      const created = await run(props.bridge, "task.create", "Creating…", (id) => createTaskBody(id, props.projectId, {
-        title: fields.title === "" ? titleFromPrompt(promptText) : fields.title,
-        summary: fields.summary === "" ? promptText : fields.summary,
-        priority: fields.priority ?? "medium",
-      }), (p) => { if (p.phase === "running") setBusy(p.label); }).catch(failedPhase);
-      if (created.phase === "done") {
-        const taskId = created.body["task_id"];
-        let note: string | null = null;
-        if (typeof taskId === "string") {
-          props.model.commandSucceeded(taskId);
-          // KAI-103: prompt history, the placement agent for blank fields, and extraction for this task.
-          note = await recordPrompt(props.bridge, { taskId, agentId: null, prompt: promptText, taskCreated: true, proactiveExtraction: extraction.override, nameTask: blankTaskFields(fields), nameAgent: [] });
-        }
-        finish(note); taskDrafts.complete(); props.onClose();
-      } else finish(created.phase === "review" ? "Needs a human" : created.phase === "failed" ? created.message : null);
-      return;
-    }
-    const plan = launch.plan(promptText);
-    if (!plan.ok) { setMessage(plan.message); return; }
-    if (target.remote && plan.firstPrompt !== undefined) { setMessage(remoteFirstPromptMessage(target.name)); return; }
-    locked.current = true; setMessage(null);
-    // KAI-152: match before launching, since an agent cannot change tasks later. Another Mac matches its own launches.
-    let matched = join;
-    let choice: PlacementChoice = {};
-    if (matched === undefined && likely === null && !target.remote) {
-      setBusy("Matching…");
-      const found = await findTaskMatch(props.bridge, uuidv7(), props.projectId, promptText);
-      if (found != null && !found.join && open.current) { setAsked({ prompt: promptText, match: found }); finish(null); return; }
-      // Nobody is left to ask once the sheet is closed: the launch goes on as a new task.
-      if (found === null || found?.join === false) choice = { match: false };
-      else matched = found;
-    } else if (likely !== null && matched === undefined) choice = { match: false }; // Launch again keeps a new task.
-    if (matched !== undefined) choice = { task_id: matched.task_id };
-    launch.remember();
-    if (showDevices && devices.state.phase !== "hidden") rememberDevice(devices.selected.deviceId);
-    const dims = props.dimensions?.() ?? { cols: 80, rows: 24 };
-    const placed = await run(target.bridge, "session.create", "Placing…", (id) => placedLaunchBody(id, props.projectId, promptText, orchestrates ? orchestratorPlan(plan) : plan, dims, choice), (p) => {
-      if (p.phase === "running") { setBusy(p.label); pendingTaskLaunches.set(props.projectId, p.label); }
-      if (p.phase === "review") { setBusy("Needs a human"); pendingTaskLaunches.set(props.projectId, "Needs a human"); }
-    }).catch(failedPhase);
-    if (placed.phase !== "done") { finish(placed.phase === "failed" ? launchFailureMessage(placed.message) : "Needs a human"); return; }
-    if (!target.remote) queueLaunchPrompt(placed.body, plan);
-    const placement = placed.body["placement"] as Record<string, unknown> | undefined;
-    const taskId = placement?.["task_id"];
-    const agentId = placed.body["agent_id"];
-    let note = matched === undefined ? placementNote(placement) : placementNote({ task_key: matched.task_key, task_title: matched.title, task_created: false, reason: "matched-task" });
-    if (typeof taskId === "string") {
-      const created = placement?.["task_created"] === true;
-      if (created) {
-        const applied = await applyTaskFields(target.bridge, taskId, fields);
-        if (applied !== null) note = `${note ?? "Created the task"}. ${applied}`;
-      } else if (orchestrates && typeof agentId === "string" && !target.remote && mayAppoint(props.bridge)) {
-        // KAI-236: the task had agents already, and a launch alone tells them nothing.
-        const announced = await announceOrchestrator(props.bridge, agentId);
-        if (announced !== null) note = `${note ?? ""} ${announced}`.trim();
-      }
-      props.model.commandSucceeded(taskId);
-      // KAI-103: after the typed fields are saved, kairosd names what is still blank, logs the prompt,
-      // and runs extraction unless Advanced features turned it off for this agent.
-      const recorded = await recordPrompt(target.bridge, {
-        taskId, agentId: typeof agentId === "string" ? agentId : null, prompt: promptText, taskCreated: created,
-        proactiveExtraction: extraction.override, agentActivity: activity.override, nameTask: created ? blankTaskFields(fields) : [], nameAgent: typeof agentId === "string" ? ["title", "description"] : [],
-      });
-      if (recorded !== null) note = `${note ?? ""} ${recorded}`.trim();
-    }
-    // Another Mac's new agent reaches this Mac's lists through sync; its pane opens from the tracker then.
-    if (typeof agentId === "string" && !target.remote) props.onLaunched?.(agentId);
-    finish(note);
-    taskDrafts.complete();
-    props.onClose();
-  };
+  const sheetRef = useRef<HTMLDivElement | null>(null);
 
   /**
-   * KAI-128: a scheduled launch. The task is created now, exactly as with the launch off (task.create,
-   * then prompt.record), and schedule.add registers the agent's launch with kairosd, which fires it at
-   * its time even with this app closed. If schedule.add fails the task still exists: the sheet stays
-   * open and says so, and a retry schedules that task instead of creating another.
+   * KAI-239: checks the form, hands the launch to the placement queue, and closes at once. Matching,
+   * placement, and any question or failure go on in the queue's list (PlacementList.tsx).
    */
-  const submitScheduled = async (fields: { title: string; summary: string; priority: TaskPriority | undefined }, when: LaunchTiming) => {
-    // Contract rule (KAI-128 addendum): the prompt never rides in provider_options. The plan is built
+  const submit = (event?: FormEvent) => {
+    event?.preventDefault();
+    if (submitted.current) return;
+    if (promptText === "") { setMessage("Enter a prompt; it names and routes the task."); return; }
+    const when = timingFor(start, repeats, repeatAmount, repeatUnit, launches);
+    // KAI-193 L5: the Device box's choice. Another Mac's launch, task fields, and prompt record go to it.
+    const target = launchTarget(props.bridge, launches && showDevices ? devices : null);
+    if (when !== null && target.remote) { setMessage(`Scheduled launches run on this ${remoteHost()}. Choose This ${remoteHost()}, or launch now on ${target.name}.`); return; }
+    // Contract rule (KAI-128 addendum): a scheduled prompt never rides in provider_options. Its plan is built
     // with no prompt, so it carries neither start_args nor Kimi's firstPrompt; kairosd adds the prompt
     // from schedule.add's `prompt` when the launch fires.
-    const plan = launch.plan("");
-    if (!plan.ok) { setMessage(plan.message); return; }
-    const problem = scheduleProblem(when, promptText);
+    const planned = launches ? launch.plan(when === null ? promptText : "") : null;
+    if (planned !== null && !planned.ok) { setMessage(planned.message); return; }
+    const plan = planned === null ? null : workspace.apply(nodePlan(planned, target.remote ? undefined : target.node), target.remote); // KAI-191, KAI-327
+    if (target.remote && plan?.firstPrompt !== undefined) { setMessage(remoteFirstPromptMessage(target.name)); return; }
+    const problem = when === null ? null : scheduleProblem(when, promptText);
     if (problem !== null) { setMessage(problem); return; }
-    locked.current = true; setMessage(null);
-    let task = scheduledTask.current;
-    if (task === null) {
-      const taskTitle = fields.title === "" ? titleFromPrompt(promptText) : fields.title;
-      const created = await run(props.bridge, "task.create", "Creating…", (id) => createTaskBody(id, props.projectId, {
-        title: taskTitle,
-        summary: fields.summary === "" ? promptText : fields.summary,
-        priority: fields.priority ?? "medium",
-      }), (p) => { if (p.phase === "running") setBusy(p.label); }).catch(failedPhase);
-      const taskId = created.phase === "done" ? created.body["task_id"] : undefined;
-      if (typeof taskId !== "string") { finish(created.phase === "review" ? "Needs a human" : created.phase === "failed" ? created.message : null); return; }
-      task = { id: taskId, title: taskTitle };
-      scheduledTask.current = task;
-      props.model.commandSucceeded(taskId);
-      await recordPrompt(props.bridge, { taskId, agentId: null, prompt: promptText, taskCreated: true, proactiveExtraction: extraction.override, nameTask: blankTaskFields(fields), nameAgent: [] });
+    submitted.current = true;
+    if (plan !== null) {
+      launch.remember();
+      if (showDevices && devices.state.phase !== "hidden") rememberDevice(choiceKey(devices));
     }
-    setBusy("Scheduling…");
-    const added = await addLaunch(props.bridge, launchInput(task.id, task.title, promptText, when, orchestrates ? orchestratorPlan(plan) : plan));
-    if (!added.ok) { finish(`The task was created, but its agent launch was not scheduled: ${added.error}`); return; }
-    launch.remember();
-    if (showDevices && devices.state.phase !== "hidden") rememberDevice(devices.selected.deviceId);
-    scheduledTask.current = null;
-    finish(null);
-    taskDrafts.complete();
-    props.onClose();
+    const request: NewTaskRequest = {
+      bridge: props.bridge, model: props.model, projectId: props.projectId, projectName: props.projectName, prompt: promptText,
+      fields: { title: title.trim(), summary: summary.trim(), priority: priority === "auto" ? undefined : priority },
+      extraction: extraction.override, draft: taskDrafts.submit(),
+    };
+    const sent = plan === null ? null : orchestrates ? orchestratorPlan(plan) : plan; // KAI-236
+    const job = sent === null ? createTaskJob(request)
+      : when !== null ? scheduleTaskJob({ ...request, plan: sent, when })
+      : launchTaskJob({ ...request, target, plan: sent, orchestrates, dims: props.dimensions?.() ?? { cols: 80, rows: 24 }, activity: activity.override, onLaunched: props.onLaunched });
+    leaveSheet(sheetRef.current, () => { placementQueueFor(props.bridge).add(job); props.onClose(); });
   };
-  const label = busy ?? (timing !== null ? "Schedule ⌘↩" : launches ? "Launch ⌘↩" : "Create Task ⌘↩");
-  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const label = timing !== null ? "Schedule ⌘↩" : launches ? "Launch ⌘↩" : "Create Task ⌘↩";
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
-  usePromptDrop(sheetRef, promptRef, prompt, taskDrafts.change, busy !== null);
+  usePromptDrop(sheetRef, promptRef, prompt, taskDrafts.change);
+  const shown = launchTarget(props.bridge, showDevices ? devices : null); // KAI-191: whose load the panel shows
   return (
     <Sheet title={`New task in ${props.projectName}`} onClose={close} wide sheetRef={sheetRef}>
-      {props.capacity !== false ? <OptionalCapacityPanel bridge={props.bridge} scheduledCount={props.scheduledCount ?? 0} /> : null}
-      <form onSubmit={(e) => void submit(e)} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void submit(); } }}>
+      {props.capacity !== false ? <OptionalCapacityPanel bridge={props.bridge} scheduledCount={props.scheduledCount ?? 0} {...capacitySubject(shown)} /> : null}
+      <form onSubmit={submit} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); } }}>
         <label className="fq-field">
           <span>Prompt</span>
-          <textarea ref={promptRef} value={prompt} onChange={(e) => taskDrafts.change(e.target.value)} onBlur={() => taskDrafts.save()} placeholder="Enter prompt" aria-label="Task prompt" rows={6} autoFocus disabled={busy !== null} />
+          <textarea ref={promptRef} value={prompt} onChange={(e) => taskDrafts.change(e.target.value)} onBlur={() => taskDrafts.save()} placeholder="Enter prompt" aria-label="Task prompt" rows={6} autoFocus />
           <small className="muted">{launches
             ? "Kairos routes it: a prompt naming an open task (such as “Continue KAI-012”) adds the agent there; with Task matching on in Settings, so does a prompt that belongs to an open task, and Kairos asks you when it is not sure. Anything else becomes a new task. The task placement agent names blank fields."
             : "The task is created without an agent. The task placement agent names blank fields from the prompt."}</small>
         </label>
-        <TaskFieldsBlock title={title} summary={summary} onTitle={setTitle} onSummary={setSummary} disabled={busy !== null} />
+        <TaskFieldsBlock title={title} summary={summary} onTitle={setTitle} onSummary={setSummary} />
         <div className="fq-field">
           <span>Priority</span>
           <div className="fq-segmented" role="radiogroup" aria-label="Priority">
             {(["auto", ...PRIORITIES] as const).map((p) => (
-              <button key={p} type="button" role="radio" aria-checked={p === priority} className={`${p === priority ? "on " : ""}priority-${p}`} onClick={() => setPriority(p)} disabled={busy !== null}>
+              <button key={p} type="button" role="radio" aria-checked={p === priority} className={`${p === priority ? "on " : ""}priority-${p}`} onClick={() => setPriority(p)}>
                 {p === "auto" ? "Automatic" : p[0]!.toUpperCase() + p.slice(1)}
               </button>
             ))}
@@ -505,30 +399,29 @@ export function NewTaskSheet(props: {
         {canLaunch ? (
           <div className="fq-toggle-row">
             <label className="fq-toggle">
-              <input type="checkbox" checked={launches} onChange={(e) => { setLaunches(e.target.checked); setTiming(timingFor(start, repeats, repeatAmount, repeatUnit, canLaunch && e.target.checked)); }} disabled={busy !== null} />
+              <input type="checkbox" checked={launches} onChange={(e) => { setLaunches(e.target.checked); setTiming(timingFor(start, repeats, repeatAmount, repeatUnit, canLaunch && e.target.checked)); }} />
               <span>Launch an agent now</span>
             </label>
             <label className="fq-toggle" title={launches && LAUNCH_PROFILES[launch.profile].provider === "generic" ? "A shell cannot orchestrate. Pick another agent below." : "The agent gets Kairos's orchestrator prompt, and the task's other agents are told to take assignments from it. You can hand the role to another agent later."}>
-              <input type="checkbox" checked={orchestrates} onChange={(e) => setOrchestrator(e.target.checked)} disabled={busy !== null || !launches || LAUNCH_PROFILES[launch.profile].provider === "generic"} />
+              <input type="checkbox" checked={orchestrates} onChange={(e) => setOrchestrator(e.target.checked)} disabled={!launches || LAUNCH_PROFILES[launch.profile].provider === "generic"} />
               <IconOrchestrator /><span>Orchestrator</span>
             </label>
           </div>
         ) : props.launchNote != null ? <p className="muted fq-launch-note">{props.launchNote}</p> : null}
-        {launches ? <AgentLaunchFields choices={launch} disabled={busy !== null} permissionDefaults={permissions} /> : null}
-        {showDevices ? <LaunchDeviceField devices={devices} disabled={busy !== null} /> : null}
+        {launches ? <AgentLaunchFields choices={launch} permissionDefaults={permissions} node={shown.remote ? undefined : shown.node} workspace={workspace} remote={shown.remote} /> : null}
+        {showDevices ? <LaunchDeviceField devices={devices} bridge={props.bridge} terminal={LAUNCH_PROFILES[launch.profile].provider === "generic"} /> : null}
         {launches ? (
           <StartRepeatFields start={start} onStart={(v) => { setStart(v); setTiming(timingFor(v, repeats, repeatAmount, repeatUnit, launches)); }}
             repeats={repeats} onRepeats={(v) => { setRepeats(v); setTiming(timingFor(start, v, repeatAmount, repeatUnit, launches)); }}
             amount={repeatAmount} onAmount={(v) => { setRepeatAmount(v); setTiming(timingFor(start, repeats, v, repeatUnit, launches)); }}
             unit={repeatUnit} onUnit={(v) => { setRepeatUnit(v); setTiming(timingFor(start, repeats, repeatAmount, v, launches)); }}
-            scheduled={timing !== null} disabled={busy !== null} />
+            scheduled={timing !== null} />
         ) : null}
-        <AdvancedFeatures extraction={extraction} activity={launches ? activity : undefined} disabled={busy !== null} subject={launches ? "agent" : "task"} />
-        {likely !== null && busy === null ? <MatchQuestion match={likely} onJoin={() => void submit(undefined, likely)} onKeep={() => void submit()} /> : null}
+        <AdvancedFeatures extraction={extraction} activity={launches ? activity : undefined} subject={launches ? "agent" : "task"} />
         {message !== null ? <div className="fq-card-message" role="status">{message}</div> : null}
         <div className="fq-row-end">
           <button type="button" className="fq-task-cancel" onClick={close}>Cancel</button>
-          <TaskCreateActions drafts={taskDrafts.drafts} disabled={busy !== null} submitDisabled={busy !== null || promptText === ""} label={label}
+          <TaskCreateActions drafts={taskDrafts.drafts} disabled={false} submitDisabled={promptText === ""} label={label}
             onChoose={taskDrafts.choose} onRemove={taskDrafts.remove} />
         </div>
       </form>
@@ -601,37 +494,9 @@ export function StartRepeatFields(props: {
   );
 }
 
-/**
- * A prompt the provider cannot take in argv (Kimi): queued under the new runtime's exact key, before
- * the agent's pane opens, so its terminal pastes it once the input box shows (first-prompt.ts).
- */
-export function queueLaunchPrompt(body: Record<string, unknown>, plan: ProfilePlan): void {
-  if (!plan.ok || plan.firstPrompt === undefined) return;
-  const sessionId = body["session_id"];
-  const epoch = body["runtime_epoch"];
-  if (typeof sessionId !== "string" || typeof epoch !== "number") return;
-  queueFirstPrompt({ session_id: sessionId, runtime_epoch: epoch }, plan.provider, plan.firstPrompt);
-}
-
-/** Launches waiting in kairosd per project, so a reopened New Task sheet cannot send a second one. */
-const pendingTaskLaunches = new Map<string, string>();
-const failedPhase = (error: unknown) => ({ phase: "failed", message: (error as Error).message }) as CommandPhase;
-
-/** The new task's optional title, summary, and priority, through task.update at its current revision. */
-async function applyTaskFields(bridge: KairosBridge, taskId: string, fields: { title: string; summary: string; priority: TaskPriority | undefined }): Promise<string | null> {
-  const changes: TaskChanges = {};
-  if (fields.title !== "") changes.title = fields.title;
-  if (fields.summary !== "") changes.summary = fields.summary;
-  if (fields.priority !== undefined) changes.priority = fields.priority;
-  if (Object.keys(changes).length === 0) return null;
-  try {
-    const { task } = await bridge.ksp.call("task.get", { task_id: taskId }) as { task: { revision: number } };
-    const updated = await run(bridge, "task.update", "Saving…", (id) => updateTaskBody(id, taskId, task.revision, changes), () => {});
-    return updated.phase === "done" ? null : `The title, summary, or priority was not saved${updated.phase === "failed" ? `: ${updated.message}` : ""}.`;
-  } catch (error) {
-    return `The title, summary, or priority was not saved: ${(error as Error).message}.`;
-  }
-}
+/** KAI-191: whose load the capacity panel shows for the sheet's choice. */
+const capacitySubject = (target: LaunchTarget): { node?: string; otherMac?: string } =>
+  (target.node !== undefined ? { node: target.node } : target.remote ? { otherMac: target.name } : {});
 
 /**
  * One launch form's state: profile, model, effort, permissions, and the prompt toggle. KAI-184
@@ -665,13 +530,15 @@ export function useLaunchChoices(bridge: KairosBridge): LaunchChoicesState {
  * Queue's AgentLaunchOptions, shared by New Task and New Agent. Fields a CLI cannot take are hidden,
  * with a note saying why.
  */
-export function AgentLaunchFields(props: { choices: LaunchChoicesState; disabled?: boolean; permissionDefaults?: Record<PermissionProvider, PermissionMode> | null }) {
+export function AgentLaunchFields(props: { choices: LaunchChoicesState; disabled?: boolean; permissionDefaults?: Record<PermissionProvider, PermissionMode> | null; node?: string | undefined; workspace?: WorkspaceChoice; remote?: boolean }) {
   const { profile, choices } = props.choices;
   const caps = PROFILE_CAPS[profile];
   const models = modelChoices(profile);
   const efforts = effortChoices(profile, choices.model);
   const set = (patch: Partial<LaunchChoices>) => props.choices.setChoices({ ...choices, ...patch });
   const permProvider = permissionProvider(profile);
+  // KAI-327: another Mac decides by its own copy of the project, so nothing is claimed for it.
+  const note = props.workspace === undefined || props.remote === true ? null : workspaceNote(props.workspace.places, props.workspace.edit);
   const permDefault = permProvider === null ? null : props.permissionDefaults?.[permProvider] ?? null;
   return (
     <div className="fq-launch-fields">
@@ -722,99 +589,82 @@ export function AgentLaunchFields(props: { choices: LaunchChoicesState; disabled
           <span>Start the agent with this prompt</span>
         </label>
       ) : null}
-      <small className="muted">{caps.note ?? "Kairos runs the installed CLI with the model and effort picked here; each provider starts at the ones you last launched it with. The agent gets its own worktree."}</small>
+      {props.workspace === undefined ? null : <WorkspaceField choice={props.workspace} remote={props.remote === true} disabled={props.disabled} />}
+      <small className="muted">{profile === "shell" && props.node !== undefined ? `Shell opens a login shell on ${props.node}; the prompt is not sent to it.` : caps.note ?? "Kairos runs the installed CLI with the model and effort picked here; each provider starts at the ones you last launched it with."}{note === null ? null : ` ${note}`}</small>
     </div>
   );
 }
 
 /**
  * Focus Queue's card New Agent sheet (TaskAgentCreatorSheet): the same prompt and launch options
- * as New Task, for one agent on this task, so placement is skipped. Its phase goes to the button
- * that opened it, which stays disabled until a terminal outcome even when the sheet is closed
- * (M15 section 6.5). KAI-153: the prompt autosaves as a draft scoped to this task, restorable
+ * as New Task, for one agent on this task, so placement is skipped. KAI-153: the prompt autosaves as a draft scoped to this task, restorable
  * from the drafts that slide out under Launch; a task's drafts never mix with the project's
  * New Task drafts.
  */
 export function NewAgentSheet(props: {
   bridge: KairosBridge; task: TaskView; onClose: () => void; onLaunched: (agentId: string) => void; onSucceeded?: (() => void) | undefined;
-  onPhase: (phase: CommandPhase) => void; dimensions?: (() => { cols: number; rows: number }) | undefined;
+  dimensions?: (() => { cols: number; rows: number }) | undefined;
   initialDraft?: TaskPromptDraft | null;
 }) {
   const taskDrafts = useTaskPromptDrafts(props.task.project_id, props.task.task_id, props.initialDraft);
   const prompt = taskDrafts.prompt;
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const launch = useLaunchChoices(props.bridge);
   const devices = useLaunchDevices(props.bridge, true, props.task.project_id); // KAI-190: the same Device box as New Task
+  const workspace = useWorkspaceChoice(props.bridge, props.task.project_id, { active: true, picker: devices.state.phase !== "hidden" }); // KAI-327
   const { extraction, activity, permissions } = useLaunchFeatures(props.bridge);
-  const locked = useRef(false);
+  const submitted = useRef(false);
   const close = () => { taskDrafts.save(); props.onClose(); };
+  // KAI-239: as New Task, the sheet only checks the form; the placement queue launches the agent.
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
-    if (locked.current) return;
-    const plan = launch.plan(prompt);
-    if (!plan.ok) { setMessage(plan.message); return; }
+    if (submitted.current) return;
+    const planned = launch.plan(prompt);
+    if (!planned.ok) { setMessage(planned.message); return; }
     const target = launchTarget(props.bridge, devices); // KAI-193 L5
+    const plan = workspace.apply(nodePlan(planned, target.remote ? undefined : target.node), target.remote);
     if (target.remote && plan.firstPrompt !== undefined) { setMessage(remoteFirstPromptMessage(target.name)); return; }
-    locked.current = true; setMessage(null);
+    submitted.current = true;
     launch.remember();
-    if (devices.state.phase !== "hidden") rememberDevice(devices.selected.deviceId);
-    const dims = props.dimensions?.() ?? { cols: 80, rows: 24 };
-    // KAI-103: a blank name or description is filled by kairosd's task placement agent from the
-    // prompt (prompt.record below); without a model, the prompt still describes the agent.
-    const naming = agentNaming(name, description);
-    const nameAgent: PromptRecord["nameAgent"] = [...(name.trim() === "" ? ["title" as const] : []), ...(description.trim() === "" ? ["description" as const] : [])];
-    void runCommand({
-      type: "session.create", progressLabel: "Launching…", call: call(target.bridge),
-      body: (id) => sessionCreateBody(id, props.task.task_id, plan.provider, plan.options, dims, naming),
-      onPhase: (p) => {
-        props.onPhase(p);
-        if (p.phase === "running") setBusy(p.label);
-        else if (p.phase === "review") setBusy("Needs a human");
-        else if (p.phase === "done") {
-          locked.current = false;
-          if (!target.remote) queueLaunchPrompt(p.body, plan);
-          props.onSucceeded?.();
-          const agentId = p.body["agent_id"];
-          if (typeof agentId === "string") {
-            void recordPrompt(target.bridge, { taskId: props.task.task_id, agentId, prompt, taskCreated: false, proactiveExtraction: extraction.override, agentActivity: activity.override, nameTask: [], nameAgent });
-            if (!target.remote) props.onLaunched(agentId);
-          }
-          taskDrafts.complete();
-          props.onClose();
-        } else { locked.current = false; setBusy(null); setMessage(launchFailureMessage(p.message)); }
-      },
-    }).catch((error: unknown) => { locked.current = false; setBusy(null); setMessage((error as Error).message); });
+    if (devices.state.phase !== "hidden") rememberDevice(choiceKey(devices));
+    const job = launchAgentJob({
+      task: props.task, target, plan, dims: props.dimensions?.() ?? { cols: 80, rows: 24 }, prompt, name, description,
+      extraction: extraction.override, activity: activity.override, draft: taskDrafts.submit(), onLaunched: props.onLaunched, onSucceeded: props.onSucceeded,
+    });
+    leaveSheet(sheetRef.current, () => { placementQueueFor(props.bridge).add(job); props.onClose(); });
   };
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
-  usePromptDrop(sheetRef, promptRef, prompt, taskDrafts.change, busy !== null);
+  usePromptDrop(sheetRef, promptRef, prompt, taskDrafts.change);
+  const shown = launchTarget(props.bridge, devices);
   return (
     <Sheet title={`New agent on ${props.task.title}`} onClose={close} wide sheetRef={sheetRef}>
+      {/* KAI-191: a paired phone, whose Device box is hidden, cannot read the Mac's load either. */}
+      {devices.state.phase !== "hidden" ? <OptionalCapacityPanel bridge={props.bridge} {...capacitySubject(shown)} /> : null}
       <form onSubmit={(e) => submit(e)} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); } }}>
         <label className="fq-field">
           <span>Prompt</span>
-          <textarea ref={promptRef} value={prompt} onChange={(e) => taskDrafts.change(e.target.value)} onBlur={() => taskDrafts.save()} placeholder="Enter prompt" aria-label="Agent prompt" rows={5} autoFocus disabled={busy !== null} />
+          <textarea ref={promptRef} value={prompt} onChange={(e) => taskDrafts.change(e.target.value)} onBlur={() => taskDrafts.save()} placeholder="Enter prompt" aria-label="Agent prompt" rows={5} autoFocus />
         </label>
         <div className="fq-launch-row">
           <label className="fq-field">
             <span>Name (optional)</span>
-            <input aria-label="Agent name (optional)" placeholder="Leave blank to name it from the prompt" value={name} maxLength={AGENT_TITLE_MAX} onChange={(e) => setName(e.target.value)} disabled={busy !== null} />
+            <input aria-label="Agent name (optional)" placeholder="Leave blank to name it from the prompt" value={name} maxLength={AGENT_TITLE_MAX} onChange={(e) => setName(e.target.value)} />
           </label>
           <label className="fq-field">
             <span>Description (optional)</span>
-            <input aria-label="Agent description (optional)" placeholder="Leave blank to describe it from the prompt" value={description} maxLength={AGENT_DESCRIPTION_MAX} onChange={(e) => setDescription(e.target.value)} disabled={busy !== null} />
+            <input aria-label="Agent description (optional)" placeholder="Leave blank to describe it from the prompt" value={description} maxLength={AGENT_DESCRIPTION_MAX} onChange={(e) => setDescription(e.target.value)} />
           </label>
         </div>
-        <AgentLaunchFields choices={launch} disabled={busy !== null} permissionDefaults={permissions} />
-        <LaunchDeviceField devices={devices} disabled={busy !== null} />
-        <AdvancedFeatures extraction={extraction} activity={activity} disabled={busy !== null} subject="agent" />
+        <AgentLaunchFields choices={launch} permissionDefaults={permissions} node={shown.remote ? undefined : shown.node} workspace={workspace} remote={shown.remote} />
+        <LaunchDeviceField devices={devices} bridge={props.bridge} terminal={LAUNCH_PROFILES[launch.profile].provider === "generic"} />
+        <AdvancedFeatures extraction={extraction} activity={activity} subject="agent" />
         {message !== null ? <div className="fq-card-message" role="status">{message}</div> : null}
         <div className="fq-row-end">
           <button type="button" onClick={close}>Cancel</button>
-          <TaskCreateActions drafts={taskDrafts.drafts} disabled={busy !== null} submitDisabled={busy !== null} label={busy ?? "Launch ⌘↩"}
+          <TaskCreateActions drafts={taskDrafts.drafts} disabled={false} label="Launch ⌘↩"
             onChoose={taskDrafts.choose} onRemove={taskDrafts.remove} />
         </div>
       </form>
@@ -906,7 +756,7 @@ function RepositorySheet(props: { bridge: KairosBridge; model: ListModel; onClos
         <label className="fq-field">
           <span>{adding ? "Repository path" : "Repository path (optional)"}</span>
           <input className="mono" value={path} onChange={(e) => setPath(e.target.value)} placeholder="/absolute/path/to/repository" spellCheck={false} autoFocus={adding} disabled={busy !== null} />
-          {adding ? null : <small className="muted">Suggested for code work. Without one, each agent gets its own worktree of a private scratch repository.</small>}
+          {adding ? null : <small className="muted">Suggested for code work. Without one, agents work directly in the project's folder, with no worktree.</small>}
         </label>
         <label className="fq-field">
           <span>Integration ref</span>
@@ -989,7 +839,3 @@ export function AdvancedFeatures(props: { extraction: { value: boolean; set(next
   );
 }
 
-/** Which of a new task's fields the placement agent may fill: the ones the user left blank. */
-export function blankTaskFields(fields: { title: string; summary: string; priority: string | undefined }): PromptRecord["nameTask"] {
-  return [...(fields.title === "" ? ["title" as const] : []), ...(fields.summary === "" ? ["summary" as const] : []), ...(fields.priority === undefined ? ["priority" as const] : [])];
-}

@@ -7,7 +7,7 @@ import { failWith, type HandlerRegistry, type RequestContext } from "../ksp/hand
 import { SyncError, type HelloBody, type SyncEngineImpl } from "./engine.js";
 import type { WireChange } from "./store.js";
 
-const KNOWN = new Set(["E_NOT_READY", "E_REFUSED", "E_INVALID_ARGUMENT"]);
+const KNOWN = new Set(["E_NOT_READY", "E_REFUSED", "E_INVALID_ARGUMENT", "E_IN_PROGRESS", "E_IDEMPOTENCY_CONFLICT"]);
 
 async function guarded<T>(fn: () => Promise<T>): Promise<T> {
   try {
@@ -53,7 +53,7 @@ export function registerSync(handlers: HandlerRegistry, engine: () => Promise<Sy
   );
   handlers.register("sync.project.add", async (request, body) => {
     writable(request, "sync.project.add");
-    return guarded(async () => (await ready()).projectAdd(body as unknown as { project_id: string; preview?: boolean; choices?: { origin_url: string; path: string }[] }));
+    return guarded(async () => (await ready()).projectAdd(body as unknown as { command_id: string; project_id: string; preview?: boolean; choices?: { origin_url: string; path: string }[] }));
   });
   handlers.register("sync.project.remove", async (request, body) => {
     writable(request, "sync.project.remove");

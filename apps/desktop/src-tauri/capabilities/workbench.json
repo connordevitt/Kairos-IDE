@@ -1,9 +1,9 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "workbench",
-  "description": "The workbench webview: the Kairos app commands only. No core, fs, shell, http, or dialog permission (M13 section 9.1); the drop commands read and save only paths the user dropped onto the window (KAI-174).",
+  "description": "The workbench webviews (one per window; File > New Window opens workbench-2 and up, KAI-330): the Kairos app commands only. No core, fs, shell, http, or dialog permission (M13 section 9.1); the drop commands read and save only paths the user dropped onto the window (KAI-174).",
   "local": true,
-  "webviews": ["workbench"],
+  "webviews": ["workbench", "workbench-*"],
   "permissions": [
     "allow-window-ready",
     "allow-security-report",
@@ -16,6 +16,7 @@
     "allow-open-external",
     "allow-provider-status",
     "allow-provider-sign-in",
+    "allow-node-sign-in",
     "allow-failure-reports",
     "allow-notification-show",
     "allow-notification-clicks",

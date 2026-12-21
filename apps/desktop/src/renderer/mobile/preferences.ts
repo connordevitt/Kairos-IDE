@@ -2,6 +2,8 @@
 // webview's localStorage: they are per-device conveniences, never state the
 // Mac needs. The theme uses the token file's switch (theme/tokens.css):
 // data-theme on <html> forces light or dark; no attribute follows iOS.
+import { DEVICE_TEXT_SIZE_MAX, DEVICE_TEXT_SIZE_MIN } from "@kairos/domain/device-settings";
+
 export type ThemeChoice = "system" | "dark" | "light";
 
 export const THEME_KEY = "kairos.theme";
@@ -49,13 +51,14 @@ export function saveCheckGateway(origin: string, store: Storage | null = storage
 // Terminal line breaks and text size (KAI-094 lane D round 4, Settings >
 // Terminal). Per phone like the theme: the Mac never sees them, and the
 // phone never resizes the Mac's terminal for them (terminal-reflow.ts).
+// KAI-306: the Mac can show and change them too (mobile/device-settings.ts).
 export type LineBreaks = "wrap" | "mac";
 export type TerminalPrefs = { lineBreaks: LineBreaks; textSize: number };
 
 export const LINE_BREAKS_KEY = "kairos.terminal.lineBreaks";
 export const TEXT_SIZE_KEY = "kairos.terminal.textSize";
-export const TEXT_SIZE_MIN = 11;
-export const TEXT_SIZE_MAX = 17;
+export const TEXT_SIZE_MIN = DEVICE_TEXT_SIZE_MIN;
+export const TEXT_SIZE_MAX = DEVICE_TEXT_SIZE_MAX;
 export const TEXT_SIZE_DEFAULT = 13;
 export const DEFAULT_TERMINAL_PREFS: TerminalPrefs = { lineBreaks: "wrap", textSize: TEXT_SIZE_DEFAULT };
 

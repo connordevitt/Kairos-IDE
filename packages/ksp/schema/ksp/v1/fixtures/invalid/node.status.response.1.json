@@ -1,0 +1,29 @@
+{
+  "type": "node.status",
+  "direction": "response",
+  "body": {
+    "node": "build-2",
+    "reachable": false,
+    "note": "no answer",
+    "model": null,
+    "os": null,
+    "arch": null,
+    "disk_free_bytes": null,
+    "jobs": [
+      {
+        "name": "x",
+        "state": "lost",
+        "exit_code": null,
+        "started_at": null,
+        "ended_at": null
+      }
+    ],
+    "screens": [],
+    "observed_at": "2026-12-17T21:30:00.000Z"
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/jobs/0/state",
+    "keyword": "enum"
+  }
+}

@@ -13,8 +13,8 @@ fn the_target_is_the_fixed_value_capped_by_the_hard_limit() {
 fn soft_now() -> u64 {
     let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
     // SAFETY: valid out pointer.
-    assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) }, 0);
-    limit.rlim_cur as u64
+    assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) }, 0);
+    limit.rlim_cur
 }
 
 // Raising only ever increases this test process's soft limit, so tests running beside it are unaffected.

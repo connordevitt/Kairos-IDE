@@ -5,6 +5,8 @@
 // KAI-186 (the maintainer, 2026-12-10): five tabs. Files became Review (the selected task's changes, then
 // the file browser); the old Review and the Process tabs are gone. On the Agent tab a pinch in shows
 // the task's sessions (SessionGrid), and the Orchestrator opens from there read-only.
+// KAI-158 (the maintainer, 2026-12-18): no top bar on the Agent tab, whose screens name their task
+// themselves, and the Settings gear is on the Tasks tab only.
 import { useRef, useState } from "react";
 import type { KairosBridge } from "../bridge.js";
 import { useListState } from "../hooks.js";
@@ -90,7 +92,7 @@ export function MobileShell(props: {
     try { globalThis.localStorage?.setItem(TAB_KEY, next); } catch { /* A lost tab only reopens Tasks. */ }
   };
   const project = state.projects.find((p) => p.project_id === state.selectedProjectId)?.name ?? "Kairos";
-  // KAI-114: the project name is the project switcher (a native picker), on every tab.
+  // KAI-114: the project name is the project switcher (a native picker), on every tab with a top bar.
   const canSwitch = state.projects.length > 1 && !settings;
   const attention = openAttentionCount(props.model);
   const attentionTone = openAttentionTone(props.model); // KAI-127: the Tasks badge's color
@@ -99,10 +101,10 @@ export function MobileShell(props: {
   const libraryTask = (contextTaskId !== null && state.tasks.some((t) => t.task_id === contextTaskId) ? contextTaskId : null) ?? (state.tasks.find((t) => t.agents?.some((a) => a.agent_id === props.selectedAgentId)) ?? state.tasks[0])?.task_id ?? null; // KAI-115
   const schedule = scheduleShown && !settings && tab === "tasks";
   const shownSessions = tab === "agent" && !settings && sessionTask !== null ? sessions : null;
-  const title = settings ? "Settings" : schedule ? "Schedule" : shownSessions !== null ? "Sessions" : MOBILE_TABS.find((t) => t.tab === tab)?.label ?? "";
+  const title = settings ? "Settings" : schedule ? "Schedule" : MOBILE_TABS.find((t) => t.tab === tab)?.label ?? "";
 
   let screen;
-  if (settings) screen = <SettingsScreen connection={props.connection ?? null} bridge={props.demo ? null : props.bridge} />;
+  if (settings) screen = <SettingsScreen connection={props.connection ?? null} bridge={props.demo ? null : props.bridge} model={props.model} onClose={() => setSettings(false)} />;
   else if (schedule) screen = <ScheduleScreen bridge={props.bridge} actionsEnabled={!props.demo && allows(device, "operate")} actionsNote={accessReason(device, "operate", "Cancelling a schedule")} />;
   else switch (tab) {
     case "tasks":
@@ -138,7 +140,7 @@ export function MobileShell(props: {
 
   return (
     <div className="m-shell" data-tab={settings ? "settings" : tab}>
-      <header className="m-top">
+      {tab === "agent" && !settings ? null : <header className="m-top">
         <span className="m-top-title">{title}</span>
         {canSwitch ? (
           <label className="m-top-project m-project-picker">
@@ -157,11 +159,13 @@ export function MobileShell(props: {
             {scheduleSnap.scheduledCount > 0 ? <span className="m-top-count">{scheduleSnap.scheduledCount}</span> : null}
           </button>
         ) : null}
-        <button className={settings ? "m-top-gear on" : "m-top-gear"} aria-label={settings ? "Close settings" : "Settings"} aria-pressed={settings} onClick={() => setSettings((v) => !v)}>
-          <GearIcon />
-        </button>
-      </header>
-      {props.demo && tab === "tasks" && !settings && !schedule ? <div className="m-demo">{demoMessage()}</div> : null}
+        {tab === "tasks" || settings ? (
+          <button className={settings ? "m-top-gear on" : "m-top-gear"} aria-label={settings ? "Close settings" : "Settings"} aria-pressed={settings} onClick={() => setSettings((v) => !v)}>
+            <GearIcon />
+          </button>
+        ) : null}
+      </header>}
+      {props.demo && (tab === "tasks" || tab === "agent") && !settings && !schedule ? <div className="m-demo">{demoMessage()}</div> : null}
       <main className="m-body" ref={bodyRef}>{screen}</main>
       <nav className="m-tabs" aria-label="Views">
         {MOBILE_TABS.map((t) => (

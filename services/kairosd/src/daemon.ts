@@ -4,16 +4,18 @@
 // against a host is development evidence (KAI-012, 2026-11-15).
 // Spike daemon code may be discarded at outline 1.1 (KAI-010 R8). Outline 1.1
 // (KAI-033) replaced the client endpoint with the KSP v1 server in ./ksp/.
+import { join } from "node:path";
 import { hostname } from "node:os";
 import { createHash, randomUUID } from "node:crypto";
 import { accessSync, constants as fsConstants, existsSync, lstatSync, mkdirSync, statSync, unlinkSync, chmodSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { KSP_LIMITS, PROTOCOL as KSP_PROTOCOL, SENT_LIMITS, inputHash as requestHash, kspError, kspRegistry, type BinaryFrame, type KspErr } from "@kairos/ksp/ksp";
-import { locateGit } from "@kairos/git";
+import { Git, gitChildEnvironment, locateGit } from "@kairos/git";
 import type { Storage } from "@kairos/storage";
 import type { ContextRuntime } from "./context/index.js";
 import { EXIT, StartupError, ensurePrivateDir, protectSupportFolder, readOrCreateSecret, verifyPrivateDir } from "./files.js";
-import { BIN, BINARY_HEADER_BYTES, connectHost, encodeBinary, isTransportLoss, kickstartHost, spawnDevHost, startHostCommand, type Binary, type HostConnection, type HostEvent, type HostResponse } from "./host-link.js";
+import { BIN, BINARY_HEADER_BYTES, connectHost, encodeBinary, hostLaunchdDomain, isTransportLoss, kickstartHost, spawnDevHost, startHostCommand, type Binary, type HostConnection, type HostEvent, type HostResponse } from "./host-link.js";
 import { EventHub, EVENT_QUERY_MODULE } from "./ksp/events.js";
 import { registerAttention, storageAttentionSource, type AttentionSource } from "./ksp/attention.js";
 import { HandlerRegistry, KspFailure, failWith, type RequestContext, type RuntimeBinding } from "./ksp/handlers.js";
@@ -40,6 +42,7 @@ import type { TailscaleAdapter } from "./remote/adapter.js";
 import type { RemoteBinding } from "./ksp/server.js";
 import { registerContext } from "./context/register.js";
 import { registerCoreAgents } from "./core-agents/register.js";
+import { registerTaskCleaner, type TaskCleaner } from "./core-agents/cleaner.js";
 import { registerNotifications, startNotificationDispatcher, type NotificationDispatcher, type NotificationParts } from "./notifications/index.js"; // KAI-118
 import type { CoreAgents } from "./core-agents/index.js";
 import { registerFiles } from "./files-api/register.js";
@@ -49,6 +52,8 @@ import { registerLibrary } from "./library/register.js"; // KAI-115
 import type { LibraryService } from "./library/service.js";
 // KAI-116: the M19 canvas (canvas.*).
 import { registerCanvas } from "./canvas/register.js";
+import { registerVault } from "./vault/register.js"; // KAI-298
+import type { VaultService, VaultServiceOptions } from "./vault/service.js";
 import { CANVAS_HANDLER_MODULE } from "./canvas/store.js";
 import type { CanvasService } from "./canvas/service.js";
 // KAI-110 lane 3: the project wizard's methods (project.discover, github_check, setup, choose_path).
@@ -78,6 +83,13 @@ import { registerUsageLimits } from "./usage-limits.js";
 import { registerModelCatalog } from "./model-catalog.js";
 import { InstallMonitor, registerInstall } from "./install.js";
 import { registerLaunchDevices } from "./launch-devices.js";
+import { linkedNodes, listJobs, listScreens, readNodeConfig, writeNodeConfig } from "@kairos/remote"; // KAI-191
+import { NODE_PASSWORD_SERVICE, NodeLinks } from "./nodes/link.js"; // KAI-191: links to a node's own Kairos
+import { OwnKeychain } from "./sync/own-keychain.js";
+import { keychainKeyStore, type KeyStore } from "./sync/host-key.js";
+import { registerLinkSetup, type LinkSetupParts } from "./remote/peer/link-setup.js";
+import { NodeService, registerNodes } from "./nodes/service.js"; // KAI-191: cluster nodes over SSH
+import { registerNodeScreen } from "./nodes/screen.js"; // KAI-191
 import { installPeerAgents, NO_PEER_LINKS, PeerAgents, peerAwareResolver, PEER_AGENTS_QUERY_MODULE, type PeerLinksLike } from "./peer-agents/index.js"; // KAI-193 L5
 import { maxSessionsFrom } from "./launch/slots.js";
 // KAI-130: QChat, Focus Queue's orchestrator chat.
@@ -133,9 +145,7 @@ import {
   type SessionRecord,
 } from "./state.js";
 
-/** KAI-189: a wake for a cleanup deadline fires this long after it, so the hold has surely passed. */
-const CLEANUP_DUE_SLACK_MS = 5_000;
-/** KAI-189: after a closed task's idle agent exits, the cleanup sweep waits this long for the exit to reach SQLite. */
+/** KAI-189, KAI-317: after an agent exits, the cleanup sweep waits this long for the exit to reach SQLite. */
 const CLEANUP_AFTER_EXIT_MS = 10_000;
 
 export const PROTOCOL = KSP_PROTOCOL;
@@ -200,6 +210,8 @@ export type DaemonOptions = {
   testContextService?: ((service: ContextService) => void) | undefined;
   /** Outline 2.4: delay before the first scheduled backup tick (default 5 minutes); tests pass 0. */
   testBackupFirstDelayMs?: number | undefined;
+  /** Test hook: stands in for the `backups.enabled` setting. */
+  testBackupsEnabled?: boolean | undefined;
   /** Test hook: receives the backup schedule so a test can run a tick. */
   testBackupSchedule?: ((schedule: { tick(): Promise<BackupTick> }) => void) | undefined;
   /** Test hook (KAI-088 lane 3): receives the automatic capture feed, so a test can report agent events. */
@@ -228,6 +240,12 @@ export type DaemonOptions = {
   peerTailnet?: import("./launch-devices.js").TailnetSource | undefined;
   peerProbe?: import("./remote/peer/discovery.js").WellKnownProbe | undefined;
   peerRouteFor?: ((origin: string) => import("./remote/peer/links.js").PeerRoute) | undefined;
+  /** Test hook (M21, KAI-193 L6): this Mac's label for its peers; default the host name. Two in-process Macs share one host name. */
+  peerLabel?: (() => string) | undefined;
+  /** Test hook (M21 section 9): HOME and KAIROS_GH for "Add to this Mac", so a test uses a fake gh and its own home folder. */
+  testInstallerEnv?: NodeJS.ProcessEnv | undefined;
+  /** Test hook (M21 section 9): how long sync.project.add waits before E_IN_PROGRESS (default 20,000 ms). */
+  testAddAnswerMs?: number | undefined;
   /** Test hook (M21): receives the peer service once storage is open. */
   testPeer?: ((service: import("./remote/peer/service.js").PeerService) => void) | undefined;
   /** Test hook (KAI-103): replaces the core agents' model call, so a test needs no provider CLI. */
@@ -256,6 +274,12 @@ export type DaemonOptions = {
   testBuildsDir?: string | undefined;
   /** KAI-190 test seam: the launch-device reader (no Tailscale CLI in tests). */
   testLaunchDevices?: import("./launch-devices.js").LaunchDevicesMonitor | undefined;
+  /** KAI-191 test seam: the cluster nodes (a fake ssh and SSH config in tests). */
+  testNodes?: NodeService | undefined;
+  /** KAI-191: stand-ins for ssh, this Mac's Keychain, and the Keychain of a Mac nobody is logged in to. */
+  testNodeSpawn?: import("@kairos/remote").Spawn | undefined;
+  testNodePasswords?: KeyStore | undefined;
+  testOwnKeychain?: OwnKeychain | undefined;
   /** KAI-193 L5 seam: the other Macs connected now (L2's PeerLinks). Absent: none (sync off). */
   peerLinks?: (() => PeerLinksLike) | undefined;
   /** KAI-159 lane 2 test seam: the PTY host slot count auto-resume assumes, and the queue's retry period. */
@@ -268,6 +292,8 @@ export type DaemonOptions = {
   testDeliverPrompt?: ((deliver: DeliverPrompt) => void) | undefined;
   /** KAI-130 test seam: QChat's process runner and binary lookup (a fake provider), and its timers off. */
   testQChat?: Partial<Pick<import("./qchat/service.js").QChatServiceOptions, "runner" | "resolve" | "timers" | "now">> | undefined;
+  /** KAI-298 test hook (in-process only): a key store or login-password check that never touches the real Keychain or OpenDirectory. */
+  testVault?: Partial<Pick<VaultServiceOptions, "keyStore" | "verifySystemPassword" | "systemUser" | "now">> | undefined;
 };
 
 export type Daemon = { stopped: Promise<number>; stop(signal?: string): void };
@@ -357,9 +383,12 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
   if (process.platform === "win32") protectSupportFolder(layout.support);
   ensurePrivateDir(layout.logs);
   const log = openLog(layout.log);
+  // A core agent's model call can outlast the stop, which waits 5 s for it. The folder may be gone or
+  // belong to the next kairosd by then, so a stopped one leaves the file alone (KAI-240).
+  let logClosed = false;
   const trace = (event: string, fields: object) => {
     const line = JSON.stringify({ t: new Date().toISOString(), pid: process.pid, event, ...fields });
-    log(line);
+    if (!logClosed) log(line);
     options.echo?.(line);
   };
   const step = (n: number, name: string, outcome: string, detail?: object) => trace("startup.step", { step: n, name, outcome, ...detail });
@@ -424,6 +453,9 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
   /** Generations whose exit the host reported. A command that ends at once does so before its launch is recorded (KAI-240). */
   const exits = new Map<string, unknown>();
   const noteExit = (id: string, exit: unknown): void => {
+    // KAI-317: an agent that closed its own task kept its worktree until now. Every exit passes here,
+    // whether the host reports it as a state or, on an attached stream, as stream.exit.
+    if (!exits.has(id)) requestCleanupSweep();
     exits.set(id, exit);
     if (exits.size > 500) exits.delete(exits.keys().next().value!); // Only launches still being recorded need theirs.
   };
@@ -473,9 +505,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
   let cleanupKsp: CleanupKsp | null = null;
   let purgeTimer: NodeJS.Timeout | null = null;
   let noticeSweepTimer: NodeJS.Timeout | null = null;
-  // KAI-189 D4: a one-shot wake for the earliest cleanup hold or purge deadline, and a sweep
-  // requested after a closed task's idle agent exited.
-  let cleanupDueTimer: NodeJS.Timeout | null = null;
+  // KAI-189 D5, KAI-317: a sweep requested after an agent exited.
   let requestCleanupSweep: () => void = () => {};
   let backupSchedule: { tick(): Promise<BackupTick>; stop(): void } | null = null;
   // KAI-105: M8 section 8.1's coordinator-internal status sources.
@@ -493,6 +523,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
   let coreAgents: CoreAgents | null = null;
   let resolveCoreAgents!: (agents: CoreAgents) => void;
   const coreAgentsReady = new Promise<CoreAgents>((resolve) => (resolveCoreAgents = resolve));
+  let resolveTaskCleaner!: (cleaner: TaskCleaner) => void;
+  const taskCleanerReady = new Promise<TaskCleaner>((resolve) => (resolveTaskCleaner = resolve));
   let stopContextWatch: (() => void) | null = null;
   let resolveIdentity!: (source: IdentitySource) => void;
   const identityReady = new Promise<IdentitySource>((resolve) => (resolveIdentity = resolve));
@@ -516,6 +548,10 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
   let canvasRef: CanvasService | null = null;
   let canvasBrowser: import("./canvas/browser.js").CanvasBrowserServer | null = null; // KAI-119
   const canvasReady = new Promise<CanvasService>((resolve) => (resolveCanvas = resolve));
+  // KAI-298: the per-project vault, built at step 4 with storage. Its keys are zeroed at stop.
+  let resolveVault!: (service: VaultService) => void;
+  let vaultRef: VaultService | null = null;
+  const vaultReady = new Promise<VaultService>((resolve) => (resolveVault = resolve));
   // KAI-110 lane 3: the project wizard, built at step 4 with storage.
   let resolveProjectSetup!: (service: ProjectSetupKsp) => void;
   const projectSetupReady = new Promise<ProjectSetupKsp>((resolve) => (resolveProjectSetup = resolve));
@@ -1324,13 +1360,25 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     return null;
   }
 
+  /**
+   * KAI-178: a plain command's place under the agent cap. `moved` says whether another send of the same
+   * command started or ended while this one asked for room; then the caller joins that one, never refused.
+   * A host that does not answer costs 5 s here and 15 s at the spawn, inside the 30 s the desktop waits.
+   */
+  async function placeForCommand(commandId: string, body: Record<string, unknown>, moved: () => boolean) {
+    try { return await launch?.pipeline.reserve(commandId, body, Math.min(5_000, hostRequestTimeoutMs)); } catch (error) {
+      if (!moved()) throw error;
+      return undefined;
+    }
+  }
+
   async function sessionCreate(body: Record<string, unknown>, clientRole: string) {
     // D1 = A: a provider body takes pipeline P1 (outline 1.7); an argv body stays on the Phase 0 path.
     if (typeof body["provider"] === "string" && !("argv" in body)) {
       if (launch === null || state !== "ready") failWith(err("E_NOT_READY", "kairosd is still recovering", true));
       if (body["task_id"] === undefined && body["placement"] !== undefined) return placedCreate(body, clientRole);
-      // KAI-156: the receipt hashes the body the client sent, not the one withUsableRepository extends.
-      return launch!.pipeline.create(await withUsableRepository(body), clientRole, requestHash(body));
+      // KAI-156: the receipt hashes the body the client sent, not the one withEnvironment extends.
+      return launch!.pipeline.create(await withEnvironment(body), clientRole, requestHash(body));
     }
     const commandId = body["command_id"];
     const argv = body["argv"];
@@ -1360,40 +1408,48 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     const connection = await ensureHost();
     const fullEnv: Record<string, string> = { ...(env as Record<string, string>), PWD: cwd as string };
     fullEnv["TERM"] ??= "xterm-256color";
-    // Review B2: an intent left open by a lost answer is finished by its own key, never by a new session.
-    let record = sessions.sessions.find((r) => r.intent?.kind === "create" && r.intent.command_id === commandId);
-    let fresh = false;
-    if (record) {
-      const listed = await connection.request("session.list", {});
-      const reported = listed.ok ? (listed.body["sessions"] as HostSummary[]).find((h) => h.session_id === record!.session_id && h.runtime_epoch === record!.runtime_epoch) : undefined;
-      if (reported && finishIntentFromHost(record, reported.state)) {
-        save();
-        publishState(record);
-        return fromReceipt() as object;
+    const opened = () => sessions.sessions.find((r) => r.intent?.kind === "create" && r.intent.command_id === commandId);
+    // KAI-178: a plain command takes a slot under the same cap. An open intent already has its session.
+    const place = opened() === undefined ? await placeForCommand(commandId as string, body, () => fromReceipt() !== null || opened() !== undefined) : undefined;
+    try {
+      const since = fromReceipt(); // Another send of this command may have ended while this one asked for room.
+      if (since) return since;
+      // Review B2: an intent left open by a lost answer is finished by its own key, never by a new session.
+      let record = opened();
+      let fresh = false;
+      if (record) {
+        const listed = await connection.request("session.list", {});
+        const reported = listed.ok ? (listed.body["sessions"] as HostSummary[]).find((h) => h.session_id === record!.session_id && h.runtime_epoch === record!.runtime_epoch) : undefined;
+        if (reported && finishIntentFromHost(record, reported.state)) {
+          save();
+          publishState(record);
+          return fromReceipt() as object;
+        }
+        // Not on the host, or still spawning: re-send below, which waits for the outcome.
+      } else {
+        fresh = true;
+        record = {
+          session_id: randomUUID(),
+          runtime_epoch: 1,
+          state: "starting",
+          argv: argv as string[],
+          cwd: cwd as string,
+          cols: cols as number,
+          rows: rows as number,
+          env_names: Object.keys(fullEnv).sort(),
+          task_id: body["task_id"] as string,
+          agent_id: body["agent_id"] as string,
+          resume_argv: Array.isArray(body["resume_argv"]) ? (body["resume_argv"] as string[]) : null,
+          receipts: {},
+          intent: { kind: "create", command_id: commandId as string, runtime_epoch: 1, input_hash: hash },
+          remediation: null,
+        };
+        sessions.sessions.push(record);
+        save(); // The intent is durable before the spawn (M1 section 7 rows 13 and 14).
       }
-      // Not on the host, or still spawning: re-send below, which waits for the outcome.
-    } else {
-      fresh = true;
-      record = {
-        session_id: randomUUID(),
-        runtime_epoch: 1,
-        state: "starting",
-        argv: argv as string[],
-        cwd: cwd as string,
-        cols: cols as number,
-        rows: rows as number,
-        env_names: Object.keys(fullEnv).sort(),
-        task_id: body["task_id"] as string,
-        agent_id: body["agent_id"] as string,
-        resume_argv: Array.isArray(body["resume_argv"]) ? (body["resume_argv"] as string[]) : null,
-        receipts: {},
-        intent: { kind: "create", command_id: commandId as string, runtime_epoch: 1, input_hash: hash },
-        remediation: null,
-      };
-      sessions.sessions.push(record);
-      save(); // The intent is durable before the spawn (M1 section 7 rows 13 and 14).
-    }
-    return spawnIntent(connection, record, fresh, { argv: argv as string[], cwd: cwd as string, env: fullEnv, cols: cols as number, rows: rows as number }, fromReceipt);
+      place?.started(record);
+      return await spawnIntent(connection, record, fresh, { argv: argv as string[], cwd: cwd as string, env: fullEnv, cols: cols as number, rows: rows as number }, fromReceipt);
+    } finally { place?.release(); }
   }
 
   /**
@@ -1403,19 +1459,42 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
    * launch's, so a retry replays the same placement and never makes a second task.
    */
   /**
-   * KAI-099: a project's repository is optional. Before a launch, the project's one usable
-   * checkout is chosen, or a scratch repository is made and registered (launch/project-workspace.ts).
+   * KAI-327: where a new agent of the project works (launch/project-workspace.ts): its own worktree when
+   * the project has a repository, else the project's folder, unless the body's `provider_options.worktree`
+   * or `.folder` says otherwise. Several repositories and no choice refuse before anything is written.
    */
-  async function projectRepository(target: { project_id?: string; task_id?: string }) {
-    const { usableRepository } = await import("./launch/project-workspace.js");
+  async function environmentFor(target: { project_id?: string; task_id?: string }, body: Record<string, unknown>, repositoryId?: string | null) {
+    const { SEVERAL_REPOSITORIES, environmentChoice, environmentProblem, isDir, launchEnvironment } = await import("./launch/project-workspace.js");
+    const refuse = (field: string, message: string, more: Record<string, unknown> = {}) => failWith(err("E_INVALID_ARGUMENT", `session.create: ${message}`, false, { field, ...more }));
+    const given = body["provider_options"];
+    const problem = typeof given === "object" && given !== null ? environmentProblem(given as Record<string, unknown>) : null;
+    if (problem !== null) refuse(`provider_options.${problem.field}`, `provider_options.${problem.message}`);
+    const choice = environmentChoice(body);
+    if (choice.folder !== undefined) {
+      if (choice.repository_id !== undefined) refuse("provider_options.folder", "name a repository or a folder, not both");
+      try { choice.folder = await realpath(choice.folder); } catch { refuse("provider_options.folder", "folder does not exist"); }
+      if (!isDir(choice.folder!)) refuse("provider_options.folder", "folder is not a directory");
+    }
+    if (body["base"] != null && (choice.folder !== undefined || choice.worktree === false)) refuse("base", "base needs a worktree");
+    if (choice.repository_id === undefined && repositoryId != null && choice.folder === undefined) choice.repository_id = repositoryId;
     const setup = await setupReady;
-    return usableRepository({
+    const environment = await launchEnvironment({
       query: (name, params) => storage!.query(name, params),
       addRepository: async (repoBody) => (await setup.mutate("project.add_repository", repoBody, "desktop")) as { repository_id: string },
       support: layout.support,
       gitPath: options.gitPath ?? locateGit(),
       env: process.env,
-    }, target);
+    }, target, choice);
+    return environment.kind === "several" ? refuse("repository_id", SEVERAL_REPOSITORIES, { reason_code: "several_repositories" }) : environment;
+  }
+
+  /** The body the launch pipeline takes: `repository_id` for a worktree, or `folder` (kairosd's own field, never the client's). */
+  function inEnvironment(body: Record<string, unknown>, environment: Awaited<ReturnType<typeof environmentFor>> | null): Record<string, unknown> {
+    const { folder: _sent, ...rest } = body;
+    if (environment === null || environment.kind === "no-project") return rest; // The launch's own checks name a missing task or project.
+    if (environment.kind === "worktree") return { ...rest, repository_id: environment.repository_id };
+    const { repository_id: _none, ...folderOnly } = rest;
+    return { ...folderOnly, folder: environment.folder };
   }
 
   /**
@@ -1459,11 +1538,10 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     eventHub?.notify();
   }
 
-  /** A new agent on a task names its repository when the project has exactly one usable (or a scratch) checkout. */
-  async function withUsableRepository(body: Record<string, unknown>): Promise<Record<string, unknown>> {
-    if (typeof body["task_id"] !== "string" || body["agent_id"] != null || body["repository_id"] != null || storage === null) return body;
-    const repo = await projectRepository({ task_id: body["task_id"] });
-    return repo.kind === "one" ? { ...body, repository_id: repo.repository_id } : body;
+  /** A new agent on a task gets its environment; an existing agent keeps its own (M9 section 3.3). */
+  async function withEnvironment(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (typeof body["task_id"] !== "string" || body["agent_id"] != null || storage === null) return inEnvironment(body, null);
+    return inEnvironment(body, await environmentFor({ task_id: body["task_id"] }, body));
   }
 
   async function placedCreate(body: Record<string, unknown>, clientRole: string): Promise<object> {
@@ -1474,25 +1552,34 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       failWith(err("E_SCHEMA", "session.create: placement must be an object with cwd and prompt", false, { field: "placement" }));
     }
     let input = given as Record<string, unknown>;
-    // KAI-099: a project-named placement runs from the project's usable checkout, or its scratch repository.
+    // KAI-099, KAI-327: a project-named placement runs from the checkout or the folder its agent will work in.
+    let environment: Awaited<ReturnType<typeof environmentFor>> | null = null;
     if (typeof input["project_id"] === "string" && (input["cwd"] === undefined || input["cwd"] === null) && storage !== null) {
-      const repo = await projectRepository({ project_id: input["project_id"] });
-      if (repo.kind === "one") input = { ...input, cwd: repo.primary_path };
+      environment = await environmentFor({ project_id: input["project_id"] }, body);
+      if (environment.kind === "worktree" && environment.primary_path !== "") input = { ...input, cwd: environment.primary_path };
+      if (environment.kind === "folder") input = { ...input, cwd: environment.folder };
     }
-    // KAI-166: a full host refuses before placement creates the task, so nothing is left behind.
-    await launch!.pipeline.assertRoom(commandId as string);
-    const request = placementBody({ ...input, command_id: placementCommandId(commandId as string), create: true });
-    const { record } = await (await placementReady).resolve(request, clientRole);
-    const refused = (code: string) => failWith(err(code, `placement is ${record.status} (${record.reason}): ${record.message}${record.remediation === null ? "" : ` ${record.remediation}`} Nothing was started.`, false, {
-      placement_status: record.status, reason: record.reason, remediation: record.remediation, record_path: record.record_path, project_id: record.project_id, task_id: record.task_id,
-    }));
-    if (record.status === "blocked-conflict") refused("E_WORKSPACE_CONFLICT");
-    if (record.status !== "placed" || record.repository_id === null || record.task_id === null) refused("E_WORKSPACE_UNAVAILABLE");
-    const { placement: _placement, ...rest } = body;
-    const placed = { ...rest, task_id: record.task_id, agent_id: body["agent_id"] ?? record.agent_id ?? null, repository_id: body["repository_id"] ?? record.repository_id };
-    // KAI-156: the receipt hashes the body the client sent (with placement), not the placed one.
-    const result = await launch!.pipeline.create(placed, clientRole, requestHash(body));
-    return { ...result, placement: record };
+    // KAI-166: a full host refuses before placement creates the task, so nothing is left behind. The
+    // place is held through the launch, so New Tasks sent together cannot each create a task for one slot.
+    const place = await launch!.pipeline.reserve(commandId as string, body);
+    try {
+      const request = { ...placementBody({ ...input, command_id: placementCommandId(commandId as string), create: true }), ...(environment?.kind === "folder" ? { folder: true } : {}) };
+      const { record } = await (await placementReady).resolve(request, clientRole);
+      const refused = (code: string) => failWith(err(code, `placement is ${record.status} (${record.reason}): ${record.message}${record.remediation === null ? "" : ` ${record.remediation}`} Nothing was started.`, false, {
+        placement_status: record.status, reason: record.reason, remediation: record.remediation, record_path: record.record_path, project_id: record.project_id, task_id: record.task_id,
+      }));
+      if (record.status === "blocked-conflict") refused("E_WORKSPACE_CONFLICT");
+      if (record.status !== "placed" || (record.repository_id === null && environment?.kind !== "folder") || record.task_id === null) refused("E_WORKSPACE_UNAVAILABLE");
+      const { placement: _placement, ...rest } = body;
+      const agentId = body["agent_id"] ?? record.agent_id ?? null;
+      const named = { ...rest, task_id: record.task_id, agent_id: agentId };
+      // A found agent relaunches in its own workspace. A placement by directory settled its repository just now.
+      const placed = agentId !== null ? inEnvironment({ ...named, ...(environment?.kind === "folder" ? {} : { repository_id: body["repository_id"] ?? record.repository_id }) }, null)
+        : inEnvironment(named, environment ?? await environmentFor({ task_id: record.task_id! }, body, record.repository_id));
+      // KAI-156: the receipt hashes the body the client sent (with placement), not the placed one.
+      const result = await launch!.pipeline.create(placed, clientRole, requestHash(body));
+      return { ...result, placement: record };
+    } finally { place.release(); }
   }
 
   /**
@@ -1577,45 +1664,60 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     const done = fromReceipt();
     if (done) return done;
     const notAvailable = (why: string) => failWith(err("E_RESUME_NOT_AVAILABLE", why, false));
-    const runtimes = sessions.sessions.filter((r) => r.session_id === sessionId).sort((a, b) => a.runtime_epoch - b.runtime_epoch);
-    const latest = runtimes.at(-1) ?? notAvailable("no such session to resume");
-    let record = sessions.sessions.find((r) => r.intent?.kind === "resume" && r.intent.command_id === commandId);
-    let fresh = false;
-    if (!record) {
+    const opened = () => sessions.sessions.find((r) => r.intent?.kind === "resume" && r.intent.command_id === commandId);
+    /** The session's latest runtime, which a new one may follow only once it has ended. */
+    const ended = () => {
+      const latest = sessions.sessions.filter((r) => r.session_id === sessionId).sort((a, b) => a.runtime_epoch - b.runtime_epoch).at(-1) ?? notAvailable("no such session to resume");
       if (!latest.resume_argv || latest.resume_argv.length === 0) notAvailable("this session recorded no resume_argv");
       if (["starting", "running", "terminating"].includes(latest.state) || latest.intent) {
         notAvailable(`runtime ${latest.runtime_epoch} is still ${latest.intent ? "starting" : latest.state}; resume only follows a runtime that ended`);
       }
-    }
+      return latest;
+    };
+    if (opened() === undefined) ended();
     const connection = await ensureHost();
-    if (!record) {
+    // KAI-178: the same cap as a create.
+    const place = opened() === undefined ? await placeForCommand(commandId as string, body, () => fromReceipt() !== null || opened() !== undefined) : undefined;
+    try {
+      let record = opened();
+      let fresh = false;
       // M4 section 6.3: an orphaned runtime the host still runs is live, so resuming past it would start a duplicate.
-      const listed = hostOk(await connection.request("session.list", {}));
-      const live = ((listed["sessions"] as HostSummary[]) ?? []).find((h) => h.session_id === sessionId && ["running", "terminating", "exiting"].includes(String(h.state)));
-      if (live) notAvailable(`the host still runs runtime ${live.runtime_epoch} of this session`);
-      fresh = true;
-      record = {
-        session_id: latest.session_id,
-        runtime_epoch: latest.runtime_epoch + 1,
-        state: "starting",
-        argv: latest.resume_argv as string[],
-        cwd: latest.cwd,
-        cols: latest.cols,
-        rows: latest.rows,
-        env_names: ["PATH", "PWD", "TERM"],
-        task_id: latest.task_id,
-        agent_id: latest.agent_id,
-        resume_argv: latest.resume_argv,
-        receipts: {},
-        intent: { kind: "resume", command_id: commandId as string, runtime_epoch: latest.runtime_epoch + 1, input_hash: hash },
-        remediation: null,
-      };
-      sessions.sessions.push(record);
-      save(); // Durable before the spawn, as for a create (M1 section 7 rows 13 and 14).
-      trace("session.resume", { session_id: record.session_id, from_epoch: latest.runtime_epoch, runtime_epoch: record.runtime_epoch });
-    }
-    const env = { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", TERM: "xterm-256color", PWD: record.cwd };
-    return spawnIntent(connection, record, fresh, { argv: record.argv, cwd: record.cwd, env, cols: record.cols, rows: record.rows }, fromReceipt);
+      const listed = record ? undefined : hostOk(await connection.request("session.list", {}));
+      if (listed) {
+        // Another send of this command, or another resume of the session, may have started or ended during the waits above.
+        const since = fromReceipt();
+        if (since) return since;
+        record = opened();
+      }
+      if (!record) {
+        const latest = ended();
+        const live = ((listed?.["sessions"] as HostSummary[] | undefined) ?? []).find((h) => h.session_id === sessionId && ["running", "terminating", "exiting"].includes(String(h.state)));
+        if (live) notAvailable(`the host still runs runtime ${live.runtime_epoch} of this session`);
+        fresh = true;
+        record = {
+          session_id: latest.session_id,
+          runtime_epoch: latest.runtime_epoch + 1,
+          state: "starting",
+          argv: latest.resume_argv as string[],
+          cwd: latest.cwd,
+          cols: latest.cols,
+          rows: latest.rows,
+          env_names: ["PATH", "PWD", "TERM"],
+          task_id: latest.task_id,
+          agent_id: latest.agent_id,
+          resume_argv: latest.resume_argv,
+          receipts: {},
+          intent: { kind: "resume", command_id: commandId as string, runtime_epoch: latest.runtime_epoch + 1, input_hash: hash },
+          remediation: null,
+        };
+        sessions.sessions.push(record);
+        save(); // Durable before the spawn, as for a create (M1 section 7 rows 13 and 14).
+        trace("session.resume", { session_id: record.session_id, from_epoch: latest.runtime_epoch, runtime_epoch: record.runtime_epoch });
+      }
+      const env = { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", TERM: "xterm-256color", PWD: record.cwd };
+      place?.started(record);
+      return await spawnIntent(connection, record, fresh, { argv: record.argv, cwd: record.cwd, env, cols: record.cols, rows: record.rows }, fromReceipt);
+    } finally { place?.release(); }
   }
 
   async function captureSnapshot(socket: Socket, key: LeaseKey, maxBytes?: number, onMetadata?: (metadata: Record<string, unknown>) => void) {
@@ -2113,22 +2215,18 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
   handlers.register("placement.resolve", async (request, body) => {
     if (request.readonly) return failWith(err("E_PROTOCOL_MAJOR", "placement requires a compatible writable connection", false));
     if (request.role !== "cli" && request.role !== "desktop") return failWith(err("E_ROLE_FORBIDDEN", "only desktop and cli may resolve a placement", false));
-    // KAI-152: New Task asks for a match before it launches; like its launch, that runs from the project's usable checkout.
-    let input = body;
-    if (body["match"] === true && body["create"] === false && typeof body["project_id"] === "string" && body["cwd"] == null && storage !== null) {
-      const repo = await projectRepository({ project_id: body["project_id"] });
-      if (repo.kind === "one") input = { ...body, cwd: repo.primary_path };
-    }
-    return (await placementReady).handle(input, request.role);
+    return (await placementReady).handle(body, request.role);
   });
   registerRemote(handlers, () => remoteReady);
   registerCleanup(handlers, () => cleanupKsp, () => state === "ready");
   registerContext(handlers, () => contextServiceReady);
-  registerCoreAgents(handlers, layout.support, () => coreAgentsReady);
+  registerCoreAgents(handlers, layout.support, () => coreAgentsReady, (body) => broadcast({ type: "settings.changed", body }));
+  registerTaskCleaner(handlers, () => taskCleanerReady); // KAI-295
   registerFiles(handlers, () => filesReady);
   registerLatex(handlers, () => latexReady); // KAI-122 lane I: file.compile_latex
   registerLibrary(handlers, () => libraryReady); // KAI-115
   registerCanvas(handlers, () => canvasReady); // KAI-116
+  registerVault(handlers, () => vaultReady); // KAI-298
   registerProjectSetup(handlers, () => projectSetupReady); // KAI-110 lane 3
   registerDevelopment(handlers, () => developmentReady); // KAI-110 lane 1
   registerDevelopmentFq(handlers, () => developmentFqReady); // KAI-110 lane 5
@@ -2139,15 +2237,30 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
   registerSyncFiles(handlers, () => syncFilesReady); // KAI-193 L3
   registerQChat(handlers, () => qchatReady); // KAI-130
   registerApprovals(handlers, () => (state === "ready" && storage !== null && host && hostLink === "attached" ? approvals : null)); // ECX-030
+  // KAI-191: cluster nodes over SSH. A job list that fails (node down, broken nodes.json) reads as no jobs.
+  const nodes = registerNodes(handlers, options.testNodes ?? new NodeService({
+    listScreens,
+    listJobs: (runner, node) => listJobs(runner, node, readNodeConfig(layout.support, node), { timeoutMs: 8_000 }),
+    proxyOf: (node) => readNodeConfig(layout.support, node).proxy, // KAI-306
+  }));
+  const nodeScreens = registerNodeScreen(handlers);
+  // KAI-191: on a Mac nobody is logged in to, sync keeps its key in a Keychain of Kairos's own.
+  const ownKeychain = options.testOwnKeychain ?? (hostLaunchdDomain() === "user" ? new OwnKeychain(join(layout.support, "keys", "kairos.keychain-db")) : null);
+  type LinkParts = Omit<LinkSetupParts, "keychain"> & { keychain: OwnKeychain | null };
+  let resolveLinkParts!: (parts: LinkParts) => void;
+  const linkParts = new Promise<LinkParts>((resolve) => (resolveLinkParts = resolve));
+  registerLinkSetup(handlers, async () => { const parts = await linkParts; return parts.keychain === null ? null : { ...parts, keychain: parts.keychain }; });
   // KAI-129: the capacity panel. Live agents: those with a session runtimeFor would report.
-  // KAI-166: plus the host's session slots, which the queue shows as "Agents N/64".
+  // KAI-166: plus the host's session slots, which the queue shows as "Agents N/M".
   registerCapacity(handlers, () => new Set(sessions.sessions
     .filter((r) => r.state === "starting" || r.state === "running" || r.state === "terminating")
-    .map((r) => r.agent_id)).size, undefined, async () => (launch === null ? null : await launch.pipeline.slots()));
+    .map((r) => r.agent_id)).size, undefined, async () => (launch === null ? null : await launch.pipeline.slots()), nodes);
   registerUsageLimits(handlers, options.testUsageLimits); // KAI-173: the status bar's provider usage-limit meters
   registerModelCatalog(handlers, options.testModelCatalog); // KAI-242: each CLI's own model list, for the launch menus
   registerInstall(handlers, options.testInstall ?? new InstallMonitor({ support: layout.support, builds: async () => (await builds?.list()) ?? [] })); // KAI-195: Settings › Updates
-  registerLaunchDevices(handlers, options.testLaunchDevices).usePeers(peerAgents); // KAI-190: New Task's Device box (Tailscale desktops); KAI-193 L5: peers
+  const launchDevices = registerLaunchDevices(handlers, options.testLaunchDevices); // KAI-190: New Task's Device box (Tailscale desktops)
+  launchDevices.usePeers(peerAgents); // KAI-193 L5
+  launchDevices.useNodes(nodes); // KAI-191
   registerUsage(handlers, () => usage, () => usageReady, {
     dropped: (rows, reason) => trace("analytics.dropped", { stream: "usage_events", rows, reason }),
   });
@@ -2199,9 +2312,10 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       return;
     }
     state = "stopping";
+    // KAI-191: first. launchd kills a kairosd that takes over 5 s to stop, and these processes would outlive it.
+    const nodesClosing = Promise.all([nodes.stop(), nodeScreens.stop()]).catch(() => {});
     if (purgeTimer !== null) clearInterval(purgeTimer);
     if (noticeSweepTimer !== null) clearInterval(noticeSweepTimer);
-    if (cleanupDueTimer !== null) clearTimeout(cleanupDueTimer);
     backupSchedule?.stop();
     heuristicSampler?.stop();
     transcriptDriver?.stop();
@@ -2218,6 +2332,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     const schedulesClosing = schedules?.close().catch(() => {}) ?? Promise.resolve(); // KAI-128
     const syncFilesClosing = syncFiles?.close().catch(() => {}) ?? Promise.resolve(); // KAI-193 L3
     canvasRef?.close(); // KAI-116: parked canvas long polls answer now
+    vaultRef?.close(); // KAI-298: every vault locks and its cached keys are zeroed
     qchat?.close(); // KAI-130: parked QChat long polls answer now; running turns outlive kairosd
     void canvasBrowser?.close(); // KAI-119: the loopback browser editor stops with kairosd
     eventHub?.close();
@@ -2253,11 +2368,12 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       Promise.race([coreAgents?.settled() ?? Promise.resolve(), new Promise((resolve) => setTimeout(resolve, 5_000).unref())]),
       (captureFeed?.settled() ?? Promise.resolve()).then(() => service?.drain()),
     ]).catch((error: unknown) => trace("context.quiesce_failed", { message: (error as Error).message }));
-    const closing = Promise.all([quiesced, remoteClosing.catch(() => {}), syncEngineClosing, reportsClosing, schedulesClosing, syncFilesClosing]).then(() => (opened === null ? undefined : (usage?.close() ?? Promise.resolve()).catch(() => {}).then(() => opened.close())));
+    const closing = Promise.all([quiesced, remoteClosing.catch(() => {}), syncEngineClosing, reportsClosing, schedulesClosing, syncFilesClosing, nodesClosing]).then(() => (opened === null ? undefined : (usage?.close() ?? Promise.resolve()).catch(() => {}).then(() => opened.close())));
     void closing
       .catch((error: unknown) => trace("storage.close_failed", { message: (error as Error).message }))
       .finally(() => {
         markCleanStop(layout);
+        logClosed = true;
         lock.release();
         resolveStopped(EXIT.clean);
       });
@@ -2271,7 +2387,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     // Storage, M8's domain handlers, and better-sqlite3 load here, not at process start: a kairosd
     // that loses the singleton lock at step 1 exits without paying for them (SC7's 1 s bound).
     // Analytics remains optional; launch, context and observation/attention wiring retain their reviewed handlers.
-    const [{ STORAGE_CODES, openStorage, uuidv7, UUID_V7 }, { IDENTITY_HANDLER_MODULES, storageIdentity }, { DEFAULT_GIT, LAUNCH_HANDLER_MODULE, LaunchRuntime }, { CONTEXT_HANDLER_MODULES, createCaptureFeed, createContext, createContextService, PROVISIONAL_CAPTURE_CLASSIFIER, storageScopeResolver }, { createLaunchContextSource }, { storageSetupSource }, { createCompletionHandler }, { createPlacementService }, { createRemoteSource, integrationTargets }, { CLEANUP_HANDLER_MODULE, CleanupRuntime }, { cleanupKspSource }, analytics] = await Promise.all([
+    const [{ STORAGE_CODES, openStorage, uuidv7, UUID_V7 }, { IDENTITY_HANDLER_MODULES, storageIdentity }, { DEFAULT_GIT, LAUNCH_HANDLER_MODULE, LaunchRuntime }, { CONTEXT_HANDLER_MODULES, createCaptureFeed, createContext, createContextService, PROVISIONAL_CAPTURE_CLASSIFIER, storageScopeResolver }, { createLaunchContextSource }, { storageSetupSource }, { createCompletionHandler }, { createPlacementService }, { createRemoteSource, integrationTargets }, { CLEANUP_HANDLER_MODULE, CleanupRuntime, systemTrash }, { cleanupKspSource }, analytics] = await Promise.all([
       import("@kairos/storage"),
       import("./identity/index.js"),
       import("./launch/runtime.js"),
@@ -2423,8 +2539,17 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       options.testRemote?.(remoteParts);
       resolveRemoteParts(remoteParts);
       // M21 (KAI-193 lane L2): sync with the user's other Macs rides this gateway (role peer).
-      const { PeerService, PeerStore, PeerDiscovery, GithubIdentity, ghGithubSource, cliTailnetSource } = remoteRuntime;
+      const { PeerService, PeerStore, PeerDiscovery, PeerSocket, LentGithub, GithubIdentity, ghGithubSource, cliTailnetSource } = remoteRuntime;
       const remoteService = service;
+      // KAI-191: the same peer surface on a private socket, for a Mac that SSH reaches and Tailscale does not.
+      const lentGithub = new LentGithub(options.peerGithub ?? ghGithubSource());
+      const peerSocket = new PeerSocket({
+        dir: layout.run, environmentId, protocol: { major: KSP_PROTOCOL.major, minor: KSP_PROTOCOL.minor }, store, trace,
+        accept: (socket, binding) => ksp.accept(socket as unknown as Socket, binding),
+        hooks: () => peerService?.hooks ?? null,
+        hostId: () => (options.peerIdentity ?? (() => engineIdentity))()?.hostId() ?? null,
+        closeKsp: (id) => ksp.closeDevice(id),
+      });
       peerService = new PeerService({
         store: new PeerStore(opened),
         remote: {
@@ -2432,9 +2557,10 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
           enable: async (role) => { await remoteService.configure({ command_id: uuidv7(Date.now()), enabled: true }, role); },
           attachPeer: (hooks) => remoteService.attachPeer(hooks),
           origin: () => remoteService.origin(),
-          closePeer: (hostId) => remoteService.closePeer(hostId),
-          connectedPeers: () => remoteService.connectedPeers(),
+          closePeer: (hostId) => Math.max(remoteService.closePeer(hostId), peerSocket.closePeer(hostId)),
+          connectedPeers: () => new Set([...remoteService.connectedPeers(), ...peerSocket.connectedPeers()]),
         },
+        socket: peerSocket,
         identity: options.peerIdentity ?? (() => engineIdentity),
         // The Keychain host key is read only when sync is on or turning on (never by a test daemon).
         ...(options.peerIdentity === undefined ? { loadIdentity: async () => {
@@ -2443,17 +2569,42 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
           let key = await engine.hostKey();
           engineIdentity = { hostId: () => engine.hostId(), key: () => key, rotateKey: async () => (key = await engine.rotateHostKey()) };
         } } : {}),
-        github: new GithubIdentity(options.peerGithub ?? ghGithubSource()),
-        discovery: new PeerDiscovery({ tailnet: options.peerTailnet ?? cliTailnetSource(), port: () => remoteService.status().https_port, ...(options.peerProbe === undefined ? {} : { probe: options.peerProbe }) }),
+        github: new GithubIdentity(lentGithub),
+        discovery: new PeerDiscovery({ tailnet: options.peerTailnet ?? cliTailnetSource(), port: () => remoteService.status().https_port, far: () => peerSocket.far(), ...(options.peerProbe === undefined ? {} : { probe: options.peerProbe }) }),
         syncProtocol: SYNC_PROTOCOL.major,
         newId: () => uuidv7(Date.now()),
         clientVersion: options.version,
         trace,
         broadcast: (type: string, body: object) => ksp.broadcast(type, body),
         ...(options.peerRouteFor === undefined ? {} : { routeFor: options.peerRouteFor }),
+        ...(options.peerLabel === undefined ? {} : { label: options.peerLabel }),
       });
       options.testPeer?.(peerService);
       resolvePeer(peerService);
+      resolveLinkParts({ keychain: ownKeychain, github: lentGithub, peer: peerService, socket: peerSocket, dir: layout.run });
+      // KAI-191: links this Mac keeps to a Kairos on a cluster node, over SSH (M21 section 6.2).
+      const linkedPeer = peerService;
+      const keepLink = (node: string, enabled: boolean): void => {
+        const { link: _was, ...config } = readNodeConfig(layout.support, node);
+        writeNodeConfig(layout.support, node, enabled ? { ...config, link: true } : config);
+      };
+      const links = new NodeLinks({
+        dir: layout.run, peerSocket: peerSocket.path, passwords: options.testNodePasswords ?? keychainKeyStore(NODE_PASSWORD_SERVICE), trace,
+        spawn: options.testNodeSpawn,
+        peer: {
+          enabled: () => linkedPeer.enabled,
+          hostId: () => linkedPeer.switchView().host_id,
+          github: async () => { const g = await linkedPeer.github(false); return g.user_id === null || g.login === null ? null : { login: g.login, id: g.user_id }; },
+          far: (hostId) => linkedPeer.far(hostId),
+          rescan: () => linkedPeer.rescan(),
+        },
+      });
+      nodes.useLinks(links, keepLink);
+      try {
+        for (const node of linkedNodes(layout.support)) links.link(node, false);
+      } catch (error) {
+        trace("node.links_unreadable", { message: String((error as Error)?.message ?? error).slice(0, 200) });
+      }
     }
     resolveObservations(observationSink);
     usage = analytics === null ? null : new analytics.UsageService(opened, {
@@ -2462,7 +2613,15 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       ...(statusBridge === null ? {} : { captureStatus: statusBridge.captureStatus }),
     });
     resolveUsage(usage);
-    context = createContext({ support: layout.support, storage: opened, identity: storageIdentity(opened), trace, hintOverflow: options.testContextHintOverflow });
+    const reader = opened;
+    context = createContext({
+      support: layout.support, storage: opened, identity: storageIdentity(opened), trace, hintOverflow: options.testContextHintOverflow,
+      // KAI-193 L7: no starter files for what another Mac made or this Mac does not keep.
+      filesElsewhere: async () => {
+        const ids = await reader.query<{ projects: string[]; tasks: string[] }>("sync_files.elsewhere");
+        return { projects: new Set(ids.projects), tasks: new Set(ids.tasks) };
+      },
+    });
     await context.start();
     // Outline 1.5: data.place, data.ensure, context.read and the capture engine, over the same files.
     const usageEvents = analytics === null ? null : await import("@kairos/analytics").catch(() => null);
@@ -2495,12 +2654,51 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       storePrompt: (record) => storeAndRecordConcept(() => contextService.recordUserPrompt(record), record.project_id),
     });
     options.testCaptureFeed?.(captureFeed);
-    const { createCoreAgents } = await import("./core-agents/index.js");
+    const { createCoreAgents, readCoreSettings } = await import("./core-agents/index.js");
+    // KAI-316: Hybrid Dynamic 3-Tier Scopes store and background steward (gated off by default via Settings scopes.enabled).
+    const { createScopeSteward, createScopeStore } = await import("./scopes/index.js");
+    const { FILE_REFUSALS_QUERY } = await import("./context/store.js");
+    const { LONG_ENTRY_BYTES } = await import("./context/full-notice.js");
+    const { OPEN_TASK_STATUSES, isTaskStatus } = await import("@kairos/domain");
+    const scopeStore = createScopeStore({ support: layout.support });
+    const scopeSteward = createScopeSteward({
+      store: scopeStore,
+      support: layout.support,
+      globalSettings: () => {
+        const s = readCoreSettings(layout.support);
+        return { enabled: s["scopes.enabled"], autoStructure: s["scopes.auto_structure"] };
+      },
+      refusals: async (relPath) => (await opened.query<{ refused: number }>(FILE_REFUSALS_QUERY, { path: relPath, room: LONG_ENTRY_BYTES })).refused,
+      tasks: async (projectId) => {
+        const rows = [];
+        for (let after: string | null = null; ;) {
+          const page = await storageIdentity(opened).tasksAfter(projectId, after, 500);
+          for (const t of page) {
+            rows.push({
+              taskKey: t.key,
+              title: t.title,
+              ...(t.summary === null ? {} : { summary: t.summary }),
+              paths: [],
+              updatedAt: t.updated_at,
+              isOpen: isTaskStatus(t.status) && OPEN_TASK_STATUSES.includes(t.status),
+            });
+          }
+          if (page.length < 500) break;
+          after = page[page.length - 1]!.task_id;
+        }
+        return rows;
+      },
+      trace,
+    });
     coreAgents = createCoreAgents({
       support: layout.support,
       identity: storageIdentity(opened),
       mutate: (type, body, role) => setupSource.mutate(type, body, role),
       place: (body, role) => contextService.place(body, role),
+      scopes: {
+        load: (projectId) => scopeStore.load(projectId),
+        onFactPlaced: (projectId) => scopeSteward.schedule(projectId),
+      },
       storePrompt: (record) => storeAndRecordConcept(() => contextService.recordUserPrompt(record), record.project_id), // KAI-110 lane 1
       // KAI-110 lane 1: a New Task prompt with no agent session goes to the concept record directly.
       taskPrompt: (prompt) => conceptRecorder?.schedule(prompt.project_id, [livePrompt({ taskKey: prompt.task_key, text: prompt.text, receivedAt: prompt.received_at, truncated: prompt.truncated, source: "new task", launch: prompt.launch })]),
@@ -2520,6 +2718,33 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     const diffGit = filesApi.cliDiffGit(new gitApi.Git({ gitPath: options.gitPath ?? process.env["KAIROS_GIT"] ?? locateGit(), env: gitApi.gitChildEnvironment(process.env, {}, null) }));
     // KAI-241: file.repo_status may fetch origin, so its Git reaches the SSH agent, as workspace.fetch's does.
     const repoGit = new gitApi.Git({ gitPath: options.gitPath ?? process.env["KAIROS_GIT"] ?? locateGit(), env: gitApi.gitChildEnvironment(process.env, {}, process.env["SSH_AUTH_SOCK"] ?? null) });
+    // KAI-295: the task cleaner. It reads each project's main branch for commits that name a task.
+    const { createTaskCleaner } = await import("./core-agents/cleaner.js");
+    resolveTaskCleaner(createTaskCleaner({
+      support: layout.support,
+      identity: storageIdentity(opened),
+      // KAI-317: a task it archives loses its worktrees at once, and Undo brings them back, as for the user's own task.update.
+      mutate: async (type, body, role) => {
+        const updated = (await setupSource.mutate(type, body, role)) as Record<string, unknown>;
+        return cleanupKsp?.afterTaskUpdate(updated, body, role) ?? updated;
+      },
+      commits: async (projectId) => {
+        const root = await opened.query<{ repository?: { primary_path: string; integration_ref?: string } | null } | null>(filesApi.FILES_ROOT_QUERY, { kind: "repository", project_id: projectId, machine_id: installId });
+        if (root?.repository == null) return [];
+        const log = await repoGit.run(["log", "--max-count=4000", "--since=120.days", "--no-show-signature", "--format=%cs %s", root.repository.integration_ref ?? "refs/heads/main", "--"], { cwd: root.repository.primary_path, read: true, env: { ...filesApi.READ_ENV } });
+        return log.code === 0 ? log.stdout.split("\n").filter((line) => line !== "") : [];
+      },
+      scheduled: async (projectId) => {
+        const { schedules: rows } = await opened.query<{ schedules: { task_id: string; state: string }[] }>("schedule.list", { task_id: null, project_id: projectId, limit: 1000, runs_limit: 0, now: Date.now() });
+        return new Set(rows.filter((s) => s.state === "pending" || s.state === "claimed").map((s) => s.task_id));
+      },
+      newId: () => uuidv7(Date.now()),
+      env: process.env,
+      trace,
+      recordUsage: (event) => usage?.usage.record(event),
+      cooldowns,
+      ...(options.testCoreAgentCall === undefined ? {} : { call: options.testCoreAgentCall }),
+    }));
     resolveFiles(filesApi.createFilesService({ resolver: filesApi.storageRootResolver(opened, { support: layout.support, machineId: installId }), storage: opened, trace, git: diffGit, repoGit,
       // KAI-193 L3: a large synced file arrives when it is first opened.
       beforeRead: (path) => syncFiles?.ensureLocal(path) ?? Promise.resolve(),
@@ -2563,6 +2788,31 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     });
     canvasBrowser = new canvasApi.CanvasBrowserServer({ support: layout.support, service: canvasRef, dispatch: canvasDispatch, trace });
     resolveCanvas(canvasRef);
+    // KAI-298: the vault. Values live encrypted in <support>/vault, never in kairos.db; mutations
+    // reuse the generic files receipt with values and passwords left out of the input hash.
+    const vaultApi = await import("./vault/index.js");
+    vaultRef = vaultApi.createVaultService({
+      support: layout.support,
+      storage: opened,
+      keyStore: vaultApi.defaultKeyStore({ support: layout.support, supportOverridden: options.supportOverridden }),
+      receipted: createReceipted(opened),
+      machineId: installId,
+      trace,
+      notify: async ({ task_id, title, body, agent }) => {
+        const source = await attentionReady;
+        try {
+          await source.notify({ command_id: uuidv7(), task_id, title, body }, agent === null ? "desktop" : "hook", agent);
+        } catch (error) {
+          // An agent record that is gone (ended, cleaned up) still leaves the notice on its task.
+          if (agent === null || (error as KspFailure).error?.code !== "E_NOT_FOUND") throw error;
+          await source.notify({ command_id: uuidv7(), task_id, title, body }, "desktop", null);
+        }
+        eventHub?.notify();
+        return true;
+      },
+      ...(options.testVault === undefined ? {} : options.testVault),
+    });
+    resolveVault(vaultRef);
     // KAI-110 lane 1: the concept recorder and the development service, over the store built above.
     const { readBooleanSetting, STORE_PROMPTS_SETTING } = await import("./context/placement.js");
     conceptRecorder = developmentApi.createConceptRecorder({
@@ -2704,7 +2954,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       const qchatApi = await import("./qchat/service.js");
       const { processRunner } = await import("./qchat/runner.js");
       const { readCoreSettings, permissionDefault, qchatModel, qchatOrchestratorColor, qchatOrchestratorPermission } = await import("./core-agents/settings.js");
-      const { resolveBinary } = await import("./launch/resolve-binary.js");
+      const { resolveBinary, providerProgram } = await import("./launch/resolve-binary.js");
       const { sendEscalations } = await import("./notifications/index.js");
       const { QCHAT_WATCH } = await import("@kairos/domain/qchat");
       const tools = developmentTools;
@@ -2720,6 +2970,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
           const orchestrator = qchatModel(current, "orchestrator");
           return {
             ...model, auto_clear_minutes: current["qchat.auto_clear_minutes"], permission: permissionDefault(current, model.provider),
+            provider_order: current["models.provider_order"],
+            permissionFor: (provider) => permissionDefault(current, provider),
             // KAI-154: the Orchestrator's own model and switches. KAI-165: its own permission mode, bypass by default.
             orchestrator: {
               ...orchestrator, permission: qchatOrchestratorPermission(current),
@@ -2727,6 +2979,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
             },
           };
         },
+        cooldowns,
         values: () => {
           const { malformed: _malformed, ...values } = readCoreSettings(layout.support);
           return values;
@@ -2747,8 +3000,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
         approvals: async () => (state === "ready" && host && hostLink === "attached" ? approvals.list() : null),
         notify: (escalations) => { void sendEscalations(layout.support, escalations, trace); },
         runner: processRunner,
-        // KAI-154: turns run the CLI of this kairosd's own runtime when it has one, else PATH's.
-        resolve: (name) => (name === "kairos" ? qchatApi.runtimeCli(process.argv[1], executableFile) : null) ?? resolveBinary(name, process.env),
+        // KAI-154: turns run the CLI of this kairosd's own runtime when it has one, else PATH's. KAI-301: map antigravity -> agy.
+        resolve: (name) => (name === "kairos" ? qchatApi.runtimeCli(process.argv[1], executableFile) : null) ?? resolveBinary(providerProgram(name), process.env),
         env,
         trace,
         // KAI-180: each turn's prompt and reported tokens, for Token analytics' QChat section.
@@ -2793,8 +3046,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
         }
       },
       terminate: (body) => connection.request("pty.terminate", body),
-      list: async () => {
-        const res = await connection.request("session.list", {});
+      list: async (timeoutMs = hostRequestTimeoutMs) => {
+        const res = await connection.request("session.list", {}, timeoutMs);
         return res.ok ? (res.body["sessions"] as HostSummary[]) : null;
       },
       maxSessions: maxSessionsFrom(connection.welcome),
@@ -2811,7 +3064,16 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       // KAI-124: Kairos's brief leads every launch; an orchestrator also gets the built-in rules. The
       // role is explicit, else the task placement model's recorded answer, else the first prompt's.
       context: (await import("./development/tools/launch.js")).withDevelopmentContract(
-        developmentApi.withDevelopmentBrief(createLaunchContextSource(context.files), (projectId) => development.load(projectId), layout.support, trace, (projectId) => development.keyAliases(projectId)),
+        developmentApi.withDevelopmentBrief(
+          createLaunchContextSource(context.files, undefined, {
+            enabled: () => coreSettings.readCoreSettings(layout.support)["scopes.enabled"],
+            load: (projectId) => scopeStore.load(projectId),
+          }),
+          (projectId) => development.load(projectId),
+          layout.support,
+          trace,
+          (projectId) => development.keyAliases(projectId),
+        ),
         () => developmentTools,
         { support: layout.support, recordedRole: (agentId) => coreAgents?.agentRole(agentId) ?? null, roleContext, trace,
           structuredOutput: () => coreSettings.readCoreSettings(layout.support)["output.structured"] }),
@@ -2850,6 +3112,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       return res.ok ? (res.body["sessions"] as Array<{ session_id: string; runtime_epoch: number; state: string; head_seq?: unknown }>) : null;
     }, trace });
     heuristicSampler.start();
+    const macTrash = systemTrash();
     cleanup = new CleanupRuntime({
       storage: opened,
       git: launch.git,
@@ -2870,6 +3133,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       recordingsDir: `${layout.support}/recordings`,
       // KAI-189 D6: a completed task's integration is judged after a fetch of origin, when reachable.
       refresh: (repo) => remote.refreshIntegration(repo),
+      ...(macTrash === undefined ? {} : { trash: macTrash }),
     });
     cleanupKsp = cleanupKspSource(cleanup, uuidv7);
     // KAI-193 L1 (M21): the sync engine. Capture already runs in the writer; the engine records
@@ -2879,13 +3143,42 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       const syncApi = await import("./sync/engine.js");
       const { systemKeyStore } = await import("./sync/host-key.js");
       const cleanupRuntime = cleanup;
+      // M21 section 9: only sync.project.add reaches the installer, with the repositories and folders
+      // a person chose; syncing, joining and starting never clone.
+      const { GhRepoInstaller } = await import("./remote/peer/repo-installer.js");
+      const { kairosdGh } = await import("./remote/peer/github.js");
+      const installEnv = options.testInstallerEnv ?? process.env;
+      const installGit = new Git({ gitPath: options.gitPath ?? locateGit(), env: gitChildEnvironment(process.env, {}, null) });
+      const installer = new GhRepoInstaller({
+        catalog: {
+          sourceRepositories: async (projectId) => {
+            const { projects } = await opened.query<{ projects: { project_id: string; hosts: { repositories: { origin_url: string; path: string | null }[] }[] }[] }>("sync.catalog");
+            const [own, ...others] = projects.find((p) => p.project_id === projectId)?.hosts ?? [];
+            return [...others, ...(own === undefined ? [] : [own])].flatMap((h) => h.repositories.flatMap((r) => (r.path === null ? [] : [{ origin_url: r.origin_url, path: r.path }])));
+          },
+          localRepositories: async () => (await opened.query<{ rows: { origin_url: string | null; path: string }[] }>("sync.local_repositories")).rows,
+          addRepository: async (projectId, path) => {
+            // Agents start from the integration branch: main, else the branch the clone is on (a default branch with another name).
+            const main = await installGit.refOid(path, "refs/heads/main");
+            const head = main !== null ? "" : (await installGit.run(["symbolic-ref", "--quiet", "HEAD"], { cwd: path, read: true })).stdout.trim();
+            const integration = head !== "" && (await installGit.refOid(path, head)) !== null ? { integration_ref: head } : {};
+            await setupSource.mutate("project.add_repository", { command_id: uuidv7(Date.now()), project_id: projectId, path, ...integration }, "desktop");
+          },
+        },
+        gh: () => kairosdGh(installEnv),
+        git: installGit,
+        ...(installEnv["HOME"] === undefined ? {} : { home: installEnv["HOME"] }),
+      });
       syncEngine = new syncApi.SyncEngineImpl({
         storage: opened,
         appVersion: options.version,
-        keyStore: systemKeyStore(),
+        installer,
+        ...(options.testAddAnswerMs === undefined ? {} : { addAnswerMs: options.testAddAnswerMs }),
+        keyStore: ownKeychain ?? systemKeyStore(),
         trace: (event, detail) => trace(event, detail ?? {}),
         originUrlOf: syncApi.gitOriginUrl(options.gitPath ?? locateGit()),
         taskClosed: (taskId) => void cleanupRuntime.cleanupTask(taskId, "kairosd", uuidv7, UUID_V7).catch((error: unknown) => trace("sync.cleanup_failed", { task_id: taskId, message: String((error as Error)?.message ?? error).slice(0, 300) })),
+        taskReopened: (taskId) => void cleanupRuntime.restoreTask(taskId).catch((error: unknown) => trace("sync.cleanup_failed", { task_id: taskId, message: String((error as Error)?.message ?? error).slice(0, 300) })),
       });
       await syncEngine.start();
     } catch (error) {
@@ -2967,7 +3260,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     state = "ready";
     step(9, "ready", "ok", { sessions: sessions.sessions.length, host_link: hostLink, controller_epoch: epoch });
     broadcast({ type: "daemon.state", body: { state: "ready", daemon_epoch: epoch } });
-    // Step 10: closed tasks the trigger missed, then trash past the 7-day hold; again once a day (M9 section 6.4).
+    // Step 10: finished tasks the trigger missed, stray worktrees, then the old trash; again once a day (M9 section 6.4).
     // KAI-189: one sweep at a time; a request during a sweep runs once more after it.
     let sweeping = false;
     let sweepAgain = false;
@@ -2982,16 +3275,6 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       void active.sweep({ uuid: uuidv7, pattern: UUID_V7 }).then(
         (out) => {
           trace("cleanup.swept", out);
-          // KAI-189 D4: wake at the earliest hold or purge deadline (the daily run stays as the floor).
-          if (cleanupDueTimer !== null) clearTimeout(cleanupDueTimer);
-          cleanupDueTimer = null;
-          if (out.next_due !== null && state === "ready") {
-            const wait = Math.max(0, Date.parse(out.next_due) - Date.now()) + CLEANUP_DUE_SLACK_MS;
-            if (wait < 24 * 3_600_000) {
-              cleanupDueTimer = setTimeout(() => { cleanupDueTimer = null; runSweep(); }, wait);
-              cleanupDueTimer.unref();
-            }
-          }
         },
         (error: unknown) => trace("cleanup.sweep_failed", { message: (error as Error).message }),
       ).finally(() => {
@@ -3002,7 +3285,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
         }
       });
     };
-    // KAI-189 D5: after a closed task's idle agent exits, its worktree cleanup runs once the exit has settled.
+    // KAI-189 D5, KAI-317: after an agent exits, its finished task's worktree cleanup runs once the exit has settled.
     let requested: NodeJS.Timeout | null = null;
     requestCleanupSweep = () => {
       if (requested !== null) return;
@@ -3040,7 +3323,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       noticeSweepTimer = setInterval(() => void runNoticeSweep(), 60_000);
       noticeSweepTimer.unref();
     }
-    // Outline 2.4 (P8): daily and weekly online backups plus the retention sweep, off the startup path.
+    // Outline 2.4 (P8), KAI-317: one daily online backup while the setting is on, plus the retention sweep, off the startup path.
     if (storage !== null) {
       const backupStorage = storage;
       backupSchedule = startBackupSchedule({
@@ -3049,6 +3332,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
         trace,
         growth: () => (backupStorage as Storage).query<Record<string, number>>("launch.storage_growth", {}),
         live: () => state === "ready",
+        enabled: () => options.testBackupsEnabled ?? coreSettings.readCoreSettings(layout.support)["backups.enabled"],
         ...(options.testBackupFirstDelayMs === undefined ? {} : { firstDelayMs: options.testBackupFirstDelayMs }),
       });
       options.testBackupSchedule?.(backupSchedule);
@@ -3176,7 +3460,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
             authorize: async () => null, readyTimeoutMs: restart.NOTE_READY_TIMEOUT_MS, pollMs: 1_000 })).outcome,
           turnState: turnAtStop,
           liveCount: async () => await store.query<number>("restart.live_count"),
-          ...(options.testRestart?.capacity !== undefined ? { capacity: options.testRestart.capacity } : {}),
+          capacity: options.testRestart?.capacity ?? (async () => (await runtime.pipeline.slots())?.max ?? restart.HOST_MAX_SESSIONS),
           sleep: async (ms) => { await sleep(ms); },
           trace,
         },

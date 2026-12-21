@@ -4,6 +4,7 @@
 // equivalent. Focus Queue rules with no Kairos feature behind them (priority reviews, decision
 // trees, auto-decide) are left out. Pure and browser-safe.
 import type { AgentContractRole } from "./model.js";
+import { THIS_HOST } from "../host.js";
 
 export const KAIROS_ORCHESTRATOR_RULES_TITLE = "Kairos orchestrator rules:";
 
@@ -19,6 +20,12 @@ export const KAIROS_ORCHESTRATOR_RULES = [
 ].join("\n");
 
 export const KAIROS_ORCHESTRATOR_RULES_LINES: readonly string[] = [KAIROS_ORCHESTRATOR_RULES_TITLE, KAIROS_ORCHESTRATOR_RULES];
+
+/**
+ * KAI-298: how every launched agent uses the project's Vault. The agent sees names only: `kairos vault run`
+ * injects values inside kairosd and scrubs them from the output. Within the 450-byte brief-line budget.
+ */
+export const KAIROS_VAULT_LINE = "Secrets & env vars: never ask the user to paste secrets in chat or write them to files. Run `kairos vault list` to see project secret/env names, `kairos vault run [--keys K1,K2] -- <cmd>` (or `--sh \"<cmd>\"` / `{{VAULT:KEY}}`) to execute commands with secrets injected safely without seeing values, and `kairos vault request <KEY> --reason \"<why>\"` if one is missing.";
 
 /**
  * The `kairos` CLI usage one role's agents get. One source for both places it appears: the launch
@@ -37,6 +44,8 @@ export function kairosCliLines(role: AgentContractRole, taskKey = "<KEY>"): stri
     "Notify text: `--title` is short and scannable (\"Antigravity signing is ready\"). `--body` is 1 to 3 short sentences, need-to-know only: the outcome, the time if it matters, and exact QA or action items (\"App installed at 11:32 PM, ready to QA. Check x, y, z.\"). Never put commit hashes, file paths, branch names, internal IDs, test counts, or implementation detail in it; a detailed report goes in a .md file via `--file <md>`.",
     // KAI-231: notice lifetime and viewing expectation.
     "Notify auto-clear: notices auto-clear 3d after viewed (clicking the task counts as viewed). Keeping the default is recommended so the user sees it; pass `--auto-clear <N[m|h|d]|off>` only when needed.",
+    // KAI-298: the Project Vault. Every role gets it; values never reach the agent, the chat, or a file.
+    KAIROS_VAULT_LINE,
     // KAI-255: the commands an orchestrator follows its agents with.
     ...(role === "orchestrator" ? [`Supervising: \`kairos session list --task ${taskKey}\` shows each agent's state, \`kairos agent get <id>\` its role, revision, and session, \`kairos workspace inspect --agent <id>\` its worktree and branch. \`kairos agent message <id> "<text>"\` types into a live agent once it waits for input. \`kairos agent update <id> --revision <N> --resolve completed\` closes out a finished one. \`kairos task create\` prints the new task's plan.md path.`] : []),
   ];
@@ -47,11 +56,23 @@ export function kairosCliLines(role: AgentContractRole, taskKey = "<KEY>"): stri
  * start a sub-agent, and how to schedule a future run (KAI-128). `taskDir` is `<support>/tasks/<KEY>`.
  * `cli` is the owner's signed edit of the contract's Kairos CLI section; it replaces the CLI lines.
  */
-export function kairosBriefLines(input: { taskKey: string; agentId: string; taskDir: string; role?: AgentContractRole; cli?: string | null }): string[] {
+export function kairosBriefLines(input: { taskKey: string; agentId: string; taskDir: string; role?: AgentContractRole; cli?: string | null; node?: string | null }): string[] {
   const { taskKey, agentId, taskDir } = input;
   return [
     `Kairos task ${taskKey}, agent ${agentId}. Task folder ${taskDir}: plan.md, agent-log.md, data.md, evidence/.`,
     ...(typeof input.cli === "string" && input.cli !== "" ? [input.cli] : kairosCliLines(input.role ?? "engineering", taskKey)),
+    ...(typeof input.node === "string" && input.node !== "" ? kairosNodeLines(input.node) : []),
+  ];
+}
+
+/**
+ * KAI-191 (M12 section 13): the lines of an agent launched for a cluster node. The agent itself runs on this
+ * Mac; its builds, test suites and virtual machines go to the node. Each line stays within 450 bytes.
+ */
+export function kairosNodeLines(node: string): string[] {
+  return [
+    `Node: you were launched for the cluster node ${node} (KAIROS_NODE). You run on this ${THIS_HOST}; run builds, test suites and VMs on ${node}: \`kairos node run -- <command>\` shows the output and exits with the job's exit code. For a long job add \`--detach\`, then \`kairos node log <job> --follow\`. \`kairos node jobs\` lists them, \`kairos node cancel <job>\` ends one.`,
+    `Node files: your worktree is not on ${node}. \`kairos node push <path>... [--exclude <pattern>]\` copies files to your work folder there, where jobs start, and \`kairos node pull <path> [--to <dir>]\` brings results back. Uploads are slow: send only what a job needs. ${node} may belong to someone else: put no credential, token or key on it.`,
   ];
 }
 

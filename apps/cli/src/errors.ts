@@ -3,6 +3,7 @@
 // the CLI never keeps its own copy of the error list.
 import { joinDisplayParts } from "@kairos/domain";
 import { ERROR_CODES, expectedRetryable, type KspErr } from "@kairos/ksp/ksp";
+import { THIS_HOST } from "@kairos/domain/host";
 
 /** Process exit codes. Scripts branch on these; never renumber one. */
 export const EXIT = Object.freeze({
@@ -28,6 +29,12 @@ export type ExitCode = (typeof EXIT)[keyof typeof EXIT];
  * `details.receipt` is a refusal that wrote nothing (section 7.3 rule 7).
  */
 export const OUTCOME_CODES: ReadonlySet<string> = new Set(["E_SPAWN_FAILED"]);
+
+/**
+ * KAI-193 L6: errors that mean another of the user's Macs runs the record and cannot be reached now.
+ * Nothing was sent there; the command exits 1 (failed) with the reason, and is never retried in a loop.
+ */
+export const OWNER_CODES: ReadonlySet<string> = new Set(["E_OWNER_UNAVAILABLE"]);
 
 /** Errors that mean the daemon itself is unreachable for this client, not that the command was refused. */
 export const CONNECTION_CODES: ReadonlySet<string> = new Set(["E_AUTH", "E_LIMIT_CONNECTIONS", "E_HELLO_TIMEOUT"]);
@@ -57,6 +64,30 @@ export function isRetryable(error: KspErr): boolean {
   if (ERROR_CODES[error.code] === undefined) return error.retryable === true;
   const expected = expectedRetryable(error.code, error.details);
   return expected === null ? error.retryable === true : expected && error.retryable === true;
+}
+
+/**
+ * KAI-193 L6: kairosd's E_OWNER_UNAVAILABLE (peer-agents/forward.ts) as a sentence a person acts on. `reason`
+ * offline: the owner is not connected (nothing was sent), or the link dropped while it answered (it
+ * may have run there). relay_unavailable: kairosd's message already says where to open the terminal.
+ */
+export function ownerUnavailableText(error: KspErr): string {
+  const details = error.details ?? {};
+  const label = typeof details["label"] === "string" ? details["label"] : `the ${THIS_HOST} that runs it`;
+  if (details["reason"] === "relay_unavailable") return error.message;
+  if (error.message.startsWith("Lost the connection")) return `${error.message}; it may have run there, so check with kairos agent get or kairos session list before you try again`;
+  return `${error.message}; that ${THIS_HOST} runs it. Try again once ${label} is online (kairos peer list shows it)`;
+}
+
+/** The verb for an owner error: the link dropped while the owner answered, so it may have run; otherwise nothing was sent. */
+export const ownerVerb = (error: KspErr): string => (error.message.startsWith("Lost the connection") ? "outcome unknown" : "not sent");
+
+/**
+ * KAI-193 L6: the failure line a command prints. Another Mac runs the record and is not reachable:
+ * that reads as words with the code last; any other error is `describeError`'s line.
+ */
+export function explainError(error: KspErr): string {
+  return OWNER_CODES.has(error.code) ? `${ownerUnavailableText(error)} (${error.code})` : describeError(error);
 }
 
 /** One line for a person: code, retryability, message, and the details a person acts on. */

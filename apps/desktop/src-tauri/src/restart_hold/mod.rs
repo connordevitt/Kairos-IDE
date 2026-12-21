@@ -136,12 +136,12 @@ pub fn suspend_deadline_ms(left: Duration) -> u64 {
 /// A canonical lowercase UUIDv7 for `command_id` (RFC 9562), from the clock and
 /// /dev/urandom. The app needs one per hold, so no uuid crate.
 pub fn uuid_v7() -> String {
-    let millis = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    let millis = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
     let mut bytes = [0u8; 16];
     let random = std::fs::File::open("/dev/urandom").and_then(|mut f| std::io::Read::read_exact(&mut f, &mut bytes[6..]));
     if random.is_err() {
         // Uniqueness only matters per command; the clock's nanoseconds suffice.
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
         bytes[6..10].copy_from_slice(&nanos.to_be_bytes());
         bytes[10..14].copy_from_slice(&std::process::id().to_be_bytes());
     }
@@ -179,11 +179,7 @@ impl Kairosd for ksp::Client {
     }
 
     fn suspend(&mut self, reason: Reason, deadline_ms: u64, deadline: Instant) -> Result<Value, RelayError> {
-        self.call(
-            "session.suspend_for_restart",
-            json!({ "command_id": uuid_v7(), "deadline_ms": deadline_ms, "reason": reason.as_str() }),
-            deadline,
-        )
+        self.call("session.suspend_for_restart", json!({ "command_id": uuid_v7(), "deadline_ms": deadline_ms, "reason": reason.as_str() }), deadline)
     }
 }
 
@@ -248,7 +244,7 @@ pub fn connect(endpoint: &Endpoint) -> Result<ksp::Client, RelayError> {
 /// Appends one JSON line to `<support>/logs/restart-hold.log`. Best effort: a
 /// restart never waits on the log.
 pub fn log_line(logs: &Path, mut line: Value) {
-    let at = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    let at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
     line["at_ms"] = json!(at);
     eprintln!("kairos restart-hold: {line}");
     let _ = std::fs::create_dir_all(logs);

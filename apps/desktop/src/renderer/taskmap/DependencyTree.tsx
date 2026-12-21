@@ -221,7 +221,7 @@ export function DependencyTree(props: {
             : blockedBy.length > 0 ? <span className="tm-node-flag blocked">waits on {blockedBy.length}</span>
             : hasPrereqs ? <span className="tm-node-flag ready">ready</span> : null}
           <span className="tm-spacer" />
-          <AgentsChip task={task} />
+          <AgentsChip agents={task.agents ?? []} />
         </span>
         <span className="tm-node-title">{task.title}</span>
       </button>

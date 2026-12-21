@@ -43,9 +43,21 @@ pnpm run check:toolchain # running node, pnpm, and rustc match their pins
 pnpm run lint            # oxlint, including the boundary rules
 pnpm run test            # every workspace and preflight; zero tests fails
 pnpm run rust            # build, test, and run the Rust candidate (-p kairos-pty)
+pnpm run rust:fmt        # format every Rust crate (under a second; compiles nothing)
+pnpm run rust:lint       # clippy on both shipped crates, warnings denied (it compiles: run it through `pnpm run heavy`)
 ```
 
 Run one workspace's tests from its folder: `node --test "test/**/*.test.mjs"`. Tests import built output, so run `pnpm run build` first.
+
+### Rust format and lints (KAI-290)
+
+- **Style:** `rustfmt.toml`. The width is 160 because that is how this code was already written.
+- **Lints:** the `[lints]` table in `services/kairos-pty/rust/Cargo.toml` and the identical one in `apps/desktop/src-tauri/Cargo.toml`: clippy's `pedantic` group, no `unwrap` or `expect` in shipped code, and a `SAFETY` comment on every `unsafe` block. Each allowed lint has its reason beside it. At one place, use `#[expect(lint, reason = "...")]`, which fails once it is no longer needed.
+- **Where it runs:** `ci:fast` checks the format when a `.rs` file changed. `ci:quick` adds the lints. `.github/workflows/rust.yml` runs both and the tests on macOS, Linux and Windows, for pull requests and for pushes to main. A Mac never compiles the terminal host's Windows code, so read that lane after changing a `*_windows.rs` file or `win32.rs`.
+- **Errors:** when you change a module whose functions return `Result<_, String>`, give it a small error enum with a `Display` text for each case. Write it by hand: the error crates (`thiserror` and the like) are not approved dependencies. Errors that cross a protocol keep their code, message and details. Do not convert modules you are not otherwise changing (the maintainer, 2026-12-21).
+- **Coverage report:** `.github/workflows/rust-coverage.yml` runs weekly and by hand, on macOS. Its summary lists the terminal host's complex functions that tests miss, and what changed since `scripts/rust-coverage-baseline.json`. It is advisory: a worse score does not fail the run. To accept new scores, download the run's `rust-coverage` artifact and commit its `baseline.json` as that file. Plain `cargo test` coverage is misleading, because most of the host is tested by the Node suites.
+- **A plain `cargo build` never fails on a lint.** Only these checks deny warnings.
+- **Not linted:** code behind the `probe` and `update-drill` features, the iPhone shell (`src/mobile.rs`), and the desktop's Windows and Linux branches.
 
 ## Desktop app (Tauri)
 
@@ -58,7 +70,7 @@ pnpm --filter @kairos/desktop run tauri:dev    # dev app on the Vite server; bui
 pnpm --filter @kairos/desktop run tauri:build  # release Kairos.app, ad hoc signed, at <target>/release/bundle/macos/
 pnpm --filter @kairos/desktop run build:deps   # tsc -b over the workspace packages apps/desktop/tsconfig.json references
 node apps/desktop/scripts/launch-smoke.mjs --build  # probe build, hidden launch, baseline and kairosd checks
-pnpm --filter @kairos/desktop run package:mac --version 0.0.1  # distributable .app and DMG with the real payload
+pnpm --filter @kairos/desktop run package:mac  # distributable .app and DMG with the real payload
 ```
 
 - **Workspace packages first.** The renderer imports `@kairos/domain`, `@kairos/ksp`, and `@kairos/terminal-state` from their built `dist/`. `tauri:dev` and `tauri:build` run `build:deps` first, so a fresh checkout works. A package added to the renderer needs only a reference in `apps/desktop/tsconfig.json`.
@@ -89,7 +101,7 @@ pnpm --filter @kairos/desktop run package:mac --version 0.0.1  # distributable .
 - **When you build a desktop viewer:** add its files to the row, flip it to `live`, feed the mobile screen the real source instead of demo data, and run the mobile tests. Prefer one shared part over two copies, as the M15 row does by reusing `AgentPane`.
 - **Phone prototype:** `pnpm --filter @kairos/desktop run build:mobile` builds `dist/mobile-web/` (demo bridge, read-only); `pnpm --filter @kairos/desktop run serve:mobile` serves it on this Mac's Tailscale IPv4 address, port 8765, for Safari's Add to Home Screen. The M12 gateway replaces both.
 - **Native iOS app (Tauri):** `src-tauri/gen/apple/` is the generated Xcode project (`tauri ios init`), and `src-tauri/tauri.ios.conf.json` points it at the phone bundle. `src/mobile.rs` is the phone shell: one window, no daemon, KSP relay, or commands; everything desktop-only in `src/lib.rs` sits behind `cfg(desktop)`. Homebrew's Rust has no iOS standard library, so `scripts/with-ios-toolchain.sh` runs commands with a private rustup home and its own target directory (setup lines at the top of the script). Build for a connected iPhone as a heavy job: `pnpm run heavy -- --label "ios build" -- pnpm --filter @kairos/desktop run ios:build`, then install with `pnpm --filter @kairos/desktop run ios:install` (see "Install on this Mac and the iPhone" below). Signing uses `APPLE_DEVELOPMENT_TEAM`, which the wrapper reads from the Apple ID signed into Xcode when unset, so no team ID enters the repository. A free team's install expires after 7 days, and the first launch needs Settings > General > VPN & Device Management > trust the developer. After that iOS calls the app "no longer available". `scripts/ios-renew.mjs` (KAI-226) prevents it: a launchd agent (`node scripts/ios-renew.mjs --install-agent`, log in `~/Library/Application Support/Kairos/ios-renew/renew.log`) re-signs the last installed app with a fresh profile and reinstalls it, without a rebuild, and notifies when it cannot. Renew by hand with `pnpm --filter @kairos/desktop run ios:renew --force`. `ios:build` runs `ios-renew.mjs --profile-only` first, which registers the phone (fixing "Your team has no devices") and gives each build a full 7 days. One-time Mac setup, all checked on 2026-11-27: Xcode matching the phone's iOS major version (accept its license); Apple's WWDR G3 intermediate certificate in the login keychain, or the signing identity shows as invalid; and an iOS Simulator runtime (`xcodebuild -downloadPlatform iOS`, about 8 GB), because `tauri ios build` stops with "iOS platform not installed" without one, even for a phone build. Keep the phone unlocked for the first build, so Xcode can register it with the team; `tauri ios xcode-script` only runs under `tauri ios build`, so plain `xcodebuild` cannot replace it. The wrapper restores `project.pbxproj` and `Info.plist` after each build, because Tauri writes the team ID into them.
-- **Tabs (KAI-186, the maintainer 2026-12-10):** Tasks, Agent, Review, Plans, Prototype. A tab may hold a live viewer and a draft one (Review: the live changes, then the draft M17 file browser); the draft banner then marks only the draft part. The Agent tab's session grid (`SessionGrid.tsx`, a two-finger pinch in) is the phone counterpart of Supervise.
+- **Tabs (KAI-186, the maintainer 2026-12-10):** Tasks, Agent, Review, Plans, Prototype. A tab may hold a live viewer and a draft one (Review: the live changes, then the draft M17 file browser); the draft banner then marks only the draft part. The Agent tab's session grid (`SessionGrid.tsx`, a two-finger pinch in) is the phone counterpart of Supervise. The Agent tab has no top bar, since its screens name their task themselves, and the Settings gear is on the Tasks tab only (KAI-158, the maintainer 2026-12-18).
 - **Check on a phone-sized screen** before you commit a viewer change: open the built page with `?layout=mobile`, or the served prototype on the phone.
 
 ## Install on this Mac and the iPhone
@@ -105,13 +117,13 @@ Every push to main is followed by installing **both** apps, so the change is liv
    `ios:install` (`apps/desktop/scripts/ios-install.mjs`) finds the paired iPhone, refuses an ipa older than HEAD's commit (the usual reason a phone "does not show the fix"), installs, and relaunches the app. Pass `--device <udid>` when several phones are paired.
 3. **Desktop app** (`~/Applications/Kairos.app`). If nothing under `*.rs`, `Cargo.*`, `services` or `packages/ksp` changed since the installed runtime (`~/Library/Application Support/Kairos/runtime/cli-<sha>`), a frontend-only install is enough and leaves kairosd and running agents alone:
    ```sh
-   pnpm run heavy -- --label "package-mac <sha>" -- node apps/desktop/scripts/package-mac.mjs --version <next version> \
+   pnpm run heavy -- --label "package-mac <sha>" -- node apps/desktop/scripts/package-mac.mjs \
      --host "$HOME/Library/Application Support/Kairos/runtime/cli-<installed sha>/kairos-pty/kairos-pty" --out <dir>
    osascript -e 'tell application id "io.github.haelyra.kairos" to quit'
    ditto <dir>/Kairos.app ~/Applications/Kairos.app && open ~/Applications/Kairos.app
    ```
    Otherwise run `node scripts/install-cli.mjs --commit <sha>` in the canonical checkout first, inside the same heavy job as the fast-forward, so canonical main cannot move while the job waits. Then package against the new runtime's `kairos-pty`.
-4. **Check both.** Open the changed screen on the phone and in the app. The installed desktop version is `PlistBuddy -c 'Print CFBundleShortVersionString' ~/Applications/Kairos.app/Contents/Info.plist`.
+4. **Check both.** Open the changed screen on the phone and in the app. The version comes from the Git tags (`node scripts/version.mjs`): never type one, because a hand-numbered `0.0.x` sorts below what is installed. The installed desktop version is `PlistBuddy -c 'Print CFBundleShortVersionString' ~/Applications/Kairos.app/Contents/Info.plist`.
 
 ### Install tiers and batched drains (KAI-195)
 
@@ -129,12 +141,16 @@ Every push to main is followed by installing **both** apps, so the change is liv
 - **Drain.** Agents never drain on their own: a drain-tier change stays owed until the maintainer approves a drain. **Settings › General › Updates** always says whether one is needed. While one is, it lists the commits, and a **Drain needed** pill in the title bar opens it. **Drain now…** asks before it starts. The press is her approval (master plan section 5.1). kairosd's `install.drain` then runs `scripts/drain-launch.mjs`, which registers a one-shot launchd job (`local.kairos.drain`) that outlives kairosd:
   1. it waits for the heavy queue;
   2. it pauses every agent (`scripts/drain.mjs`, KAI-220);
-  3. it runs `scripts/drain-install.mjs`: guards, a database backup, quit Kairos.app, suspend sessions, stop kairosd and kairos-pty, fast-forward the canonical checkout to `origin/main`, `pnpm install --frozen-lockfile` and `install-cli`, restoring the old services on failure;
+  3. it runs `scripts/drain-install.mjs`: guards, a database backup, quit Kairos.app, suspend sessions, stop kairosd and kairos-pty, fast-forward the canonical checkout to `origin/main`, `pnpm install --frozen-lockfile` and `install-cli`, restoring the old services on failure. A successful drain deletes its database copies (KAI-317);
   4. it resumes the agents and writes a receipt (`drain-<cutoff>-<ms>.json` in Application Support) listing the drained commits and any that arrived after the press. A Kairos notice reports the result.
 
   The cutoff is `origin/main` once every agent is paused, so the drain takes everything merged until then. Rebuild and install Kairos.app afterwards as in step 3: launchd jobs cannot build the apps.
 - **First drain from an older coordinator.** A running kairosd from before KAI-220 has neither `install.drain` nor the pause, so the notice stays hidden and step 2 cannot run. Once the maintainer approves, start the drain by hand from the canonical checkout: `node scripts/drain-launch.mjs --repo <canonical checkout> --notify-task <KEY>`. The job sees that the coordinator cannot pause and skips step 2. `drain-install`'s restart suspend closes the agents, and the new kairosd resumes them.
 - **Dry run.** `node scripts/drain-launch.mjs --repo <canonical checkout> --dry-run` runs the job's guards without pausing or stopping anything. Its log and `report.md` are in `~/Library/Caches/kairos/drain-<stamp>/`.
+
+## Release (KAI-290)
+
+A release is a Git tag, and pushing one is the maintainer's decision. `git tag v0.1.0-rc.1 && git push origin v0.1.0-rc.1` starts `.github/workflows/release.yml`, which builds, checks and starts the deb and the AppImage, then prepares a draft pre-release with SHA-256 sums for a person to publish. Only `vX.Y.Z` and `vX.Y.Z-rc.N` count as versions. To build the packages without a release, run the workflow by hand (`gh workflow run release.yml --ref <branch>`); a pull request that changes packaging does the same.
 
 ## Add a package
 

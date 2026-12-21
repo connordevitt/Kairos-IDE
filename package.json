@@ -34,6 +34,8 @@
     "test": "node scripts/run-tests.mjs",
     "coverage:map": "node scripts/coverage-map.mjs --out artifacts/coverage-map",
     "rust": "cargo build --locked -p kairos-pty && cargo test --locked -p kairos-pty && cargo run --locked --quiet -p kairos-pty --bin kairos-pty",
+    "rust:fmt": "node scripts/rust-checks.mjs fmt --fix",
+    "rust:lint": "node scripts/rust-checks.mjs clippy",
     "system-info": "pnpm --filter @kairos/benchmarks run system-info"
   },
   "devDependencies": {

@@ -1,0 +1,17 @@
+{
+  "type": "node.link",
+  "direction": "response",
+  "body": {
+    "node": "build-2",
+    "link": {
+      "state": "up",
+      "note": null,
+      "host_id": null
+    }
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/link/state",
+    "keyword": "enum"
+  }
+}

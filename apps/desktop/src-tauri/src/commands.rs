@@ -70,45 +70,27 @@ pub async fn ksp_open(
     let kind = conn_kind(&kind)?;
     let relay = Arc::clone(&relay);
     let sink: Arc<dyn Sink> = Arc::new(ChannelSink(channel));
-    tauri::async_runtime::spawn_blocking(move || relay.open(owner, kind, sink))
-        .await
-        .map_err(|e| RelayError::unavailable(format!("open task failed: {e}")))?
+    tauri::async_runtime::spawn_blocking(move || relay.open(owner, kind, sink)).await.map_err(|e| RelayError::unavailable(format!("open task failed: {e}")))?
 }
 
 /// Synchronous on purpose: Tauri runs sync commands on the main thread in
 /// arrival order, so frames keep the order the client sent them. The relay
 /// only checks and enqueues here; a writer thread does the socket write.
 #[tauri::command]
-pub fn ksp_send(
-    webview: Webview,
-    shell: State<'_, Shell>,
-    relay: State<'_, Arc<Relay>>,
-    request: Request<'_>,
-) -> Result<(), RelayError> {
+pub fn ksp_send(webview: Webview, shell: State<'_, Shell>, relay: State<'_, Arc<Relay>>, request: Request<'_>) -> Result<(), RelayError> {
     let owner = caller(&webview, &shell)?;
     let (conn_id, bytes) = send_args(request.headers(), request.body())?;
     relay.send(&owner, conn_id, bytes.to_vec())
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub fn ksp_credit(
-    webview: Webview,
-    shell: State<'_, Shell>,
-    relay: State<'_, Arc<Relay>>,
-    conn_id: u32,
-    bytes: u64,
-) -> Result<(), RelayError> {
+pub fn ksp_credit(webview: Webview, shell: State<'_, Shell>, relay: State<'_, Arc<Relay>>, conn_id: u32, bytes: u64) -> Result<(), RelayError> {
     let owner = caller(&webview, &shell)?;
     relay.credit(&owner, conn_id, bytes)
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub fn ksp_close(
-    webview: Webview,
-    shell: State<'_, Shell>,
-    relay: State<'_, Arc<Relay>>,
-    conn_id: u32,
-) -> Result<(), RelayError> {
+pub fn ksp_close(webview: Webview, shell: State<'_, Shell>, relay: State<'_, Arc<Relay>>, conn_id: u32) -> Result<(), RelayError> {
     let owner = caller(&webview, &shell)?;
     relay.close(&owner, conn_id)
 }

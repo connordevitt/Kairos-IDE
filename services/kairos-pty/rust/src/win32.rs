@@ -115,7 +115,9 @@ impl Job {
     fn set_flags(&self, flags: u32) -> io::Result<()> {
         let limits = JobLimits { flags, ..JobLimits::default() };
         // SAFETY: the struct has the layout of the class it is passed with, and its size.
-        let ok = unsafe { SetInformationJobObject(self.0.as_raw_handle(), JOB_EXTENDED_LIMIT_INFORMATION, (&limits as *const JobLimits).cast(), size_of::<JobLimits>() as u32) };
+        let ok = unsafe {
+            SetInformationJobObject(self.0.as_raw_handle(), JOB_EXTENDED_LIMIT_INFORMATION, (&raw const limits).cast(), size_of::<JobLimits>() as u32)
+        };
         if ok == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
     }
 
@@ -208,10 +210,10 @@ fn processes() -> Vec<(u32, u32)> {
         let snapshot = OwnedHandle::from_raw_handle(handle);
         let mut entry: ProcessEntry = std::mem::zeroed();
         entry.size = size_of::<ProcessEntry>() as u32;
-        let mut more = Process32FirstW(snapshot.as_raw_handle(), &mut entry);
+        let mut more = Process32FirstW(snapshot.as_raw_handle(), &raw mut entry);
         while more != 0 {
             rows.push((entry.pid, entry.parent));
-            more = Process32NextW(snapshot.as_raw_handle(), &mut entry);
+            more = Process32NextW(snapshot.as_raw_handle(), &raw mut entry);
         }
     }
     rows
@@ -230,7 +232,7 @@ pub fn free_bytes(dir: &std::path::Path) -> Option<u64> {
     let folder: Vec<u16> = dir.as_os_str().encode_wide().chain(Some(0)).collect();
     let mut available = 0u64;
     // SAFETY: the path is NUL-terminated; the unused outputs may be null.
-    let ok = unsafe { GetDiskFreeSpaceExW(folder.as_ptr(), &mut available, null_mut(), null_mut()) };
+    let ok = unsafe { GetDiskFreeSpaceExW(folder.as_ptr(), &raw mut available, null_mut(), null_mut()) };
     (ok != 0).then_some(available)
 }
 
@@ -241,7 +243,8 @@ pub fn local_parts(unix_ms: u64) -> Option<(i32, i32, i32, i32, i32)> {
     let time = FileTime { low: ticks as u32, high: (ticks >> 32) as u32 };
     let (mut utc, mut local) = (SystemTime::default(), SystemTime::default());
     // SAFETY: valid in and out pointers; a null zone means the current one.
-    let ok = unsafe { FileTimeToSystemTime(&time, &mut utc) != 0 && SystemTimeToTzSpecificLocalTime(null(), &utc, &mut local) != 0 };
+    let ok =
+        unsafe { FileTimeToSystemTime(&raw const time, &raw mut utc) != 0 && SystemTimeToTzSpecificLocalTime(null(), &raw const utc, &raw mut local) != 0 };
     ok.then(|| (i32::from(local.year) - 1900, i32::from(local.month) - 1, i32::from(local.day), i32::from(local.hour), i32::from(local.minute)))
 }
 

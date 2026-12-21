@@ -94,6 +94,10 @@
 .sv-tile-agent { display: inline-flex; align-items: center; gap: 4px; min-width: 0; flex: 0 1 auto; color: var(--fq-text-muted); }
 .sv-tile-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sv-status { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fq-text-muted); }
+/* KAI-335: the status is a button that opens the pane's menu; it keeps the look of plain text. */
+button.sv-status { padding: 0; border: 0; background: none; font: inherit; text-align: left; }
+button.sv-state { border: 0; font-family: inherit; }
+button.sv-status:hover:not(:disabled), button.sv-state:hover:not(:disabled) { text-decoration: underline dotted; }
 /* KAI-127: the status and the attention bubble take their status color (tokens.css, tone-*). */
 .sv-status[class*="tone-"] { color: var(--fq-agent-tone, var(--fq-text-muted)); }
 .sv-status.tone-stale, .sv-status.tone-unknown { font-style: italic; }
@@ -111,6 +115,15 @@
 }
 .sv-tile-head.minimal > .sv-run-error, .sv-tile-head.minimal > .sv-confirm { flex: 1 0 100%; box-sizing: border-box; }
 .sv-tile-foot { flex: none; display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; font-size: 11px; background: var(--fq-surface); }
+/* KAI-300: the device the agent runs on. A Maximal pane shows it before the status; a Minimal pane in the
+   strip's bottom right corner, before the orchestrator's icon. */
+.sv-device { flex: 0 1 auto; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--fq-text-faint, var(--fq-text-muted)); }
+.sv-device.fq-badge { font-weight: 600; }
+.sv-device.fq-host-badge.offline { color: var(--fq-text-muted); font-style: italic; }
+.sv-tile-meta > .sv-device { margin-left: auto; }
+.sv-tile-meta > .sv-device + .sv-status { margin-left: 0; }
+.sv-tile-foot > .sv-foot-device { margin-left: auto; }
+.sv-tile-foot > .sv-foot-device + .role-badge-slot, .sv-tile-foot > .sv-foot-device + .role-badge { margin-left: 0; }
 
 /* Clipped, so a terminal that has not refitted yet never covers the strip below it (KAI-236). */
 .sv-tile-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }

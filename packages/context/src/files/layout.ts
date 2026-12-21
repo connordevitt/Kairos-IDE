@@ -162,6 +162,42 @@ const TASK_LOG = (taskId: string) =>
 const PROJECT_PLAN = (projectId: string) => `# ${projectId}: project plan\n\n## Current focus\n`;
 const PROJECT_PRD = (projectId: string) => `# ${projectId}: product requirements\n\n## Requirements\n`;
 
+/**
+ * True when `content` is still exactly what `ensureLayout` creates at `path` (relative to the scope
+ * folder), so nobody has written anything there. File sync (M21 section 7) never lets such a starter
+ * file replace a real one. The ID, key and title a starter file carries may be another Mac's or an
+ * older one's, so any will do; every other byte must match.
+ */
+export function isSeedContent(scope: FileScope, path: string, content: string): boolean {
+  if (path === "data.md") return content === "";
+  if (scope === "user") return false;
+  if (path === "dashboard.json" || path === "context.json") return isGeneratedSeed(scope, path, content);
+  const id = /^# ([^\s:]+)(?::| agent log\n)/.exec(content)?.[1];
+  if (id === undefined) return false;
+  if (scope === "project") return (path === "plan.md" && content === PROJECT_PLAN(id)) || (path === "prd.md" && content === PROJECT_PRD(id));
+  return (path === "plan.md" && isSeededTaskPlan(id, content)) || (path === "agent-log.md" && content === TASK_LOG(id));
+}
+
+/** A dashboard.json or context.json that renders back to the same bytes is Kairos's own output. */
+function isGeneratedSeed(scope: FileScope, path: string, content: string): boolean {
+  let value: Record<string, unknown>;
+  try {
+    value = JSON.parse(content) as Record<string, unknown>;
+  } catch {
+    return false;
+  }
+  if (value === null || typeof value !== "object" || typeof value["project_id"] !== "string") return false;
+  const projectId = value["project_id"];
+  if (scope === "project" && path === "dashboard.json") {
+    const tasks = value["tasks"];
+    if (!Array.isArray(tasks) || !tasks.every((key) => typeof key === "string")) return false;
+    return content === renderDashboardJson(projectId, (tasks as string[]).map((taskId) => ({ taskId, projectId })));
+  }
+  if (scope !== "task" || path !== "context.json" || typeof value["task_id"] !== "string") return false;
+  const title = value["title"];
+  return content === renderContextJson({ taskId: value["task_id"], projectId, ...(typeof title === "string" ? { title } : {}) });
+}
+
 /** Seed content for authored files. Scope data files start empty, as M6 section 7 `data.ensure` says. */
 function seed(item: LayoutEntry, input: LayoutInput): string {
   if (item.kind === "data") {

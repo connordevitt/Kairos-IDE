@@ -639,7 +639,9 @@ function list(db: DomainQueryDb, raw: unknown): { schedules: ScheduleView[]; run
     where.push("t.project_id = ?");
     args.push(q.project_id);
   }
-  const rows = db.all(`${VIEW_SQL} WHERE ${where.join(" AND ")} ORDER BY s.fire_at, s.id LIMIT ?`, ...args, q.limit + 1) as ScheduleView[];
+  // Order active schedules (pending, claimed) before terminal ones so LIMIT and the
+  // response byte budget never hide upcoming work behind old expired/completed rows.
+  const rows = db.all(`${VIEW_SQL} WHERE ${where.join(" AND ")} ORDER BY CASE WHEN s.state IN ('pending', 'claimed') THEN 0 ELSE 1 END, s.fire_at, s.id LIMIT ?`, ...args, q.limit + 1) as ScheduleView[];
   const runWhere: string[] = ["r.recorded_at >= ?"];
   const runArgs: unknown[] = [q.now - SCHEDULE_RETENTION_MS];
   if (q.task_id !== null) {

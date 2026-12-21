@@ -5,9 +5,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { agentActivity, agentDisplayTitle, agentGlyphKey, agentLabel, agentScope, cliLabel, modelLabel } from "../dist/renderer/queue/agent-labels.js";
+import { agentActivity, agentDisplayTitle, agentGlyphKey, agentLabel, agentScope, agentSpecParts, agentStartedAt, cliLabel, formatShortTime, modelLabel, uuidV7Time } from "../dist/renderer/queue/agent-labels.js";
 import { AgentRow } from "../dist/renderer/queue/AgentRow.js";
 import { FakeBridge, agentView, statusView } from "./fake-bridge.mjs";
+import { THIS_HOST } from "@kairos/domain/host";
 
 const lone = { title: "Label agents in task cards", summary: "Show each agent's CLI,\n model, and scope.", agentCount: 1 };
 const pair = { title: "Event pipeline rework", summary: "Split filtering from processing.", agentCount: 2 };
@@ -131,4 +132,66 @@ test("the title keeps at least 60% of the title line; the pill and stage badge s
   const css = await readFile(new URL("../src/renderer/queue/queue.css", import.meta.url), "utf8");
   assert.match(css, /\.fq-agent-line \.agent-title \{ flex: 1 1 auto; min-width: 60%; \}/);
   assert.match(css, /\.fq-agent-line \.fq-status-pill, \.queue-rail \.fq-agent-line \.fq-badge\.stage \{ flex: 0 1 auto; min-width: 0;[^}]*text-overflow: ellipsis; \}/);
+});
+
+// KAI-300: the computer each agent runs on. Minimal (the one-line row): the status pill's tooltip.
+// Maximal (the full row): shown in the row's bottom right corner, beside the orchestrator's icon, not in the tooltip.
+test("KAI-300: a full row shows the device in its bottom right corner; a one-line row puts it on the status tooltip", async (t) => {
+  const { agentDevice, setThisDeviceLabel, thisDeviceLabel } = await import("../dist/renderer/device-origin.js");
+  t.after(() => setThisDeviceLabel(null));
+  const row = (agent, compact) => renderToStaticMarkup(createElement(AgentRow, { bridge: new FakeBridge(), agent, selected: false, onOpen() {}, task: lone, compact }));
+  const pillTitle = (html) => /class="status fq-status-pill[^"]*" title="([^"]*)"/.exec(html)?.[1];
+
+  assert.equal(thisDeviceLabel(), `This ${THIS_HOST}`, "before kairosd names this Mac");
+  setThisDeviceLabel("  Mac Studio ");
+  assert.equal(thisDeviceLabel(), "Mac Studio");
+  setThisDeviceLabel("");
+  assert.equal(thisDeviceLabel(), `This ${THIS_HOST}`, "a blank name keeps the fallback");
+  setThisDeviceLabel("Mac Studio");
+  const far = agentView({ cli: "claude", host: { host_id: "h2", label: "MacBook", online: true } });
+  assert.deepEqual(agentDevice(agentView({}), "Mac Studio"), { label: "Mac Studio", host: null });
+  assert.equal(agentDevice(far, "Mac Studio").label, "MacBook", "another Mac's agent runs on its owner");
+
+  const full = row(agentView({ cli: "claude", role: "orchestrator", role_source: "appointed" }), false);
+  assert.match(full, /<div class="fq-agent-tail">[\s\S]*<span class="fq-agent-corner"><span class="fq-device fq-device-self" title="Runs on Mac Studio.">Mac Studio<\/span><span class="role-badge"/,
+    "the device, then the orchestrator's icon, in the corner");
+  assert.doesNotMatch(pillTitle(full), /Runs on/, "Maximal: not on the status hover");
+  const fullFar = row(far, false);
+  assert.match(fullFar, /<span class="fq-agent-corner"><span class="fq-badge fq-host-badge fq-device"[^>]*>on MacBook<\/span>/, "another Mac's badge moves to the corner");
+  assert.doesNotMatch(fullFar.match(/<div class="fq-agent-line">[\s\S]*?<\/div>/)[0], /fq-host-badge/, "and leaves the title line");
+
+  const compact = row(agentView({ cli: "claude" }), true);
+  assert.match(pillTitle(compact), /^Runs on Mac Studio\n/, "Minimal: the status hover names the device first");
+  assert.doesNotMatch(compact, /fq-agent-corner|fq-device/);
+  assert.match(pillTitle(row(far, true)), /^Runs on MacBook\n/);
+});
+
+test("KAI-331: minimalist agent row hides provider until clicked, then expands with full title, start time, model, and effort", () => {
+  // UUIDv7 minted at 2026-12-21T19:00:25.931Z
+  const agent = agentView({
+    agent_id: "01a299f9-f0cb-767a-9a1e-1ca0f9e3e3b6",
+    provider: "claude",
+    cli: "claude",
+    model: "claude-opus-5-5",
+    effort: "xhigh",
+    title: "Refactor minimalist task cards and expandable agent details",
+  });
+  assert.equal(uuidV7Time(agent.agent_id), 0x01a299f9f0cb);
+  assert.equal(uuidV7Time("not-a-uuid"), null);
+  assert.equal(agentStartedAt(agent), 0x01a299f9f0cb);
+  assert.deepEqual(agentSpecParts(agent), { cli: "Claude", model: "Opus 5.5", effort: "xhigh" });
+  assert.ok(formatShortTime(0x01a299f9f0cb, 0x01a299f9f0cb + 60_000).length > 0);
+
+  const unclicked = renderToStaticMarkup(createElement(AgentRow, { bridge: new FakeBridge(), agent, selected: false, onOpen() {}, task: lone, compact: true, expanded: false }));
+  assert.match(unclicked, /class="agent-row fq-agent compact"/);
+  assert.doesNotMatch(unclicked, /aria-label="Claude"|Opus 5\.5|xhigh|fq-agent-specs|fq-agent-glyph|fq-agent-run/, "unclicked compact row omits provider, model, and effort");
+  assert.match(unclicked, /class="status fq-status-pill tone-working"[^>]*>running · \d+ [a-z]+<\/span>/);
+
+  const clicked = renderToStaticMarkup(createElement(AgentRow, { bridge: new FakeBridge(), agent, selected: true, onOpen() {}, task: lone, compact: true, expanded: true }));
+  assert.match(clicked, /class="agent-row fq-agent compact-expanded selected"/);
+  assert.match(clicked, /aria-label="Claude"/, "expanded row restores provider glyph");
+  assert.match(clicked, /<dl class="fq-agent-specs">/, "expanded row shows structured details");
+  assert.match(clicked, /<dt>Started<\/dt><dd[^>]*>[^<]+<\/dd>/);
+  assert.match(clicked, /<dt>Model<\/dt><dd[^>]*>Claude · Opus 5\.5<\/dd>/);
+  assert.match(clicked, /<dt>Effort<\/dt><dd>xhigh<\/dd>/);
 });

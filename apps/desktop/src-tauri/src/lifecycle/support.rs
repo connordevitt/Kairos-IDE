@@ -61,25 +61,15 @@ pub fn default_support() -> PathBuf {
 }
 
 fn home_dir() -> PathBuf {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_default()
+    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_default()
 }
 
 /// `defaultSupport` from `services/kairosd/src/paths.ts`, written out per OS.
 pub fn default_support_for(os: &str, env: impl Fn(&str) -> Option<OsString>, home: PathBuf) -> PathBuf {
     match os {
         "macos" => home.join("Library").join("Application Support").join("Kairos"),
-        "windows" => env("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home.join("AppData").join("Local"))
-            .join("Kairos"),
-        _ => env("XDG_DATA_HOME")
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home.join(".local").join("share"))
-            .join("kairos"),
+        "windows" => env("LOCALAPPDATA").map_or_else(|| home.join("AppData").join("Local"), PathBuf::from).join("Kairos"),
+        _ => env("XDG_DATA_HOME").filter(|value| !value.is_empty()).map_or_else(|| home.join(".local").join("share"), PathBuf::from).join("kairos"),
     }
 }
 
@@ -94,12 +84,9 @@ pub fn endpoint() -> Endpoint {
 pub fn resolve_endpoint(os: &str, env: impl Fn(&str) -> Option<OsString>, home: PathBuf) -> Endpoint {
     let override_support = env(SUPPORT_ENV).filter(|value| !value.is_empty());
     let support_overridden = override_support.is_some();
-    let support = override_support.map(PathBuf::from).unwrap_or_else(|| default_support_for(os, &env, home));
+    let support = override_support.map_or_else(|| default_support_for(os, &env, home), PathBuf::from);
     let layout = Layout::for_support(&support);
-    let socket = env(SOCKET_ENV)
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| ksp_socket(os, &layout, &env, support_overridden));
+    let socket = env(SOCKET_ENV).filter(|value| !value.is_empty()).map_or_else(|| ksp_socket(os, &layout, &env, support_overridden), PathBuf::from);
     Endpoint { token_path: layout.ksp_token.clone(), layout, socket, support_overridden }
 }
 
@@ -133,10 +120,7 @@ pub fn coordinator_plist() -> PathBuf {
 /// Where `scripts/service-manager/` keeps the coordinator's definition on this OS:
 /// the systemd user unit, then the plain-process definition used without a user session.
 pub fn coordinator_definitions(support: &Path) -> Vec<PathBuf> {
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home_dir().join(".config"));
+    let config = std::env::var_os("XDG_CONFIG_HOME").filter(|value| !value.is_empty()).map_or_else(|| home_dir().join(".config"), PathBuf::from);
     vec![config.join("systemd").join("user").join("kairosd.service"), support.join("run").join("kairosd.service.json")]
 }
 
@@ -160,11 +144,7 @@ mod tests {
 
     #[test]
     fn support_override_keeps_the_endpoint_under_it() {
-        let endpoint = resolve_endpoint(
-            "linux",
-            env_of(&[("KAIROS_SUPPORT", "/tmp/s"), ("XDG_RUNTIME_DIR", "/run/user/1")]),
-            PathBuf::from("/home/u"),
-        );
+        let endpoint = resolve_endpoint("linux", env_of(&[("KAIROS_SUPPORT", "/tmp/s"), ("XDG_RUNTIME_DIR", "/run/user/1")]), PathBuf::from("/home/u"));
         assert_eq!(endpoint.socket, PathBuf::from("/tmp/s/run/ksp.sock"));
         assert_eq!(endpoint.token_path, PathBuf::from("/tmp/s/run/ksp.token"));
         assert!(endpoint.support_overridden);

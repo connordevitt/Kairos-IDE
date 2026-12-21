@@ -7,7 +7,7 @@ import { glob, lstat, mkdir, open, realpath, type FileHandle } from "node:fs/pro
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
-import type { QChatMode } from "@kairos/domain/qchat";
+import { QCHAT_PROVIDERS, type QChatMode } from "@kairos/domain/qchat";
 import { QCHAT_KAIROS_COMMANDS, QCHAT_ORCHESTRATOR_COMMANDS } from "./command.js";
 
 const CAP = 1024 * 1024;
@@ -34,7 +34,7 @@ export function gatewayCommandAllowed(mode: QChatMode, argv: readonly string[]):
     const index = argv.indexOf("--provider");
     const equals = argv.find((v) => v.startsWith("--provider="))?.slice("--provider=".length);
     const provider = equals ?? (index < 0 ? undefined : argv[index + 1]);
-    if (provider !== undefined && !["claude", "codex", "copilot"].includes(provider)) return false;
+    if (provider !== undefined && !(QCHAT_PROVIDERS as readonly string[]).includes(provider)) return false;
     if (argv[0] === "session" && provider === undefined) return false;
   }
   return true;

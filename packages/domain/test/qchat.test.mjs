@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   orchestratorScope,
-  autoClear, autoClearDue, autoClearFromMinutes, autoClearMinutes, autoClearSummary, AUTO_CLEAR_UNITS, conversationKey, nextDefaultTitle,
-  parseConversationKey, QCHAT_LIMITS, qchatRecap, qchatSnapshot, qchatTurnPrompt, switchAutoClearUnit, tabTitleFrom, taskKeysIn,
+  autoClear, autoClearDue, autoClearFromMinutes, autoClearMinutes, autoClearSummary, AUTO_CLEAR_UNITS, conversationKey, isDirectProviderLimitReply, isQChatProvider, nextDefaultTitle,
+  parseConversationKey, QCHAT_LIMITS, QCHAT_MODEL_DEFAULTS, QCHAT_ORCHESTRATOR_MODEL_DEFAULTS, QCHAT_PROVIDER_LABELS, QCHAT_PROVIDERS, qchatLiveLines, qchatRecap, qchatSnapshot, qchatTurnPrompt, switchAutoClearUnit, tabTitleFrom, taskKeysIn,
 } from "../dist/qchat.js";
 import { APP_PROJECT_ID } from "../dist/project-rules.js";
 
@@ -126,4 +126,46 @@ test("the turn prompt puts the scope, snapshot, and recap ahead of the marked us
   const tab = qchatTurnPrompt({ provider: "claude", supportDir: "/S", scope: { kind: "tab", selected: null, projects: [], contract: null }, snapshot: "", recap: "", message: "hi" });
   assert.ok(tab.includes("<queue-user-message>\nSelected project: none.\nProjects, all readable without changing the UI selection:\nnone\nRead the project named"));
   assert.ok(tab.endsWith("new tasks go to the selected project unless the user names another.\n\nUser request:\nhi\n</queue-user-message>"));
+});
+
+test("KAI-301: Antigravity and Kimi are QChat providers with defaults, live stream parsing, and limit detection", () => {
+  assert.deepEqual([...QCHAT_PROVIDERS], ["claude", "codex", "copilot", "antigravity", "kimi"]);
+  for (const p of ["antigravity", "kimi"]) {
+    assert.equal(isQChatProvider(p), true, p);
+    assert.ok(QCHAT_PROVIDER_LABELS[p]);
+    assert.ok(QCHAT_MODEL_DEFAULTS[p].model);
+    assert.ok(QCHAT_ORCHESTRATOR_MODEL_DEFAULTS[p].model);
+  }
+  assert.equal(isQChatProvider("unknown"), false);
+
+  const agyStdout = [
+    JSON.stringify({ event: "step_update", step_update: { step_index: 1, state: "ACTIVE", step_type: "tool", tool_name: "run_command", tool_info: { name: "run_command", parameters: { CommandLine: "kairos session list --task KAI-301" } } } }),
+    JSON.stringify({ event: "step_update", step_update: { step_index: 1, state: "DONE", step_type: "tool", tool_name: "run_command", tool_info: { name: "run_command", output: "agent-1 running" } } }),
+    JSON.stringify({ event: "step_update", step_update: { step_index: 2, state: "ACTIVE", step_type: "agent_response", text_delta: "All " } }),
+    JSON.stringify({ event: "step_update", step_update: { step_index: 2, state: "DONE", step_type: "agent_response", text_delta: "clear." } }),
+  ].join("\n");
+  assert.deepEqual(qchatLiveLines("antigravity", agyStdout), [
+    { kind: "command", text: "$ kairos session list --task KAI-301" },
+    { kind: "output", text: "agent-1 running" },
+    { kind: "text", text: "All clear." },
+  ]);
+
+  const kimiStdout = [
+    JSON.stringify({ role: "meta", type: "system.version", version: "2.10.1" }),
+    JSON.stringify({ role: "assistant", reasoning_content: "Checking task state", tool_calls: [{ type: "function", id: "t1", function: { name: "Bash", arguments: JSON.stringify({ command: "kairos task list" }) } }] }),
+    JSON.stringify({ role: "tool", tool_call_id: "t1", content: "KAI-301 in-progress" }),
+    JSON.stringify({ role: "assistant", content: "Done." }),
+  ].join("\n");
+  assert.deepEqual(qchatLiveLines("kimi", kimiStdout), [
+    { kind: "thinking", text: "Checking task state" },
+    { kind: "command", text: "$ kairos task list" },
+    { kind: "output", text: "KAI-301 in-progress" },
+    { kind: "text", text: "Done." },
+  ]);
+
+  assert.equal(isDirectProviderLimitReply("You have exceeded your monthly quota."), true);
+  assert.equal(isDirectProviderLimitReply("You've hit your limit · resets 5pm"), true);
+  assert.equal(isDirectProviderLimitReply("Rate limit exceeded. Try again later."), true);
+  assert.equal(isDirectProviderLimitReply("KAI-12 · Claude agent stopped on a usage limit · handed off to Antigravity."), false);
+  assert.equal(isDirectProviderLimitReply("Checked KAI-301; everything is green."), false);
 });

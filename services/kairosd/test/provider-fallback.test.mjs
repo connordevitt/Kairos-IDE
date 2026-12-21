@@ -65,13 +65,20 @@ test("a budget is shared: later calls get what is left, and none starts after it
   assert.deepEqual(asked, [["claude", 30], ["codex", 20]]);
 });
 
-test("the settings: an order of known providers, each once, and a confidence from 0.3 to 1", () => {
+test("the settings: an order of known providers, each once, and a confidence from 0.3 to 1", async () => {
   assert.deepEqual(SETTING_DEFAULTS["models.provider_order"], order);
   assert.equal(SETTING_DEFAULTS["placement.match_confidence"], 0.6);
-  for (const good of [["codex"], ["copilot", "claude"], null]) assert.equal(settingProblem("models.provider_order", good), null);
-  for (const bad of [[], ["claude", "claude"], ["kimi"], "claude"]) assert.match(settingProblem("models.provider_order", bad), /models.provider_order must list/);
+  for (const good of [["codex"], ["copilot", "claude"], ["antigravity", "kimi", "claude"], ["kimi"], null]) assert.equal(settingProblem("models.provider_order", good), null);
+  for (const bad of [[], ["claude", "claude"], ["unknown"], "claude"]) assert.match(settingProblem("models.provider_order", bad), /models.provider_order must list/);
   for (const good of [0.3, 0.6, 1, null]) assert.equal(settingProblem("placement.match_confidence", good), null);
   for (const bad of [0, 1.2, "0.6"]) assert.match(settingProblem("placement.match_confidence", bad), /from 0.3 to 1/);
   assert.deepEqual(matchingModel({ ...SETTING_DEFAULTS, "models.provider_order": ["copilot"] }), { provider: "copilot", model: "claude-haiku-5.5", effort: "low" });
+  assert.deepEqual(matchingModel({ ...SETTING_DEFAULTS, "models.provider_order": ["antigravity", "kimi", "codex"] }), { provider: "codex", model: "gpt-6-luna", effort: "low" });
+  assert.deepEqual(matchingModel({ ...SETTING_DEFAULTS, "models.provider_order": ["antigravity", "kimi"] }), { provider: "claude", model: "haiku", effort: "low" }, "falls back to placement.provider when only non-core providers are listed");
   assert.equal(matchingModel({ ...SETTING_DEFAULTS, "placement.model": "sonnet" }).model, "sonnet");
+  // Core-agent fallback skips non-core providers in models.provider_order.
+  const p = providers({ claude: new ModelCallError("claude exited 1") });
+  const r = await callWithFallback(request, p.call, { order: ["antigravity", "kimi", "codex"], cooldowns: new ProviderCooldowns() });
+  assert.equal(r.model.provider, "codex");
+  assert.deepEqual(p.asked, ["claude/haiku", "codex/gpt-6-luna"]);
 });

@@ -31,7 +31,16 @@ struct SecurityAttributes {
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
-    fn CreateNamedPipeW(name: *const u16, open_mode: u32, pipe_mode: u32, instances: u32, out_buffer: u32, in_buffer: u32, timeout_ms: u32, security: *const SecurityAttributes) -> RawHandle;
+    fn CreateNamedPipeW(
+        name: *const u16,
+        open_mode: u32,
+        pipe_mode: u32,
+        instances: u32,
+        out_buffer: u32,
+        in_buffer: u32,
+        timeout_ms: u32,
+        security: *const SecurityAttributes,
+    ) -> RawHandle;
     fn ConnectNamedPipe(pipe: RawHandle, overlapped: *mut Overlapped) -> i32;
     fn GetOverlappedResult(file: RawHandle, overlapped: *mut Overlapped, transferred: *mut u32, wait: i32) -> i32;
     fn LocalFree(memory: *mut c_void) -> *mut c_void;
@@ -67,16 +76,16 @@ fn private_descriptor() -> io::Result<Local> {
     // freed by `text`; the descriptor is owned by the returned Local.
     unsafe {
         let mut text: *mut u16 = null_mut();
-        if ConvertSidToStringSidW(user.as_ptr(), &mut text) == 0 {
+        if ConvertSidToStringSidW(user.as_ptr(), &raw mut text) == 0 {
             return Err(io::Error::last_os_error());
         }
         let owned = Local(text.cast());
-        let length = (0..).take_while(|&i| *text.add(i) != 0).count();
+        let length = (0..usize::MAX).take_while(|&i| *text.add(i) != 0).count();
         let sid = String::from_utf16_lossy(std::slice::from_raw_parts(text, length));
         drop(owned);
         let sddl: Vec<u16> = current_user_only(&sid).encode_utf16().chain(Some(0)).collect();
         let mut descriptor: *mut c_void = null_mut();
-        if ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), SDDL_REVISION_1, &mut descriptor, null_mut()) == 0 {
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), SDDL_REVISION_1, &raw mut descriptor, null_mut()) == 0 {
             return Err(io::Error::last_os_error());
         }
         Ok(Local(descriptor))
@@ -122,7 +131,7 @@ fn instance(name: &[u16], security: &Local, first: bool) -> io::Result<OwnedHand
     // SAFETY: name is NUL-terminated; the attributes and descriptor outlive the call;
     // the handle is checked before it is owned.
     unsafe {
-        let handle = CreateNamedPipeW(name.as_ptr(), mode, PIPE_MODE, PIPE_UNLIMITED_INSTANCES, PIPE_BUFFER, PIPE_BUFFER, 0, &attributes);
+        let handle = CreateNamedPipeW(name.as_ptr(), mode, PIPE_MODE, PIPE_UNLIMITED_INSTANCES, PIPE_BUFFER, PIPE_BUFFER, 0, &raw const attributes);
         if handle as isize == -1 { Err(io::Error::last_os_error()) } else { Ok(OwnedHandle::from_raw_handle(handle)) }
     }
 }
@@ -132,7 +141,7 @@ fn connected(pipe: &OwnedHandle) -> io::Result<()> {
     let mut overlapped = Overlapped::new(&event);
     // SAFETY: the OVERLAPPED and its event live until GetOverlappedResult has waited for the end.
     unsafe {
-        if ConnectNamedPipe(pipe.as_raw_handle(), &mut overlapped) != 0 {
+        if ConnectNamedPipe(pipe.as_raw_handle(), &raw mut overlapped) != 0 {
             return Ok(());
         }
         let error = io::Error::last_os_error();
@@ -141,7 +150,7 @@ fn connected(pipe: &OwnedHandle) -> io::Result<()> {
             Some(ERROR_PIPE_CONNECTED | ERROR_NO_DATA) => Ok(()),
             Some(ERROR_IO_PENDING) => {
                 let mut none = 0u32;
-                if GetOverlappedResult(pipe.as_raw_handle(), &mut overlapped, &mut none, 1) != 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+                if GetOverlappedResult(pipe.as_raw_handle(), &raw mut overlapped, &raw mut none, 1) != 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
             }
             _ => Err(error),
         }

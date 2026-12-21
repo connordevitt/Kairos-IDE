@@ -18,6 +18,7 @@ import { useListState } from "../hooks.js";
 import type { ListModel } from "../load.js";
 import { HostBanner } from "../Sidebar.js";
 import { SlotsBanner } from "../queue/SessionSlots.js";
+import { PlacementList } from "../queue/PlacementList.js"; // KAI-239
 import { Empty } from "./common.js";
 import { NewTaskSheet, PromptDraftEntry } from "../queue/Sheets.js";
 import type { TaskPromptDraft } from "../queue/task-drafts.js";
@@ -133,6 +134,7 @@ export function TasksScreen(props: {
       <HostBanner bridge={props.bridge} records={state.hostRecords} />
       {/* KAI-166: only where this connection may read capacity.get (the Mac); a paired phone gets no count. */}
       <SlotsBanner slots={state.hostSlots} />
+      <PlacementList bridge={props.bridge} />
       {state.phase === "ready" && openTasks.length === 0 ? <Empty>No open tasks in this project.</Empty> : null}
       {/* KAI-119: archived tasks (desktop rail ⋯ › Archive) stay out of the phone's lists too. */}
       <div className={`queue-rail m-queue${state.stale ? " stale" : ""}`}>

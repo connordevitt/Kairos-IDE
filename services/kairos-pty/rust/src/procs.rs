@@ -28,19 +28,19 @@ pub fn process_table() -> Option<Vec<ProcRow>> {
         return None;
     }
     let mut pids = vec![0i32; count as usize + 256];
-    let bytes = (pids.len() * std::mem::size_of::<i32>()) as libc::c_int;
+    let bytes = (pids.len() * size_of::<i32>()) as libc::c_int;
     // SAFETY: the buffer holds `bytes` bytes of i32 slots.
     let filled = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast::<c_void>(), bytes) };
     if filled <= 0 {
         return None;
     }
-    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    let size = size_of::<libc::proc_bsdinfo>() as libc::c_int;
     let mut rows = Vec::with_capacity(filled as usize);
     for &pid in pids.iter().take(filled as usize).filter(|&&p| p > 0) {
         // SAFETY: proc_bsdinfo is plain data; proc_pidinfo writes at most `size` bytes into it.
         let (got, info) = unsafe {
             let mut info: libc::proc_bsdinfo = std::mem::zeroed();
-            let got = libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&mut info as *mut libc::proc_bsdinfo).cast::<c_void>(), size);
+            let got = libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast::<c_void>(), size);
             (got, info)
         };
         if got != size {
@@ -111,11 +111,8 @@ pub fn tty_key(path: &std::path::Path) -> Option<u64> {
 /// match only after the allocator wraps through PID_MAX (99,999) back to
 /// `root` within one walk window (grace plus 1 s). Documented, not guarded.
 pub fn session_tree(table: &[ProcRow], root: i32, tty: Option<u64>, exclude: &[i32]) -> Vec<i32> {
-    let mut members: std::collections::BTreeSet<i32> = table
-        .iter()
-        .filter(|r| r.pid == root || r.pgid == root || (tty.is_some() && r.tty == tty))
-        .map(|r| r.pid)
-        .collect();
+    let mut members: std::collections::BTreeSet<i32> =
+        table.iter().filter(|r| r.pid == root || r.pgid == root || (tty.is_some() && r.tty == tty)).map(|r| r.pid).collect();
     let mut grew = true;
     while grew {
         grew = false;
@@ -172,13 +169,34 @@ pub fn signal_name(signal: i32) -> String {
     #[cfg(unix)]
     {
         let names: &[(i32, &str)] = &[
-            (libc::SIGHUP, "SIGHUP"), (libc::SIGINT, "SIGINT"), (libc::SIGQUIT, "SIGQUIT"), (libc::SIGILL, "SIGILL"),
-            (libc::SIGTRAP, "SIGTRAP"), (libc::SIGABRT, "SIGABRT"), (libc::SIGBUS, "SIGBUS"), (libc::SIGFPE, "SIGFPE"),
-            (libc::SIGKILL, "SIGKILL"), (libc::SIGUSR1, "SIGUSR1"), (libc::SIGSEGV, "SIGSEGV"), (libc::SIGUSR2, "SIGUSR2"),
-            (libc::SIGPIPE, "SIGPIPE"), (libc::SIGALRM, "SIGALRM"), (libc::SIGTERM, "SIGTERM"), (libc::SIGCHLD, "SIGCHLD"),
-            (libc::SIGCONT, "SIGCONT"), (libc::SIGSTOP, "SIGSTOP"), (libc::SIGTSTP, "SIGTSTP"), (libc::SIGTTIN, "SIGTTIN"),
-            (libc::SIGTTOU, "SIGTTOU"), (libc::SIGURG, "SIGURG"), (libc::SIGXCPU, "SIGXCPU"), (libc::SIGXFSZ, "SIGXFSZ"),
-            (libc::SIGVTALRM, "SIGVTALRM"), (libc::SIGPROF, "SIGPROF"), (libc::SIGWINCH, "SIGWINCH"), (libc::SIGIO, "SIGIO"),
+            (libc::SIGHUP, "SIGHUP"),
+            (libc::SIGINT, "SIGINT"),
+            (libc::SIGQUIT, "SIGQUIT"),
+            (libc::SIGILL, "SIGILL"),
+            (libc::SIGTRAP, "SIGTRAP"),
+            (libc::SIGABRT, "SIGABRT"),
+            (libc::SIGBUS, "SIGBUS"),
+            (libc::SIGFPE, "SIGFPE"),
+            (libc::SIGKILL, "SIGKILL"),
+            (libc::SIGUSR1, "SIGUSR1"),
+            (libc::SIGSEGV, "SIGSEGV"),
+            (libc::SIGUSR2, "SIGUSR2"),
+            (libc::SIGPIPE, "SIGPIPE"),
+            (libc::SIGALRM, "SIGALRM"),
+            (libc::SIGTERM, "SIGTERM"),
+            (libc::SIGCHLD, "SIGCHLD"),
+            (libc::SIGCONT, "SIGCONT"),
+            (libc::SIGSTOP, "SIGSTOP"),
+            (libc::SIGTSTP, "SIGTSTP"),
+            (libc::SIGTTIN, "SIGTTIN"),
+            (libc::SIGTTOU, "SIGTTOU"),
+            (libc::SIGURG, "SIGURG"),
+            (libc::SIGXCPU, "SIGXCPU"),
+            (libc::SIGXFSZ, "SIGXFSZ"),
+            (libc::SIGVTALRM, "SIGVTALRM"),
+            (libc::SIGPROF, "SIGPROF"),
+            (libc::SIGWINCH, "SIGWINCH"),
+            (libc::SIGIO, "SIGIO"),
             (libc::SIGSYS, "SIGSYS"),
         ];
         if let Some((_, name)) = names.iter().find(|(n, _)| *n == signal) {

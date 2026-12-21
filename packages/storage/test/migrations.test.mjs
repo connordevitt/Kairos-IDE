@@ -58,7 +58,7 @@ function inspect(supportDir) {
 }
 
 describe("M5-C7", () => {
-  test("20 of 20 upgrades from the shipped version back up first, and the backup passes integrity_check", async () => {
+  test("20 of 20 upgrades from the shipped version back up first, and delete the copy once the upgrade passes its checks (KAI-317)", async () => {
     const upgrade = migrationsWith(2);
     let passed = 0;
     for (let i = 0; i < 20; i += 1) {
@@ -68,17 +68,8 @@ describe("M5-C7", () => {
       const names = run.lines.filter((l) => l.event === "trace").map((l) => l.name);
       const backupAt = names.indexOf("migration.backup");
       assert.ok(backupAt >= 0 && backupAt < names.indexOf("migration.start"), names.join(","));
-      const backups = readdirSync(storagePaths(dir).backupDir);
-      assert.equal(backups.length, 1);
-      assert.match(backups[0], new RegExp(`^kairos-v${HEAD}-to-v${HEAD + 2}-\\d{8}T\\d{6}Z\\.db$`));
-      const copy = new Database(join(storagePaths(dir).backupDir, backups[0]), { readonly: true });
-      try {
-        assert.equal(copy.pragma("integrity_check", { simple: true }), "ok");
-        assert.deepEqual(copy.prepare("SELECT version FROM schema_migrations ORDER BY version").pluck().all(), versionsThrough(HEAD), "the backup precedes the first migration");
-        assert.equal(copy.prepare("SELECT count(*) FROM tasks").pluck().get(), 1);
-      } finally {
-        copy.close();
-      }
+      assert.ok(names.indexOf("migration.backup_removed") > backupAt, names.join(","));
+      assert.deepEqual(readdirSync(storagePaths(dir).backupDir), [], "the live database is the only copy");
       assert.deepEqual(inspect(dir), { versions: UPGRADED, fk: 0, integrity: "ok", tasks: 1 });
       const ready = run.lines.find((l) => l.event === "ready");
       assert.equal(ready.health.settings.foreign_keys, 1, "the rebuild turns foreign_keys back on");
@@ -134,6 +125,7 @@ describe("M5-C7", () => {
       const restart = await runHost({ supportDir: dir, migrationsDir: migrationsWith(2) });
       assert.equal(restart.code, 0, restart.stderr);
       assert.deepEqual(inspect(dir).versions, UPGRADED);
+      assert.deepEqual(readdirSync(storagePaths(dir).backupDir), [], "the upgrade that worked clears the failed one's copy");
     });
   }
 
@@ -152,7 +144,16 @@ describe("M5-C7", () => {
     } finally {
       db.close();
     }
-    assert.equal(readdirSync(storagePaths(dir).backupDir).length, 1);
+    const [name] = readdirSync(storagePaths(dir).backupDir);
+    assert.match(name, new RegExp(`^kairos-v${HEAD}-to-v${HEAD + 3}-\\d{8}T\\d{6}Z\\.db$`));
+    const copy = new Database(join(storagePaths(dir).backupDir, name), { readonly: true });
+    try {
+      assert.equal(copy.pragma("integrity_check", { simple: true }), "ok");
+      assert.deepEqual(copy.prepare("SELECT version FROM schema_migrations ORDER BY version").pluck().all(), versionsThrough(HEAD), "the backup precedes the first migration");
+      assert.equal(copy.prepare("SELECT count(*) FROM tasks").pluck().get(), 1);
+    } finally {
+      copy.close();
+    }
   });
 
   test("the shipped migrations are numbered from 0001 with no gap", async () => {

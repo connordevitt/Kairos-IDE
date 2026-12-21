@@ -10,7 +10,7 @@ export interface CleanupKsp {
   preview(body: Record<string, unknown>): Promise<object>;
   execute(body: Record<string, unknown>, role: string): Promise<object>;
   purge(body: Record<string, unknown>): Promise<object>;
-  /** Runs the task's cleanup when a committed task.update resolved or cancelled it. */
+  /** Runs the task's cleanup when a committed task.update finished it, or restores its worktrees when one reopened it. */
   afterTaskUpdate(updated: Record<string, unknown>, body: Record<string, unknown>, role: string): Promise<object>;
 }
 
@@ -35,13 +35,13 @@ export function registerCleanup(handlers: HandlerRegistry, source: () => Cleanup
 const CLOSING = new Set(["resolved", "cancelled"]);
 
 /**
- * task.update's closed-status trigger for registerSetup. A resolve or cancel waits for kairosd's
+ * task.update's finished-task trigger for registerSetup. A resolve, cancel or archive waits for kairosd's
  * `ready`, as before (recovery may still be driving an open cleanup); other edits never wait.
  */
 export function cleanupTaskTrigger(source: () => CleanupKsp | null, ready: () => boolean): TaskUpdateTrigger {
   return {
     before(body) {
-      if (CLOSING.has(String(body["status"])) && (source() === null || !ready())) failWith(kspError("E_NOT_READY", "kairosd is still recovering"));
+      if ((CLOSING.has(String(body["status"])) || body["archived"] === true) && (source() === null || !ready())) failWith(kspError("E_NOT_READY", "kairosd is still recovering"));
     },
     after: (updated, body, role) => source()?.afterTaskUpdate(updated, body, role) ?? Promise.resolve(updated),
   };

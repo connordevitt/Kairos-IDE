@@ -108,13 +108,16 @@ export function Walkthrough(props: { bridge: KairosBridge; state: ListState; sto
     return (
       <div className="tour-scrim" role="dialog" aria-modal="true" aria-labelledby="tour-title">
         <div className="tour-card" key={step}>
-          {step === "welcome" ? <div className="tour-logo" aria-hidden="true">K</div> : <div className="tour-kicker">{spec.kicker}</div>}
-          <h2 id="tour-title" className={step === "welcome" ? "tour-title big" : "tour-title"}>{spec.title}</h2>
-          <p className="tour-message">{spec.message}</p>
-          {step === "welcome" ? <WelcomeContent storage={props.storage} /> : null}
-          {step === "coordinator" ? <CoordinatorContent bridge={props.bridge} state={state} /> : null}
-          {step === "agents" ? <AgentsContent bridge={props.bridge} /> : null}
-          {step === "github" ? <GitHubContent bridge={props.bridge} /> : null}
+          {/* KAI-240: only this part scrolls. Next takes the focus, which would scroll a tall card to its end. */}
+          <div className="tour-scroll">
+            {step === "welcome" ? <div className="tour-logo" aria-hidden="true">K</div> : <div className="tour-kicker">{spec.kicker}</div>}
+            <h2 id="tour-title" className={step === "welcome" ? "tour-title big" : "tour-title"}>{spec.title}</h2>
+            <p className="tour-message">{spec.message}</p>
+            {step === "welcome" ? <WelcomeContent storage={props.storage} /> : null}
+            {step === "coordinator" ? <CoordinatorContent bridge={props.bridge} state={state} /> : null}
+            {step === "agents" ? <AgentsContent bridge={props.bridge} /> : null}
+            {step === "github" ? <GitHubContent bridge={props.bridge} /> : null}
+          </div>
           {controls}
         </div>
       </div>
@@ -185,7 +188,7 @@ function LaunchCompare() {
       </div>
       <div>
         <dt>New Agent on a task card</dt>
-        <dd>One more agent on this task. No placement step: it starts right away in its own worktree, branch, and terminal.</dd>
+        <dd>One more agent on this task. No placement step: it starts right away in its own terminal, with its own worktree and branch when the project has a Git repository.</dd>
       </div>
     </dl>
   );
@@ -297,9 +300,9 @@ function CoordinatorContent(props: { bridge: KairosBridge; state: ListState }) {
   );
 }
 
-/** A sign-in window that stays open longer than this without a signed-in status counts as failed. */
+/** After this long without a signed-in status the row stops waiting. The sign-in window may still be open. */
 const SIGN_IN_WAIT_MS = 120_000;
-const SIGN_IN_EXPIRED = "Sign-in did not finish. Click Sign in to try again.";
+export const SIGN_IN_SLOW = "Sign-in is taking longer than usual. If the terminal is still open, finish there, then click Check again.";
 
 /**
  * KAI-102: the status checks behind the sign-in rows. One check runs at a time; the next starts 4 s
@@ -340,7 +343,7 @@ function useSignIns(accounts: KairosBridge["accounts"], providers: readonly Acco
       } else {
         const started = open.get(p);
         if (started !== undefined && now - started > SIGN_IN_WAIT_MS) {
-          sticky.current.set(p, SIGN_IN_EXPIRED);
+          sticky.current.set(p, SIGN_IN_SLOW);
           finished.push(p);
         }
       }

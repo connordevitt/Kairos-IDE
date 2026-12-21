@@ -9,12 +9,12 @@
 //   C commits work that this script then squash-merges into main (integrated by tree),
 //   D keeps running (a live session).
 // It previews the cleanup, resolves the task with `kairos task status`, and checks what kairosd
-// did under KAI-189's rule (M9 section 6.4): A and C (integrated, clean) removed at once with
-// their branches deleted and nothing in the trash, C's commits kept by its archive ref; B
-// (unintegrated, dirty) held in place for 48 hours (R_HELD); D refused while live. It then ends
-// D and runs `kairos cleanup execute --task` (a manual cleanup holds nothing): B is archived,
-// restorable from that ref with its branch kept, and trashed; D is removed. It shows B's 5-day
-// purge hold, restarts kairosd, reads the SQLite rows, and deletes the root.
+// did under KAI-317's rule (M9 section 6.4): A, B and C gone at once; A's and C's branches deleted,
+// C's commits kept by its archive ref; B (unintegrated, dirty) saved to its archive ref with its
+// branch kept and its folder in the Trash; D refused while live. It then ends D, whose worktree
+// kairosd cleans by itself; reopens the task, which restores B with its changes uncommitted; archives
+// it, which cleans B again; restarts kairosd, reads the SQLite rows, and deletes the root. On a Mac,
+// B's folder (a few small files) goes to the real Trash twice; that is the path under test.
 //
 // It never touches real Kairos or Focus Queue data: the root must be under a temp or scratchpad
 // folder, and the script refuses the real support folder.
@@ -165,20 +165,20 @@ async function main() {
     check("C: integrated by tree or patch and clean, archived, removed at once, branch deleted", ["merge-tree", "cherry"].includes(byAgent.C?.integrated_via) && byAgent.C.archive_ref !== null && byAgent.C.disposal === "remove" && byAgent.C.steps.includes("delete_branch"));
     check("D: refused while its session is live", byAgent.D?.refused === "R_LIVE_SESSION");
 
-    heading("6. Resolve the task; kairosd removes the integrated, clean worktrees and holds the rest");
+    heading("6. Resolve the task; kairosd cleans every worktree no live session uses");
     const resolved = kairos(["task", "status", "QA-2", "resolved"]);
     const resolvedJson = kairos(["task", "list"], { json: true, show: false }).json().tasks.find((t) => t.key === "QA-2");
     check("task status exits 0 and the task is resolved", resolved.code === 0 && resolvedJson?.status === "resolved");
-    check("the response lists A and C done, B skipped R_HELD, D skipped R_LIVE_SESSION", (resolved.out.match(/^ {2}cleanup .* done$/gm) ?? []).length === 2 && /skipped R_HELD/.test(resolved.out) && /skipped R_LIVE_SESSION/.test(resolved.out));
+    check("the response lists A, B and C done, D skipped R_LIVE_SESSION", (resolved.out.match(/^ {2}cleanup .* done$/gm) ?? []).length === 3 && /skipped R_LIVE_SESSION/.test(resolved.out));
     console.log("$ git worktree list");
     console.log(out(repo, "worktree", "list"));
     console.log("$ git for-each-ref refs/heads/kairos refs/kairos");
     console.log(out(repo, "for-each-ref", "--format=%(refname) %(objectname:short)", "refs/heads/kairos", "refs/kairos"));
-    // The resolve trigger previews again, so its trash paths and archive refs carry its own plan's stamp.
-    const trash = (n) => new RegExp(`^worktree (.*/\\.worktrees/\\.trash/qa-2/${agents[n].agent_id}-\\d{8}T\\d{6}Z)$`, "m").exec(out(repo, "worktree", "list", "--porcelain"))?.[1] ?? "(none)";
-    const archiveOf = (n) => out(repo, "for-each-ref", "--format=%(refname)", `refs/kairos/archive/qa-2/${agents[n].agent_id}/`).split("\n").filter(Boolean)[0] ?? "(none)";
-    check("A and C are removed at once: gone from disk and from Git, nothing in .worktrees/.trash", ["A", "C"].every((n) => !existsSync(branchOf[n].path) && trash(n) === "(none)") && !existsSync(join(repo, ".worktrees", ".trash")));
-    check("B stays in place for 48 hours, dirty work and all", existsSync(join(branchOf.B.path, "notes.md")) && archiveOf("B") === "(none)");
+    // The resolve trigger previews again, so its archive refs carry its own plan's stamp.
+    const archivesOf = (n) => out(repo, "for-each-ref", "--format=%(refname)", `refs/kairos/archive/qa-2/${agents[n].agent_id}/`).split("\n").filter(Boolean);
+    const archiveOf = (n) => archivesOf(n)[0] ?? "(none)";
+    const registered = () => out(repo, "worktree", "list", "--porcelain");
+    check("A, B and C are gone from disk and from Git, with no .worktrees/.trash", ["A", "B", "C"].every((n) => !existsSync(branchOf[n].path) && !registered().includes(branchOf[n].path)) && !existsSync(join(repo, ".worktrees", ".trash")));
     check("A's and C's branches are deleted; B's is kept at its tip", out(repo, "rev-parse", "--verify", "--quiet", branchOf.A.branch) === "" && out(repo, "rev-parse", "--verify", "--quiet", branchOf.C.branch) === "" && out(repo, "rev-parse", branchOf.B.branch) === bTip);
     check("C's archive ref keeps its original commits", out(repo, "rev-parse", archiveOf("C")) === cTip, archiveOf("C"));
     check("A has no archive ref (merged and clean)", archiveOf("A") === "(none)");
@@ -186,12 +186,10 @@ async function main() {
     check("the primary checkout is clean and on main", out(repo, "status", "--porcelain") === "" && out(repo, "rev-parse", "--abbrev-ref", "HEAD") === "main");
     check("agent A's relaunch into its removed workspace is refused (E_WORKSPACE_UNAVAILABLE)", /E_WORKSPACE_UNAVAILABLE/.test(kairos(["session", "create", "--task", task.task_id, "--provider", "generic", "--agent", agents.A.agent_id, "--", "/bin/true"]).err));
 
-    heading("7. End agent D, then a manual cleanup (no hold): B is archived and trashed, D removed");
+    heading("7. End agent D; kairosd cleans its worktree by itself");
     kairos(["session", "terminate", agents.D.session_id, "--grace-ms", "500"]);
-    for (const deadline = Date.now() + 15_000; Date.now() < deadline && sessionState(agents.D.session_id) !== "exited"; ) await sleep(300);
-    const second = kairos(["cleanup", "execute", "--task", "QA-2"]);
-    check("cleanup execute retires B and D", second.code === 0 && (second.out.match(/^ {2}cleanup .* done$/gm) ?? []).length === 2 && !existsSync(branchOf.D.path) && !existsSync(branchOf.B.path));
-    check("B moved to .worktrees/.trash with a manifest; D did not", existsSync(trash("B")) && existsSync(`${trash("B")}.manifest.json`) && trash("D") === "(none)");
+    for (const deadline = Date.now() + 40_000; Date.now() < deadline && existsSync(branchOf.D.path); ) await sleep(300);
+    check("D's worktree goes within 40 s of its exit, with no command", !existsSync(branchOf.D.path) && !registered().includes(branchOf.D.path));
     const restored = join(root, "restored-B");
     git(repo, "worktree", "add", "-q", "--detach", restored, archiveOf("B"));
     check("B restores from its archive ref: committed, uncommitted, and untracked work",
@@ -199,11 +197,16 @@ async function main() {
       `git worktree add --detach ${restored} ${archiveOf("B")}`);
     git(repo, "worktree", "remove", "--force", restored);
 
-    heading("8. The 5-day hold: purge keeps B's trashed worktree");
+    heading("8. Back in the queue restores B; archiving cleans it again");
+    const reopened = kairos(["task", "status", "QA-2", "in-progress"]);
+    check("reopening restores B alone, on its branch, with its changes uncommitted", reopened.code === 0
+      && existsSync(join(branchOf.B.path, "notes.md")) && out(branchOf.B.path, "rev-parse", "--abbrev-ref", "HEAD") === branchOf.B.branch && out(branchOf.B.path, "rev-parse", "HEAD") === bTip
+      && out(branchOf.B.path, "status", "--porcelain").split("\n").length === 2 && ["A", "C", "D"].every((n) => !existsSync(branchOf[n].path)), out(branchOf.B.path, "status", "--short").replace(/\n/g, ", "));
+    const revision = kairos(["task", "list"], { json: true, show: false }).json().tasks.find((t) => t.key === "QA-2").revision;
+    const archivedTask = kairos(["task", "update", task.task_id, "--revision", String(revision), "--archive"]);
+    check("archiving the open task cleans B again", archivedTask.code === 0 && !existsSync(branchOf.B.path) && archivesOf("B").length === 2);
     const purge = kairos(["cleanup", "purge"], { json: true });
-    const purgeItems = purge.json().response?.body?.items ?? [];
-    const holdOk = purgeItems.length === 1 && purgeItems.every((i) => i.outcome === "held" && Date.parse(i.purge_after) - Date.now() > 4.9 * 24 * 3_600_000 && Date.parse(i.purge_after) - Date.now() <= 5 * 24 * 3_600_000);
-    check("purge holds B for 5 days", purge.code === 0 && holdOk, purgeItems.map((i) => `${i.outcome} until ${i.purge_after}`).join(", "));
+    check("purge finds nothing: Kairos keeps no trash", purge.code === 0 && (purge.json().response?.body?.items ?? [null]).length === 0);
 
     heading("9. Restart kairosd: startup recovery, step 10 sweep, and purge run cleanly");
     const stop1 = await stopDaemon();
@@ -219,11 +222,11 @@ async function main() {
     heading("10. SQLite rows (read-only, after kairosd released the database)");
     const db = join(support, "data", "kairos.db");
     const sql = (q, mode = "-column") => spawnSync("/usr/bin/sqlite3", ["-header", mode, `file:${db}?immutable=1`, q], { encoding: "utf8" });
-    console.log(sql("SELECT substr(id,1,13) AS workspace, state, substr(branch,1,30) AS branch, substr(trash_path, length(trash_path)-40) AS trash FROM workspaces ORDER BY id;").stdout);
+    console.log(sql("SELECT substr(id,1,13) AS workspace, state, substr(branch,1,30) AS branch FROM workspaces ORDER BY id;").stdout);
     console.log(sql("SELECT kind, phase, step, count(*) AS n FROM operations WHERE kind IN ('cleanup.execute','workspace.cleanup','workspace.purge') GROUP BY kind, phase, step;").stdout);
     console.log(sql("SELECT substr(id,1,13) AS session, state, ended FROM sessions ORDER BY id;").stdout);
     const states = JSON.parse(sql("SELECT state, count(*) AS n FROM workspaces GROUP BY state;", "-json").stdout || "[]");
-    check("three workspaces purged (removed at once) and one trashed in SQLite", states.find((s) => s.state === "purged")?.n === 3 && states.find((s) => s.state === "trashed")?.n === 1, JSON.stringify(states));
+    check("all four workspaces are purged in SQLite", states.length === 1 && states[0].state === "purged" && states[0].n === 4, JSON.stringify(states));
     const ops = JSON.parse(sql("SELECT kind, phase FROM operations WHERE kind IN ('cleanup.execute','workspace.cleanup');", "-json").stdout || "[]");
     check("every cleanup operation ended applied", ops.length >= 6 && ops.every((o) => o.phase === "applied"), `${ops.length} operations`);
     const ended = JSON.parse(sql("SELECT ended, count(*) AS n FROM sessions GROUP BY ended;", "-json").stdout || "[]");

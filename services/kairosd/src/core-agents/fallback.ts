@@ -7,29 +7,31 @@
 // CLIs word limits differently and truncate or hide them, so any refusal counts, not only a limit.
 // A timeout or an unreadable reply moves on too, but the provider is asked again next time.
 import { ModelCallError, type ModelRequest } from "./model-call.js";
-import { FALLBACK_MODELS, type CoreProvider, type ModelSettings } from "./settings.js";
+import { CORE_PROVIDERS, FALLBACK_MODELS, type CoreProvider, type ModelSettings } from "./settings.js";
 
 export const COOLDOWN_MS = 5 * 60_000;
 
-/** The providers that refused lately. kairosd's core agents, matcher, and steward share one. */
+/** The providers that refused lately. kairosd's core agents, matcher, steward, cleaner, and QChat share one. */
 export class ProviderCooldowns {
-  readonly #until = new Map<CoreProvider, number>();
+  readonly #until = new Map<string, number>();
   readonly #now: () => number;
   constructor(now: () => number = Date.now) { this.#now = now; }
-  cooling(provider: CoreProvider): boolean { return (this.#until.get(provider) ?? 0) > this.#now(); }
-  refused(provider: CoreProvider): void { this.#until.set(provider, this.#now() + COOLDOWN_MS); }
-  answered(provider: CoreProvider): void { this.#until.delete(provider); }
+  cooling(provider: string): boolean { return (this.#until.get(provider) ?? 0) > this.#now(); }
+  refused(provider: string): void { this.#until.set(provider, this.#now() + COOLDOWN_MS); }
+  answered(provider: string): void { this.#until.delete(provider); }
 }
 
-/** The models to try: the agent's own, then the rest of the order, resting providers left out unless all are. */
-export function fallbackChain(primary: ModelSettings, order: readonly CoreProvider[], cooldowns: ProviderCooldowns): ModelSettings[] {
-  const chain = [primary, ...order.filter((p) => p !== primary.provider).map((provider) => ({ provider, ...FALLBACK_MODELS[provider] }))];
+const isCoreProvider = (provider: string): provider is CoreProvider => (CORE_PROVIDERS as readonly string[]).includes(provider);
+
+/** The models to try: the agent's own, then the rest of the order (core providers only), resting providers left out unless all are. */
+export function fallbackChain(primary: ModelSettings, order: readonly string[], cooldowns: ProviderCooldowns): ModelSettings[] {
+  const chain = [primary, ...order.filter((p): p is CoreProvider => p !== primary.provider && isCoreProvider(p)).map((provider) => ({ provider, ...FALLBACK_MODELS[provider] }))];
   const ready = chain.filter((m) => !cooldowns.cooling(m.provider));
   return ready.length > 0 ? ready : chain;
 }
 
 export interface FallbackOptions {
-  order: readonly CoreProvider[];
+  order: readonly string[];
   cooldowns: ProviderCooldowns;
   trace?: ((event: string, fields: object) => void) | undefined;
   /** Stop starting calls after this long, and cut the last one to what is left. Default: each call has its own timeout only. */

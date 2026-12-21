@@ -330,6 +330,13 @@ test("mutations send command ids and bodies; a missing row is reported as missin
   assert.deepEqual(sent.choices, [{ origin_url: "https://github.com/octo-user/recipes.git", path: "~/Code/recipes" }]);
   assert.equal(store.current.adds.get("p-recipes").finished, true);
 
+  // Add all never clones: a project with a repository to clone waits for a person to confirm its folder.
+  const addsBefore = bridge.calls.filter((c) => c.type === "sync.project.add" && !c.body.preview).length;
+  assert.equal(await store.addAll(["p-recipes"]), 0);
+  assert.equal(bridge.calls.filter((c) => c.type === "sync.project.add" && !c.body.preview).length, addsBefore, "nothing is sent");
+  assert.match(store.current.adds.get("p-recipes").error, /Choose its folders with Add to this/);
+  const here = { repositories: PROPOSAL.repositories.map((r) => ({ ...r, existing: true })) };
+  bridge.on("sync.project.add", async (body) => (body.preview ? structuredClone(here) : { finished: true }));
   const added = await store.addAll(["p-recipes", "p-design"]);
   assert.equal(added, 2);
 
@@ -500,7 +507,8 @@ test("join on a new Mac: peer sets, the six-digit code, then Add all checked by 
   assert.match(waiting, /<div class="ds-code" aria-label="Code 305771">305 771<\/div>/);
   const approved = renderToStaticMarkup(createElement(JoinSheetBody, { ...base, joinable: [], myJoin: parsePeers(PEERS_APPROVED).myJoin }));
   assert.match(approved, /type="checkbox" checked=""/);
-  assert.match(approved, new RegExp(String.raw`Add all projects to this ${THIS_HOST} and clone their repositories \(5 not here yet\)`));
+  assert.match(approved, new RegExp(String.raw`Add all projects to this ${THIS_HOST} \(5 not here yet\)`));
+  assert.match(approved, /Kairos clones nothing yet\./);
   assert.match(approved, />Close<\/button><button type="button" class="primary">Add 5 projects<\/button>/, "adding is an explicit button");
   const unchecked = renderToStaticMarkup(createElement(JoinSheetBody, { ...base, addAll: false, joinable: [], myJoin: parsePeers(PEERS_APPROVED).myJoin }));
   assert.match(unchecked, /class="primary">Done<\/button>/);
@@ -730,4 +738,11 @@ test("R3 L4-m3: a user-scope conflict copy says where it is (no file root reache
   const html = screen(store, { initial: { detail: "p-kairos", conflicts: [userCopy] }, intents: { openDocument() {} } });
   assert.match(html, /<code class="ds-path" title="In the Kairos support folder">user\/notes\.conflict\.md<\/code>/);
   assert.doesNotMatch(html, /Open copy/);
+});
+
+test("KAI-300: peer.list's sync.label is this Mac's name; a peer.state push without one keeps it", () => {
+  const first = parsePeerState({ sync: { enabled: false, label: "Mac Studio" } }, null);
+  assert.equal(first.label, "Mac Studio");
+  assert.equal(parsePeerState({ sync: { enabled: true } }, first).label, "Mac Studio");
+  assert.equal(parsePeerState({}, null).label, null);
 });

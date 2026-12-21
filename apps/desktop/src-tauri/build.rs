@@ -14,6 +14,8 @@ const COMMANDS: &[&str] = &[
     // KAI-102 (decision D1 option A): walkthrough provider sign-in, fixed scripts only.
     "provider_status",
     "provider_sign_in",
+    // KAI-306: the same on a cluster node, through the bundled CLI in a terminal window.
+    "node_sign_in",
     // KAI-240: whether a failed install or sign-in is filed as a GitHub issue without asking.
     "failure_reports",
     // KAI-118: M20 native notifications, shown from Rust (the webview has no plugin permission).
@@ -73,8 +75,7 @@ fn main() {
     }
     // `AppManifest::commands` takes a `'static` slice; the build script runs once.
     let commands: &'static [&'static str] = Box::leak(commands.into_boxed_slice());
-    let mut attributes = tauri_build::Attributes::new()
-        .app_manifest(tauri_build::AppManifest::new().commands(commands));
+    let mut attributes = tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(commands));
     // The phone app compiles only its own capability (KAI-094 lane D): the
     // deep-link plugin exists only in phone builds, so the desktop build must
     // never see `capabilities-mobile/`, and the phone has no workbench webview.
@@ -83,5 +84,7 @@ fn main() {
         println!("cargo:rerun-if-changed=capabilities-mobile");
         attributes = attributes.capabilities_path_pattern("./capabilities-mobile/**/*");
     }
-    tauri_build::try_build(attributes).expect("tauri-build failed");
+    if let Err(error) = tauri_build::try_build(attributes) {
+        panic!("tauri-build failed: {error:#}");
+    }
 }

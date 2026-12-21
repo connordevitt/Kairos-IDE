@@ -19,7 +19,7 @@ export interface SyncTableSpec {
   table: string;
   class: SyncClass;
   primaryKey: string[];
-  /** Columns that sync. Default: every column except local-only ones (revision, ...). */
+  /** Columns that sync, without the primary key. Required for "shared" and "owned"; leave out local-only ones (revision, ...). */
   fields?: string[];
   /** Class "owned": the `peer_*` mirror table that holds other hosts' rows. */
   mirrorTable?: string;

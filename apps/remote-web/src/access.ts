@@ -15,21 +15,27 @@ const OBSERVE_CALLS = ["project.list", "task.list", "task.get", "agent.get", "at
   "attention.notice_file",
   // KAI-156 lane D: the phone's Outputs list and read-only Markdown (kairosd confines both to the task's outputs/).
   "file.outputs.list", "file.outputs.read",
-  // KAI-159: Settings › Mac restarts; kairosd answers a device a narrowed view (no addresses or secrets).
+  // KAI-161: full mobile Settings parity (settings.get returns all CoreSettings; plus Updates and Reports).
   "settings.get",
+  "install.status", "report.schedules", "report.list", "report.get",
+  // KAI-306: this phone's own settings record (kairosd always uses the caller's device).
+  "settings.device.report",
   // KAI-242: the launch menus' model lists (no project data).
   "models.list",
   // KAI-186: the phone's Review tab (an agent's changed files and diffs, read-only Git) and the
   // Agent tab's session grid (a task's Orchestrator chat, task:<KEY> only from a scoped device).
-  "file.diff", "qchat.get"];
+  "file.diff", "qchat.get",
+  // KAI-327: New Task's worktree field (messages.json remote_access "observe", project-scoped).
+  "project.repositories"];
 // task.create: KAI-094 round 2 (lead, 2026-12-02); kairosd refuses a project outside the device scope.
 // prompt.record: New Task's naming and extraction for the task the device made (KAI-094 round 2).
 const RESPOND_CALLS = ["attention.set", "status.feedback", "task.create", "prompt.record",
   "canvas.feedback", "canvas.upload", "canvas.end", "canvas.draft.put"];
 // KAI-128: scheduling, cancelling, or retiming an agent launch or resume starts agents, so it is operate (messages.json remote_access).
 const OPERATE_CALLS = ["session.create", "session.resume", "session.terminate", "task.update", "schedule.add", "schedule.cancel", "schedule.retime",
-  // KAI-159: only sessions.resume_after_restart; kairosd refuses any other key from a device (E_ACCESS_LEVEL).
-  "settings.update"];
+  // KAI-161: operate devices may change any CoreSettings key, trigger updates drain, and manage reports.
+  "settings.update", "settings.device.get", "settings.device.update",
+  "install.drain", "report.generate", "report.cancel", "report.mark_read", "report.schedule_set", "report.schedule_delete"];
 
 const RANK: Record<Access, number> = { observe: 0, respond: 1, operate: 2 };
 

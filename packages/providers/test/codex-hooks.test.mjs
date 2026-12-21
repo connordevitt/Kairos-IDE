@@ -84,7 +84,7 @@ test("M1: codexHookHash reproduces the 14 trust hashes Codex accepted in E1, and
     assert.equal(codexHookHash(h.event, { type: "command", command: h.command, timeout: 2 }), expected[label], h.event);
   }
   // With no placeholder in the commands, the token changes nothing, and the render is exactly E1's argument.
-  assert.equal(renderCodexHookTable(events, TOKEN), E1_ARG);
+  assert.equal(renderCodexHookTable(events, TOKEN, "darwin"), E1_ARG);
   assert.equal(E1_ARG.includes("hooks.state."), false, "never the dotted form, which Codex ignores");
 });
 

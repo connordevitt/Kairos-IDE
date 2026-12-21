@@ -17,7 +17,9 @@ import { TaskCardsSection } from "../dist/renderer/mobile/SettingsScreen.js";
 import { MemoryStore } from "./workbench-fakes.mjs";
 import { ListModel } from "../dist/renderer/load.js";
 import { QueueRail } from "../dist/renderer/queue/QueueRail.js";
-import { FakeBridge, PROJECT, taskView } from "./fake-bridge.mjs";
+import { FakeBridge, PROJECT, agentView, statusView, taskView } from "./fake-bridge.mjs";
+import { TaskCard } from "../dist/renderer/queue/TaskCard.js";
+import { AUTO_ARCHIVE_AFTER_MS } from "../dist/renderer/supervise/model.js";
 
 test("defaults: maximal layout and view; anything malformed reads as the default", () => {
   assert.deepEqual(DEFAULT_DENSITY_PREFS, { layout: "maximal", view: "maximal" });
@@ -157,14 +159,14 @@ test("KAI-231: a style sets every part at once, and changing one part makes it C
   const now = () => [viewPrefs.current.viewStyle, densityPrefs.current.layout, densityPrefs.current.view, viewPrefs.current.supervisePanes, viewPrefs.current.capacityPanel];
   assert.equal(viewPrefs.current.viewStyle, "custom", "an upgrade keeps the user's own mix");
   applyViewStyle("minimal");
-  assert.deepEqual(now(), ["minimal", "minimal", "minimal", "minimal", false]);
+  assert.deepEqual(now(), ["minimal", "minimal", "maximal", "minimal", false], "KAI-334: Minimal keeps cards expanded");
   applyViewStyle("maximal");
   assert.deepEqual(now(), ["maximal", "maximal", "maximal", "maximal", true]);
   customizeView({ capacityPanel: false });
   assert.deepEqual(now(), ["custom", "maximal", "maximal", "maximal", false]);
   applyViewStyle("minimal");
   customizeView({ layout: "maximal" });
-  assert.deepEqual(now(), ["custom", "maximal", "minimal", "minimal", false]);
+  assert.deepEqual(now(), ["custom", "maximal", "maximal", "minimal", false]);
 });
 
 test("the phone's Settings has the same two choices", () => {
@@ -223,4 +225,71 @@ test("queue.css carries the condensed card: small type, a no-wrap badge row, the
   assert.match(blockOf(".queue-rail .fq-summary-toggle"), /font-size: 8\.5px/);
   assert.match(blockOf(".fq-summary-full .fq-summary"), /font-size: 11\.5px/);
   assert.match(blockOf(".queue-rail .fq-agent.compact .fq-agent-body"), /flex-direction: row/);
+});
+
+test("KAI-331: minimalist task card hides metadata until selected, keeps View Context & ▸ Summary, and expands on selection", () => {
+  const bridge = new FakeBridge();
+  const model = new ListModel(bridge);
+  const intents = { openAgent() {}, openFiles() {} };
+  const old = new Date(Date.now() - AUTO_ARCHIVE_AFTER_MS * 6).toISOString();
+  const live = agentView({ agent_id: "01a299f9-f0cb-767a-9a1e-1ca0f9e3e3b6", title: "Live worker", cli: "claude", model: "claude-opus-5-5", effort: "high" });
+  const archived = agentView({ agent_id: "a2", title: "Old worker", runtime: null, status: statusView({ state: "sleeping", since: old, confirmed_at: old, ended: "exited" }) });
+  const task = taskView({
+    task_id: "t1",
+    key: "KAI-331",
+    title: "Minimalist task cards",
+    status: "in-progress",
+    priority: "high",
+    summary: "Expand task details when selected.",
+    created_at: "2026-12-20T15:00:00.000Z",
+    agents: [live, archived],
+  });
+
+  try {
+    densityPrefs.update({ layout: "minimal", view: "maximal" });
+
+    // Unselected minimalist card: ultra-minimal.
+    const unselected = renderToStaticMarkup(createElement(TaskCard, { bridge, model, task, intents, selectedAgentId: null, selected: false, stale: false }));
+    assert.match(unselected, /class="task fq-card condensed"/);
+    assert.match(unselected, /<span class="fq-key">KAI-331<\/span>/, "small grey task code without priority coloring");
+    assert.match(unselected, /fq-view-context-inline[^>]*>[\s\S]*View Context/, "keeps View Context");
+    assert.match(unselected, /fq-summary-toggle[^>]*>[\s\S]*Summary/, "keeps ▸ Summary disclosure without selecting task");
+    assert.doesNotMatch(unselected, /aria-label="Priority:/, "hides priority until selected");
+    assert.doesNotMatch(unselected, /aria-label="Status:/, "hides status until selected");
+    assert.doesNotMatch(unselected, /fq-card-created/, "hides date created until selected");
+    assert.doesNotMatch(unselected, /Expand task details when selected\./, "hides description until selected or Summary toggled");
+    assert.doesNotMatch(unselected, /fq-agents-toggle|fq-archived-count|fq-show-archived|New Agent/, "hides agents header, archived count, and New Agent until selected");
+    assert.match(unselected, /Live worker/, "active agents remain visible as minimalist one-line rows");
+    assert.doesNotMatch(unselected, /Opus 5\.5|aria-label="Claude"/, "minimalist agent hides provider/model until clicked");
+
+    // Selected minimalist card: maximalist details expand, while agents stay one-line until clicked.
+    const selected = renderToStaticMarkup(createElement(TaskCard, { bridge, model, task, intents, selectedAgentId: live.agent_id, selected: true, stale: false }));
+    assert.match(selected, /class="task fq-card condensed selected"/);
+    assert.match(selected, /aria-label="Priority: high"/, "shows priority on selection");
+    assert.match(selected, /aria-label="Status: In progress"/, "shows status on selection");
+    assert.match(selected, /class="fq-card-created"[^>]*>Created /, "shows date created on selection");
+    assert.match(selected, /Expand task details when selected\./, "expands description on selection");
+    assert.match(selected, /fq-view-context-inline[^>]*>[\s\S]*View Context/, "keeps View Context");
+    assert.doesNotMatch(selected, /fq-summary-toggle/, "redundant Summary toggle hides once description is expanded");
+    assert.match(selected, /1 archived/, "shows archived agent count on selection");
+    assert.match(selected, /Show 1 archived/, "shows archived toggle on selection");
+    assert.match(selected, /New Agent/, "shows New Agent button on selection");
+    assert.match(selected, /class="agent-row fq-agent compact selected"/, "selecting the task alone does not expand the agent until the agent is clicked");
+
+    // Unselected minimalist card with no active agents omits the empty agents block completely.
+    const empty = renderToStaticMarkup(createElement(TaskCard, { bridge, model, task: { ...task, agents: [archived] }, intents, selectedAgentId: null, selected: false, stale: false }));
+    assert.doesNotMatch(empty, /fq-agents|No active agents|New Agent/);
+  } finally {
+    densityPrefs.update({ layout: "maximal", view: "maximal" });
+  }
+});
+
+test("KAI-331: CSS makes task menu grey, task code small and grey, status box-free one line, and restores selected task highlight", () => {
+  const queueCss = readFileSync(new URL("../src/renderer/queue/queue.css", import.meta.url), "utf8");
+  const noOutlinesCss = readFileSync(new URL("../src/renderer/theme/no-outlines.css", import.meta.url), "utf8");
+  assert.match(queueCss, /\.queue-rail \.fq-more \{[^}]*color: var\(--fq-text-muted\)/, "three-dots task menu is grey");
+  assert.match(queueCss, /\.fq-card\.condensed \.fq-key \{[^}]*font-size: 10px;[^}]*color: var\(--fq-text-muted\)/, "minimalist task code is small and grey");
+  assert.match(queueCss, /\.queue-rail \.fq-status-pill \{[^}]*background: transparent;[^}]*border: none;[^}]*white-space: nowrap;/, "status text has no box and stays on one line");
+  assert.match(queueCss, /\.queue-rail \.fq-agent\.compact-expanded \.agent-title \{[^}]*white-space: normal;/, "expanded agent shows full title");
+  assert.match(noOutlinesCss, /\.queue-rail \.fq-card\.selected[\s\S]*box-shadow: 0 0 0 1px var\(--fq-accent-outline\) !important;/, "restores selected task highlight ring matching Supervise/Orchestrator pane");
 });

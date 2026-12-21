@@ -69,7 +69,7 @@ export function withDevelopmentContract(source: ContextSource, tools: () => Deve
       ...(role === "orchestrator" ? KAIROS_ORCHESTRATOR_RULES_LINES : [orchestratorBriefLine(stored.orchestrators)].filter((line) => line !== null)),
       ...(options?.structuredOutput?.() === true ? STRUCTURED_OUTPUT_LINES : []),
     ].join("\n");
-    const head = options === undefined ? "" : kairosBriefLines({ taskKey: input.task_key, agentId: input.agent_id, taskDir: join(options.support, "tasks", input.task_key), role, cli: contract?.cli ?? null }).join("\n");
+    const head = options === undefined ? "" : kairosBriefLines({ taskKey: input.task_key, agentId: input.agent_id, taskDir: join(options.support, "tasks", input.task_key), role, cli: contract?.cli ?? null, node: input.node ?? null }).join("\n");
     if (head === "" && tail === "") return { ...block, launch_role: launched };
     const text = [head, block.text.replace(/\n+$/, ""), tail].filter((part) => part !== "").join("\n\n");
     const chars = characters(text);

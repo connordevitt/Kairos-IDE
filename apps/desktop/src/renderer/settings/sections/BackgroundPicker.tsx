@@ -3,22 +3,17 @@
 // then Custom: any color for dark and any color for light. Choices apply to the whole app at
 // once and are saved per device, like the rest of the Appearance card. The color fields stay
 // folded away until a card is picked (the maintainer 2026-12-04), so the tab opens on the grid alone.
-import { useEffect, useState, useSyncExternalStore, type CSSProperties } from "react";
-import { appearancePrefs } from "../../theme/appearance-prefs.js";
+import { useEffect, useState, type CSSProperties } from "react";
 import {
   BACKGROUND_PRESETS, GLASS_OPACITY_MIN, GLASS_OPACITY_STEP, SAGE_TOKENS, backgroundPrefs, glassOpacityOf, glassTokens, tokensFor,
   type BackgroundChoice, type Mode, type NeutralTokens,
 } from "../../theme/background-theme.js";
+import { useAppearanceChoice, useAppearanceEditor, useBackgroundChoice } from "../appearance-editor.js"; // KAI-306
 import { SettingCaption } from "../primitives.js";
-
-const subscribeBackground = (listener: () => void) => backgroundPrefs.subscribe(listener);
-const currentBackground = () => backgroundPrefs.current;
-const subscribeAppearance = (listener: () => void) => appearancePrefs.subscribe(listener);
-const currentAppearance = () => appearancePrefs.current;
 
 /** The appearance on screen: the forced one, or the OS's under System. */
 export function useShownMode(): Mode {
-  const { theme } = useSyncExternalStore(subscribeAppearance, currentAppearance, currentAppearance);
+  const [{ theme }] = useAppearanceChoice();
   const [osDark, setOsDark] = useState(() => {
     try { return globalThis.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true; } catch { return true; }
   });
@@ -59,17 +54,18 @@ export function BackgroundPreview(props: { tokens: NeutralTokens; glass?: boolea
 }
 
 function ColorField(props: { mode: Mode; choice: BackgroundChoice; shown: Mode }) {
+  const [, update] = useBackgroundChoice();
   const value = props.choice.custom[props.mode];
   const fallback = SAGE_TOKENS[props.mode].bg;
   const label = props.mode === "dark" ? "Dark background" : "Light background";
   return (
     <label className={`bg-color-field${props.shown === props.mode ? " shown" : ""}`}>
       <input type="color" aria-label={label} value={value ?? fallback}
-        onChange={(e) => backgroundPrefs.update({ preset: "custom", custom: { [props.mode]: e.target.value.toLowerCase() } })} />
+        onChange={(e) => update({ preset: "custom", custom: { [props.mode]: e.target.value.toLowerCase() } })} />
       <span>{label}</span>
       <code>{value ?? "Sage"}</code>
       {value !== null
-        ? <button type="button" className="appearance-link" onClick={() => backgroundPrefs.update({ custom: { [props.mode]: null } })}>Reset</button>
+        ? <button type="button" className="appearance-link" onClick={() => update({ custom: { [props.mode]: null } })}>Reset</button>
         : null}
     </label>
   );
@@ -77,7 +73,8 @@ function ColorField(props: { mode: Mode; choice: BackgroundChoice; shown: Mode }
 
 /** KAI-223: Liquid Glass's opacity, from GLASS_OPACITY_MIN to solid; every fill and terminal follows it. */
 export function GlassOpacity(props: { choice: BackgroundChoice }) {
-  const { opaque } = useSyncExternalStore(subscribeAppearance, currentAppearance, currentAppearance);
+  const [{ opaque }] = useAppearanceChoice();
+  const [, update] = useBackgroundChoice();
   const percent = Math.round(glassOpacityOf(props.choice) * 100);
   return (
     <div className="bg-glass-opacity">
@@ -85,7 +82,7 @@ export function GlassOpacity(props: { choice: BackgroundChoice }) {
         <span>Glass opacity</span>
         <input type="range" min={GLASS_OPACITY_MIN} max={1} step={GLASS_OPACITY_STEP} value={glassOpacityOf(props.choice)}
           aria-valuetext={`${percent}%`} disabled={opaque}
-          onChange={(e) => backgroundPrefs.update({ glassOpacity: Number(e.target.value) })} />
+          onChange={(e) => update({ glassOpacity: Number(e.target.value) })} />
         <output>{percent}%</output>
       </label>
       <SettingCaption>
@@ -115,11 +112,12 @@ export function BackgroundDetails(props: { choice: BackgroundChoice; shown: Mode
 }
 
 export function BackgroundPicker() {
-  const choice = useSyncExternalStore(subscribeBackground, currentBackground, currentBackground);
-  useEffect(() => { backgroundPrefs.refresh(); }, []);
+  const [choice, update] = useBackgroundChoice();
+  const own = useAppearanceEditor() === null;
+  useEffect(() => { if (own) backgroundPrefs.refresh(); }, [own]);
   const shown = useShownMode();
   const [open, setOpen] = useState(false);
-  const pick = (preset: BackgroundChoice["preset"]) => { setOpen(true); backgroundPrefs.update({ preset }); };
+  const pick = (preset: BackgroundChoice["preset"]) => { setOpen(true); update({ preset }); };
   const customChoice: BackgroundChoice = { preset: "custom", custom: choice.custom };
 
   return (
@@ -128,7 +126,6 @@ export function BackgroundPicker() {
         <span>Background</span>
         <SettingCaption>
           Sets the window, sidebar, cards, and gray text. Previews show the {shown} appearance.
-          Liquid Glass is Neutral as tinted glass: the apps behind show through on macOS, at the opacity you set.
         </SettingCaption>
       </div>
       <div className="bg-grid" role="radiogroup" aria-label="Background">
@@ -137,8 +134,7 @@ export function BackgroundPicker() {
           return (
             <button key={preset.id} type="button" role="radio" aria-checked={on} className={`bg-option${on ? " on" : ""}`}
               title={preset.detail} onClick={() => pick(preset.id)}>
-              <BackgroundPreview tokens={tokensFor({ preset: preset.id, custom: choice.custom }, shown)} glass={preset.glass === true}
-                glassOpacity={glassOpacityOf(choice)} />
+              <BackgroundPreview tokens={tokensFor({ preset: preset.id, custom: choice.custom }, shown)} />
               <span className="bg-option-label">{preset.label}</span>
             </button>
           );
@@ -149,7 +145,6 @@ export function BackgroundPicker() {
           <span className="bg-option-label">Custom</span>
         </button>
       </div>
-      {choice.preset === "glass" ? <GlassOpacity choice={choice} /> : null}
       {open ? <BackgroundDetails choice={choice} shown={shown} onHide={() => setOpen(false)} /> : null}
     </div>
   );

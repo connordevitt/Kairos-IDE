@@ -93,7 +93,8 @@ test("the command: a folder already fixed, one that belongs to root, a path with
 
 test("the other reasons say what to do instead, and never offer a command that would not help", () => {
   const text = (f, at = port()) => { const n = hooksOff(f, at); assert.equal(n.command, null); return n.text; };
-  assert.equal(text(facts("codex"), port({ platform: "win32" })), `${NONE}Kairos's hooks do not work on Windows yet.`);
+  const windows = { ...facts("codex"), runtime: { provider: "codex", version: "1", hooks: "off", hook_problems: ["C:\\Users\\ada can be changed by S-1-5-11 (access 0x1301bf)"] } };
+  assert.equal(text(windows, port({ platform: "win32" })), `${NONE}Kairos could not set up its hooks safely (C:\\Users\\ada can be changed by S-1-5-11 (access 0x1301bf)).`, "Windows names the account, and offers no chmod");
   assert.equal(text(facts("claude", { argv: ["--settings", "{}"] })), `${AFTER}it was started with --settings: start it again without --settings.`);
   assert.equal(text(facts("claude", { hookClient: client([]), claudeProblems: ["the user's Claude settings declare hooks that disableAllHooks turns off"] })),
     `${AFTER}your Claude settings turn all hooks off while other hooks are still set up: remove disableAllHooks, or those hooks, from Claude's settings.json, then restart the agent.`);

@@ -6,9 +6,10 @@
 // Handlers (writer):
 //   cleanup.intent     command, journaled: cleanup.execute (plan ID) + one workspace.cleanup per item, `intended`
 //   cleanup.advance    apply: an operation's phase and step before an external call (rule 2)
-//   cleanup.item_done  apply: a workspace.cleanup child ends `applied`; the workspace becomes `trashed`
-//                      (or `purged` when KAI-189 removed it at once), and the `end_sessions` step
-//                      runs in this same transaction
+//   cleanup.item_done  apply: a workspace.cleanup child ends `applied`; the workspace becomes `purged`
+//                      (`trashed` for a cleanup journaled before KAI-317), and the `end_sessions`
+//                      step runs in this same transaction
+//   cleanup.restored   apply: KAI-317, a purged worktree is back at its path: the workspace is `ready`
 //   cleanup.review     apply: one child to `review` (its parent still ends; M9 section 6.3)
 //   cleanup.finish     apply: the parent's terminal transaction, with the receipt (rule 4)
 //   purge.intent       apply: a workspace.purge operation for one trashed workspace, `intended`
@@ -142,9 +143,10 @@ function itemDone(tx: CleanupTx, raw: unknown): unknown {
   const op = opRow(tx, args.operation_id) ?? refuse("E_NOT_FOUND", "no such operation");
   if (op.kind !== "workspace.cleanup") throw new Error(`${op.kind} is not workspace.cleanup`);
   if (op.phase === "applied") return { already: true };
-  const payload = JSON.parse(op.recovery_payload) as { trash_path: string | null; workspace_id: string; disposal?: string };
-  // KAI-189: integrated, clean work was removed outright: nothing waits in the trash.
-  const to = payload.disposal === "remove" ? "purged" : "trashed";
+  const payload = JSON.parse(op.recovery_payload) as { trash_path?: string | null };
+  // KAI-317: Kairos keeps nothing after a cleanup. Only one journaled earlier has a `.worktrees/.trash` path to purge.
+  const trashPath = payload.trash_path ?? null;
+  const to = trashPath === null ? "purged" : "trashed";
   const ws = tx.get("SELECT id, state, task_id FROM workspaces WHERE id = ?", op.resource_id) as { id: string; state: string; task_id: string | null };
   const sessions = tx.all("SELECT id, state, ended, exit_json, agent_id, task_id FROM sessions WHERE workspace_id = ?", ws.id) as SessionRow[];
   if (sessions.some(liveSession)) throw new Error("a session of a workspace being trashed became live; the intent transaction should have refused it");
@@ -156,8 +158,8 @@ function itemDone(tx: CleanupTx, raw: unknown): unknown {
     tx.appendEvent("session.ended", { type: "session", id: session.id }, { session_id: session.id, agent_id: session.agent_id, task_id: session.task_id, workspace_id: ws.id, ended: "workspace_trashed" }, { operation_id: op.id });
     ended.push(session.id);
   }
-  tx.run("UPDATE workspaces SET state = ?, trash_path = ?, revision = revision + 1, updated_at = ? WHERE id = ?", to, payload.trash_path, now, ws.id);
-  tx.appendEvent("workspace.state_changed", { type: "workspace", id: ws.id }, { workspace_id: ws.id, from: ws.state, to, trash_path: payload.trash_path, archive_ref: args.outcome["archive_ref"] ?? null }, { operation_id: op.id });
+  tx.run("UPDATE workspaces SET state = ?, trash_path = ?, revision = revision + 1, updated_at = ? WHERE id = ?", to, trashPath, now, ws.id);
+  tx.appendEvent("workspace.state_changed", { type: "workspace", id: ws.id }, { workspace_id: ws.id, from: ws.state, to, trash_path: trashPath, archive_ref: args.outcome["archive_ref"] ?? null }, { operation_id: op.id });
   tx.advanceOperation(op.id, "applied", { step: "end_sessions", outcome: { ...args.outcome, sessions_ended: ended } });
   return { workspace_id: ws.id, state: to, sessions_ended: ended };
 }
@@ -212,24 +214,32 @@ function purgeDone(tx: CleanupTx, raw: unknown): unknown {
   return { workspace_id: ws.id, state: "purged" };
 }
 
+/** KAI-317: the worktree of a task moved back to the queue is at its path again. Idempotent. */
+function restored(tx: CleanupTx, raw: unknown): unknown {
+  const { workspace_id } = raw as { workspace_id: string };
+  const ws = (tx.get("SELECT id, state FROM workspaces WHERE id = ?", workspace_id) as { id: string; state: string } | undefined) ?? refuse("E_NOT_FOUND", "no such workspace");
+  if (ws.state === "ready") return { already: true };
+  if (ws.state !== "purged") refuse("E_INVALID_ARGUMENT", `the workspace is ${ws.state}, not purged`);
+  tx.run("UPDATE workspaces SET state = 'ready', trash_path = NULL, revision = revision + 1, updated_at = ? WHERE id = ?", tx.now(), ws.id);
+  tx.appendEvent("workspace.state_changed", { type: "workspace", id: ws.id }, { workspace_id: ws.id, from: ws.state, to: "ready" });
+  return { workspace_id: ws.id, state: "ready" };
+}
+
 export const handlers: Record<string, (tx: CleanupTx, args: unknown) => unknown> = {
   "cleanup.intent": cleanupIntent,
   "cleanup.advance": cleanupAdvance,
   "cleanup.item_done": itemDone,
   "cleanup.review": opReview,
   "cleanup.finish": cleanupFinish,
+  "cleanup.restored": restored,
   "purge.intent": purgeIntent,
   "purge.done": purgeDone,
 };
 
 // ---------------------------------------------------------------- reads (reader worker)
 
-/**
- * KAI-189: when a closed task last became resolved or cancelled, the 48-hour hold's start: its
- * latest task.updated event that set that status, else its last change. Null while it is open.
- */
-const CLOSED_AT = `CASE WHEN t.status IN ('resolved','cancelled') THEN COALESCE((SELECT max(e.occurred_at) FROM events e
-  WHERE e.aggregate_id = t.id AND e.type = 'task.updated' AND json_extract(e.payload_json, '$.changed.status') IN ('resolved','cancelled')), t.updated_at) END`;
+/** KAI-317: a task is finished, and its worktrees go, once it is resolved, cancelled or archived. */
+const FINISHED = "(t.status IN ('resolved','cancelled') OR t.archived = 1)";
 
 const WORKSPACE_COLUMNS = `w.id, w.repository_id, w.task_id, w.kind, w.immutable_path, w.branch, w.base_oid, w.state, w.trash_path, w.revision`;
 
@@ -237,7 +247,7 @@ const WORKSPACE_COLUMNS = `w.id, w.repository_id, w.task_id, w.kind, w.immutable
 function describe(db: QueryDb, ws: Record<string, unknown>): unknown {
   const repository = db.get("SELECT id, primary_path, common_dir, integration_ref FROM repositories WHERE id = ?", ws["repository_id"]) ?? null;
   const assignment = db.get("SELECT agent_id FROM workspace_assignments WHERE workspace_id = ?", ws["id"]) as { agent_id: string } | undefined;
-  const task = ws["task_id"] === null ? null : (db.get(`SELECT id, key, status, ${CLOSED_AT} AS closed_at FROM tasks t WHERE id = ?`, ws["task_id"]) ?? null);
+  const task = ws["task_id"] === null ? null : (db.get("SELECT id, key, status FROM tasks WHERE id = ?", ws["task_id"]) ?? null);
   const sessions = db.all("SELECT id, state, ended, exit_json, agent_id, task_id FROM sessions WHERE workspace_id = ? ORDER BY id", ws["id"]);
   const open = db.get("SELECT id, kind, phase FROM operations WHERE resource_id IN (?, ?) AND phase IN ('intended','applying','compensating','review') LIMIT 1", ws["id"], assignment?.agent_id ?? ws["id"]) ?? null;
   const claims = ws["branch"] === null ? [] : db.all("SELECT id, task_id FROM workspaces WHERE branch = ? AND id <> ? AND state NOT IN ('purged','failed')", ws["branch"], ws["id"]);
@@ -246,16 +256,16 @@ function describe(db: QueryDb, ws: Record<string, unknown>): unknown {
 
 export const queries: Record<string, (db: QueryDb, params: unknown) => unknown> = {
   /**
-   * Preview's scope (M9 section 7.3): a task's linked workspaces, a repository's workspaces
+   * Preview's scope (M9 section 7.3): a task's linked workspaces (never a folder an agent worked in, KAI-327), a repository's workspaces
    * (the primary included, so it is visibly refused), or named workspaces. Already-retired
    * (`trashed`, `purged`) and never-provisioned (`failed`) workspaces have nothing to clean.
    */
   "cleanup.scope": (db, raw) => {
     const p = (raw ?? {}) as { task_id?: string; repository_id?: string; workspace_ids?: string[] };
     let rows: Record<string, unknown>[];
-    if (typeof p.task_id === "string") rows = db.all(`SELECT ${WORKSPACE_COLUMNS} FROM workspaces w WHERE w.task_id = ? AND w.state NOT IN ('trashed','purged','failed') ORDER BY w.id`, p.task_id) as Record<string, unknown>[];
+    if (typeof p.task_id === "string") rows = db.all(`SELECT ${WORKSPACE_COLUMNS} FROM workspaces w WHERE w.task_id = ? AND w.kind <> 'folder' AND w.state NOT IN ('trashed','purged','failed') ORDER BY w.id`, p.task_id) as Record<string, unknown>[];
     else if (typeof p.repository_id === "string") rows = db.all(`SELECT ${WORKSPACE_COLUMNS} FROM workspaces w WHERE w.repository_id = ? AND w.state NOT IN ('trashed','purged','failed') ORDER BY w.id`, p.repository_id) as Record<string, unknown>[];
-    else if (Array.isArray(p.workspace_ids)) rows = p.workspace_ids.map((id) => db.get(`SELECT ${WORKSPACE_COLUMNS} FROM workspaces w WHERE w.id = ?`, id)).filter((r) => r !== undefined) as Record<string, unknown>[];
+    else if (Array.isArray(p.workspace_ids)) rows = p.workspace_ids.map((id) => db.get(`SELECT ${WORKSPACE_COLUMNS} FROM workspaces w WHERE w.id = ? AND w.kind <> 'folder'`, id)).filter((r) => r !== undefined) as Record<string, unknown>[];
     else rows = [];
     const task = typeof p.task_id === "string" ? (db.get("SELECT id, key, status FROM tasks WHERE id = ?", p.task_id) ?? null) : null;
     const repository = typeof p.repository_id === "string" ? (db.get("SELECT id FROM repositories WHERE id = ?", p.repository_id) ?? null) : null;
@@ -278,17 +288,35 @@ export const queries: Record<string, (db: QueryDb, params: unknown) => unknown> 
     executes: db.all("SELECT id FROM operations WHERE kind = 'cleanup.execute' AND phase IN ('intended','applying','compensating','review') ORDER BY created_at, id"),
     purges: db.all("SELECT * FROM operations WHERE kind = 'workspace.purge' AND phase IN ('intended','applying','compensating') ORDER BY created_at, id"),
   }),
-  /** Trashed workspaces with the cleanup that trashed them; kairosd applies the hold (KAI-189: 5 days) with its clock. */
+  /** Workspaces a cleanup before KAI-317 left in `.worktrees/.trash`, with that cleanup. */
   "purge.candidates": (db) =>
-    db.all(`SELECT ${WORKSPACE_COLUMNS}, r.primary_path, r.common_dir, o.id AS cleanup_operation_id, o.recovery_payload AS cleanup_payload, o.outcome_json AS cleanup_outcome, o.finished_at AS trashed_at
+    db.all(`SELECT ${WORKSPACE_COLUMNS}, r.primary_path, r.common_dir, o.id AS cleanup_operation_id, o.outcome_json AS cleanup_outcome
       FROM workspaces w JOIN repositories r ON r.id = w.repository_id
       JOIN operations o ON o.resource_id = w.id AND o.kind = 'workspace.cleanup' AND o.phase = 'applied'
-      WHERE w.state = 'trashed' AND NOT EXISTS (SELECT 1 FROM operations p WHERE p.resource_id = w.id AND p.phase IN ('intended','applying','compensating','review'))
+      WHERE w.state = 'trashed' AND w.trash_path IS NOT NULL AND NOT EXISTS (SELECT 1 FROM operations p WHERE p.resource_id = w.id AND p.phase IN ('intended','applying','compensating','review'))
       ORDER BY o.finished_at, w.id`),
-  /** Closed tasks that still have ready linked workspaces: cleanup the trigger missed (a crash, or a live session then). */
+  /** Finished tasks that still have ready linked workspaces: cleanup the trigger missed (a crash, or a live session then). */
   "cleanup.closed_tasks": (db) =>
     db.all(`SELECT DISTINCT t.id AS task_id, t.status FROM tasks t JOIN workspaces w ON w.task_id = t.id
-      WHERE t.status IN ('resolved','cancelled') AND w.kind = 'linked' AND w.state = 'ready' ORDER BY t.id`),
+      WHERE ${FINISHED} AND w.kind = 'linked' AND w.state = 'ready' ORDER BY t.id`),
+  /** KAI-317: finished tasks (or the named one, if finished), the repositories here, and every path a row names. */
+  "cleanup.finished_tasks": (db, raw) => {
+    const id = ((raw ?? {}) as { task_id?: string }).task_id ?? null;
+    const tasks = db.all(`SELECT t.id AS task_id, t.key,
+        EXISTS (SELECT 1 FROM sessions s WHERE s.task_id = t.id AND s.ended IS NULL AND s.exit_json IS NULL AND s.state NOT IN ('sleeping','cancelled')) AS live
+      FROM tasks t WHERE ${FINISHED} AND (? IS NULL OR t.id = ?) ORDER BY t.id`, id, id);
+    return {
+      tasks,
+      repositories: db.all("SELECT id, primary_path, common_dir, integration_ref FROM repositories ORDER BY id"),
+      paths: (db.all("SELECT immutable_path, trash_path FROM workspaces WHERE state <> 'purged'") as { immutable_path: string; trash_path: string | null }[]).flatMap((w) => (w.trash_path === null ? [w.immutable_path] : [w.immutable_path, w.trash_path])),
+    };
+  },
+  /** KAI-317: an open task's purged workspaces whose last cleanup ran because the task finished and kept work to restore. */
+  "cleanup.restorable": (db, raw) =>
+    db.all(`SELECT w.id AS workspace_id, o.recovery_payload AS payload, o.outcome_json AS outcome
+      FROM tasks t JOIN workspaces w ON w.task_id = t.id
+      JOIN operations o ON o.id = (SELECT id FROM operations WHERE resource_id = w.id AND kind = 'workspace.cleanup' AND phase = 'applied' ORDER BY finished_at DESC, id DESC LIMIT 1)
+      WHERE t.id = ? AND NOT ${FINISHED} AND w.state = 'purged' AND json_extract(o.recovery_payload, '$.restore_on_reopen') = 1 ORDER BY w.id`, (raw as { task_id: string }).task_id),
   /** KAI-159 D2: sessions whose recordings retention trims: one task's, or every resolved or cancelled task's. */
   "recordings.closed_sessions": (db, raw) => {
     const p = (raw ?? {}) as { task_id?: string };

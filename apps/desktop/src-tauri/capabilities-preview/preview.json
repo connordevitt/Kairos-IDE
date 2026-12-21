@@ -3,6 +3,6 @@
   "identifier": "preview",
   "description": "The M19 preview surface (M13 section 9.4, candidate A child webview). Grants nothing. Runtime-added in builds with the off-by-default `preview` feature, so tauri-build never compiles it into a default build; it exists so tests prove no capability gives the preview surface any permission (M13-C16).",
   "local": true,
-  "webviews": ["preview"],
+  "webviews": ["preview", "preview-*"],
   "permissions": []
 }

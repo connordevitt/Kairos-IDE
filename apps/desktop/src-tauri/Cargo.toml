@@ -89,3 +89,50 @@ tauri = { version = "=2.12.7", features = ["test"] }
 
 [build-dependencies]
 tauri-build = { version = "=2.7.6", features = [] }
+
+# Dependencies build without debug info in dev and test builds (KAI-290). Measured on macos-15 runners,
+# 2026-12-21, four cold builds each way: the target folder is 1,716 MiB instead of 2,480 (31% less),
+# and the build is no slower. A panic still names the function; this crate keeps its full debug info.
+[profile.dev.package."*"]
+debug = false
+
+# Clippy and compiler lints (KAI-290). scripts/rust-checks.mjs runs them with warnings denied.
+# services/kairos-pty/rust and apps/desktop/src-tauri carry the same table: they are separate workspaces.
+[lints.rust]
+rust_2018_idioms = { level = "warn", priority = -1 }
+trivial_casts = "warn"
+unused_lifetimes = "warn"
+unused_qualifications = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# A panic in shipped code stops the terminal host or a desktop command: handle it or say why it cannot happen.
+# Tests may panic: src/main.rs or src/lib.rs allows both there.
+unwrap_used = "warn"
+expect_used = "warn"
+undocumented_unsafe_blocks = "warn"
+# Two performance lints of the unstable nursery group that find real waste here.
+or_fun_call = "warn"
+redundant_clone = "warn"
+# Documentation rules for published libraries. Both crates are applications.
+doc_markdown = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+# Casts at the C and frame boundaries: each is range-checked or bounded where it is made.
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_sign_loss = "allow"
+# Tauri commands and channel consumers take ownership by design.
+needless_pass_by_value = "allow"
+# Style this code chose on purpose.
+assert_is_empty = "allow"
+format_collect = "allow"
+format_push_string = "allow"
+items_after_statements = "allow"
+similar_names = "allow"
+struct_excessive_bools = "allow"
+struct_field_names = "allow"
+wildcard_imports = "allow"
+# Length alone is no defect; complexity without tests is what to look for.
+too_many_lines = "allow"

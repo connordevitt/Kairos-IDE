@@ -109,7 +109,7 @@ export const STEP_SPECS: Readonly<Record<WalkthroughStep, StepSpec>> = {
   workModes: {
     kicker: "Work modes",
     title: "Switch the workbench to fit the job",
-    message: "Supervise shows every task's agents side by side; open a task to see all of its agents. Double-click a task's pane to see all its agents. Drag a pane by its header to swap, split, or make it the main pane; its Done button ends the agent. Review lists the agent's changed files and opens each diff beside its evidence. Prototype opens the agent's workspace files. Drag tabs to rearrange; Reset layout restores the mode.",
+    message: "Supervise shows every task's agents side by side; open a task to see all of its agents. Double-click a task's pane to see all its agents. Drag a pane by its header to swap, split, or make it the main pane; its Done button ends the agent. Review lists the agent's changed files and opens each diff beside its evidence. Prototype shows the agent's mockups; Show worktree opens its files beside them. Drag tabs to rearrange; Reset layout restores the mode.",
     target: ".wb-mode-switcher",
   },
   complete: {

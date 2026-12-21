@@ -192,11 +192,11 @@ export type AppTokens = { bg: string; text: string; accent: string; glass?: numb
 export const FALLBACK_TOKENS: AppTokens = { bg: "#141816", text: "#f2f5f3", accent: "#0a84ff" };
 
 /**
- * How much darker than --fq-bg the terminal is. Dark mode needs a larger step
- * to be visible; light mode stays close to the page so the grid reads as part of it.
+ * How much darker than --fq-bg the terminal is. Subtle step so terminals keep the chosen
+ * background theme's hue and brightness instead of crushing dark themes toward black.
  */
-export const DARKEN_DARK = 0.3;
-export const DARKEN_LIGHT = 0.045;
+export const DARKEN_DARK = 0.06;
+export const DARKEN_LIGHT = 0.03;
 
 /** The "Match Kairos" theme for the given app tokens. */
 export function kairosTheme(tokens: AppTokens): TerminalTheme {
@@ -417,7 +417,7 @@ export function watchAppTheme(listener: () => void): { dispose(): void } {
     }
     if (typeof MutationObserver !== "undefined" && typeof document !== "undefined") {
       const observer = new MutationObserver(listener);
-      observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-background", "data-glass-opacity", "data-opaque", "data-highlight", "class", "style"] });
+      observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-background", "data-style", "data-glass-opacity", "data-opaque", "data-highlight", "class", "style"] });
       disposers.push(() => observer.disconnect());
     }
   } catch { /* no document: nothing to watch */ }

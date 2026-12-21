@@ -204,6 +204,8 @@ pub struct Host {
     started_at: String,
     started_mono: Instant,
     pub sessions: BTreeMap<u64, Session>,
+    max_sessions: usize,
+    max_rows: usize,
     by_key: HashMap<String, u64>,
     ids: HashMap<String, IdEntry>,
     next_sid: u64,
@@ -274,6 +276,8 @@ impl Host {
             started_at: iso_now(),
             started_mono: Instant::now(),
             sessions: BTreeMap::new(),
+            max_sessions: config.max_sessions,
+            max_rows: config.max_rows,
             by_key: HashMap::new(),
             ids: HashMap::new(),
             next_sid: 1,
@@ -305,7 +309,10 @@ impl Host {
     /// Binds the endpoint (M2 section 3, singleton). Err carries the exit code on refusal.
     pub fn listen(&mut self) -> Result<(), i32> {
         self.serve_endpoint()?;
-        self.log.write("serving", json!({ "host_instance_id": self.instance_id, "pid": std::process::id(), "model": if self.config.model_process { "process" } else { "none" } }));
+        self.log.write(
+            "serving",
+            json!({ "host_instance_id": self.instance_id, "pid": std::process::id(), "model": if self.config.model_process { "process" } else { "none" } }),
+        );
         if self.model.enabled {
             self.model_start();
         }
@@ -437,9 +444,7 @@ impl Host {
             }
             Msg::PtyData(sid, chunk) => self.on_pty_data(sid, &chunk.data),
             Msg::ChildExited { sid, code, signal } => self.on_child_exit(sid, code, signal),
-            Msg::ExitReady { sid, survivors, output_complete, walk_failed } => {
-                self.finish_exit(sid, survivors, output_complete, walk_failed)
-            }
+            Msg::ExitReady { sid, survivors, output_complete, walk_failed } => self.finish_exit(sid, survivors, output_complete, walk_failed),
             Msg::TerminateForced(sid) => {
                 if let Some(s) = self.sessions.get(&sid) {
                     self.log.write("terminate_forced", json!({ "session_id": s.session_id, "runtime_epoch": s.epoch }));
@@ -451,10 +456,10 @@ impl Host {
                 }
             }
             Msg::InputWriteFailed(sid) => {
-                if let Some(s) = self.sessions.get(&sid) {
-                    if s.state == State::Running {
-                        self.log.write("input_write_failed", json!({ "session_id": s.session_id }));
-                    }
+                if let Some(s) = self.sessions.get(&sid)
+                    && s.state == State::Running
+                {
+                    self.log.write("input_write_failed", json!({ "session_id": s.session_id }));
                 }
             }
             Msg::ModelFrames(generation, frames) => self.model_frames(generation, frames),
@@ -500,10 +505,10 @@ impl Host {
                 }
                 Timer::Ack(cid, ack) => self.flush_ack(cid, &ack, key),
                 Timer::Flight(cid, sid) => {
-                    if let Some(conn) = self.conns.get_mut(&cid) {
-                        if conn.snapshots.get(&sid).is_some_and(|f| f.timer == key) {
-                            conn.snapshots.remove(&sid);
-                        }
+                    if let Some(conn) = self.conns.get_mut(&cid)
+                        && conn.snapshots.get(&sid).is_some_and(|f| f.timer == key)
+                    {
+                        conn.snapshots.remove(&sid);
                     }
                 }
                 Timer::ModelPing(generation) => self.model_ping_tick(generation),
@@ -681,17 +686,17 @@ impl Host {
             conn.inflight += 1;
         }
         let result = self.dispatch_checked(cid, &ty, &body, &id, state);
-        if !matches!(result, Ok(Reply::Later)) {
-            if let Some(conn) = self.conns.get_mut(&cid) {
-                conn.inflight = conn.inflight.saturating_sub(1);
-            }
+        if !matches!(result, Ok(Reply::Later))
+            && let Some(conn) = self.conns.get_mut(&cid)
+        {
+            conn.inflight = conn.inflight.saturating_sub(1);
         }
         match result {
             Ok(Reply::Now(response)) => {
                 let response_type = if ty == "host.hello" { "host.welcome" } else { ty.as_str() };
                 self.respond(cid, &id, response_type, response);
             }
-            Ok(Reply::Sent) | Ok(Reply::Later) => {}
+            Ok(Reply::Sent | Reply::Later) => {}
             Err(error) => {
                 self.respond_error(cid, &id, &ty, &error);
                 if error.code == "E_AUTH" || error.code == "E_FENCED" {
@@ -728,7 +733,7 @@ impl Host {
             }))),
             "host.drain" => self.drain(get_str(body, "approval_id"), get_int(body, "grace_ms")).map(Reply::Now),
             "session.list" => {
-                let sessions: Vec<Value> = self.sessions.values().map(|s| self.summary(s)).collect();
+                let sessions: Vec<Value> = self.sessions.values().map(Self::summary).collect();
                 Ok(Reply::Now(json!({ "host_instance_id": self.instance_id, "sessions": sessions })))
             }
             "session.release" => self.release(body).map(Reply::Now),
@@ -805,7 +810,7 @@ impl Host {
                 "build": "rust-portable-pty-0.9.0",
             },
             "capabilities": [],
-            "limits": limits(),
+            "limits": limits(self.max_sessions),
             "highest_controller_epoch": self.highest_epoch,
             "model_state": self.model.state.name(),
         })))
@@ -829,7 +834,7 @@ impl Host {
         self.sessions.values().filter(|s| s.live()).count()
     }
 
-    fn summary(&self, s: &Session) -> Value {
+    fn summary(s: &Session) -> Value {
         let final_seq = s.exit.as_ref().and_then(|e| e["final_seq"].as_u64());
         json!({
             "session_id": s.session_id,
@@ -841,8 +846,8 @@ impl Host {
             "started_at": s.started_at,
             "lease_gen": s.lease_gen,
             "last_input_seq": s.last_input_seq,
-            "head_seq": s.ring.as_ref().map_or(final_seq.unwrap_or(0), |r| r.head),
-            "oldest_seq": s.ring.as_ref().map_or(final_seq.unwrap_or(0) + 1, |r| r.oldest()),
+            "head_seq": s.ring.as_ref().map_or_else(|| final_seq.unwrap_or(0), |r| r.head),
+            "oldest_seq": s.ring.as_ref().map_or_else(|| final_seq.unwrap_or(0) + 1, Ring::oldest),
             "model_applied_seq": if s.model.open { Some(s.model.applied) } else { None },
             "fidelity": s.fidelity,
             "reads_paused": s.reads_paused,
@@ -852,7 +857,7 @@ impl Host {
 
     pub fn publish_state(&mut self, sid: u64) {
         if let Some(s) = self.sessions.get(&sid) {
-            let body = self.summary(s);
+            let body = Self::summary(s);
             self.event(self.controller, "session.state", body);
         }
     }
@@ -875,7 +880,7 @@ impl Host {
         let head = s.ring.as_ref().map(|r| r.head);
         let key = s.key();
         let mut lagging = Vec::new();
-        for (&cid, conn) in self.conns.iter_mut() {
+        for (&cid, conn) in &mut self.conns {
             let Some(index) = conn.subs.iter().position(|sub| sub.sid == sid) else { continue };
             let sub = conn.subs.remove(index);
             if let Some(head) = head.filter(|&head| sub.next <= head) {
@@ -912,7 +917,9 @@ impl Host {
     fn enforce_retention(&mut self) {
         let mut ended: Vec<(u64, u64)> = self.sessions.iter().filter(|(_, s)| !s.live()).map(|(&sid, s)| (s.ended_order, sid)).collect();
         ended.sort_unstable();
-        while ended.len() > MAX_RETAINED_EXITS {
+        // Fewer records while many sessions live, so session.list stays inside one frame (KAI-178).
+        let keep = retained_exits(self.live_count(), self.max_rows);
+        while ended.len() > keep {
             let (_, sid) = ended.remove(0);
             self.remove_row(sid, "evicted");
         }
@@ -923,7 +930,8 @@ impl Host {
 
     /// Only the newest max_retained_streams exited sessions keep a ring (M2 section 6).
     fn trim_streams(&mut self) {
-        let mut with_stream: Vec<(u64, u64)> = self.sessions.iter().filter(|(_, s)| !s.live() && s.ring.is_some()).map(|(&sid, s)| (s.ended_order, sid)).collect();
+        let mut with_stream: Vec<(u64, u64)> =
+            self.sessions.iter().filter(|(_, s)| !s.live() && s.ring.is_some()).map(|(&sid, s)| (s.ended_order, sid)).collect();
         with_stream.sort_unstable();
         let excess = with_stream.len().saturating_sub(MAX_RETAINED_STREAMS);
         for &(_, sid) in &with_stream[..excess] {
@@ -938,7 +946,8 @@ impl Host {
         let epoch = check_u32(get_int(body, "runtime_epoch"), "runtime_epoch")?;
         let dims = check_dims(body)?;
         let lease_gen = check_u32(get_int(body, "lease_gen"), "lease_gen")?;
-        let argv: Vec<String> = body.get("argv").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default();
+        let argv: Vec<String> =
+            body.get("argv").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default();
         let cwd = get_str(body, "cwd").to_string();
         let env_map = body.get("env").and_then(Value::as_object).cloned().unwrap_or_default();
         let env: Vec<(String, String)> = env_map.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect();
@@ -966,7 +975,8 @@ impl Host {
             return Err(fail("E_INVALID_ARGUMENT", "env names must be non-empty and contain no '='"));
         }
         // Idempotency: a SHA-256 over the canonical request; no copy of env is kept.
-        let canonical = json!([{ "session_id": session_id, "runtime_epoch": epoch }, { "cols": dims.cols, "rows": dims.rows }, argv, cwd, env, lease_gen, model_spec]);
+        let canonical =
+            json!([{ "session_id": session_id, "runtime_epoch": epoch }, { "cols": dims.cols, "rows": dims.rows }, argv, cwd, env, lease_gen, model_spec]);
         let hash: [u8; 32] = Sha256::digest(canonical.to_string().as_bytes()).into();
         let mut retry_failed = None;
         if let Some(entry) = self.ids.get(&session_id) {
@@ -993,8 +1003,8 @@ impl Host {
         if self.draining.is_some() || self.os_stopping {
             return Err(fail("E_DRAINING", "host is draining"));
         }
-        if self.live_count() >= MAX_SESSIONS {
-            return Err(fail("E_LIMIT_SESSIONS", format!("at max_sessions {MAX_SESSIONS}")));
+        if self.live_count() >= self.max_sessions {
+            return Err(fail("E_LIMIT_SESSIONS", format!("at max_sessions {}", self.max_sessions)));
         }
         if let Some(sid) = retry_failed {
             self.remove_row(sid, "retry_after_failed");
@@ -1036,9 +1046,10 @@ impl Host {
             },
         );
         self.by_key.insert(key, sid);
-        let entry = self.ids.entry(session_id.clone()).or_insert(IdEntry { highest: 0, rows: HashMap::new() });
+        let entry = self.ids.entry(session_id.clone()).or_insert_with(|| IdEntry { highest: 0, rows: HashMap::new() });
         entry.highest = entry.highest.max(epoch);
         entry.rows.insert(epoch, sid);
+        self.enforce_retention(); // One more live row may leave room for one exit record fewer.
         self.log.write("spawn", json!({ "session_id": session_id, "runtime_epoch": epoch, "cols": dims.cols, "rows": dims.rows, "argc": argv.len() }));
         // KAI-159 D3: a later generation's stream starts with the recorded history and a
         // divider, so every client's snapshot or replay shows it before the live output.
@@ -1059,7 +1070,21 @@ impl Host {
             Err(e) => Err(errno_code(&e)),
             Ok(_) => resolve_executable(&argv[0], &cwd, &env),
         }
-        .and_then(|exe| PtyProc::spawn(SpawnSpec { sid, exe: &exe, argv: &argv, cwd: &cwd, env: &env, dims, #[cfg(windows)] history: self.sessions[&sid].history_through > 0 }, &self.tx));
+        .and_then(|exe| {
+            PtyProc::spawn(
+                SpawnSpec {
+                    sid,
+                    exe: &exe,
+                    argv: &argv,
+                    cwd: &cwd,
+                    env: &env,
+                    dims,
+                    #[cfg(windows)]
+                    history: self.sessions[&sid].history_through > 0,
+                },
+                &self.tx,
+            )
+        });
         let proc = match started {
             Ok(p) => p,
             Err(os_error) => {
@@ -1358,6 +1383,7 @@ impl Host {
 
     // ------------------------------------------------------------------ input
 
+    #[expect(clippy::expect_used, reason = "lookup found this session and nothing here removes one")]
     fn on_binary(&mut self, cid: u64, body: &[u8]) -> Result<(), FrameError> {
         let state = self.conns.get(&cid).map_or(CState::Connected, |c| c.state);
         if state == CState::Connected {
@@ -1460,6 +1486,7 @@ impl Host {
         Ok(())
     }
 
+    #[expect(clippy::expect_used, reason = "lookup found this session and nothing here removes one")]
     fn resize(&mut self, body: &Body) -> HResult<Value> {
         let sid = self.lookup(body)?;
         self.running(sid)?;
@@ -1478,6 +1505,7 @@ impl Host {
         Ok(json!({ "seq": seq }))
     }
 
+    #[expect(clippy::expect_used, reason = "lookup found this session and nothing here removes one")]
     fn lease_set(&mut self, body: &Body) -> HResult<Value> {
         let sid = self.lookup(body)?;
         self.running(sid)?;
@@ -1549,6 +1577,7 @@ impl Host {
     }
 
     /// Exit order (M2 section 7.6): append stream.exit last, then close the PTY.
+    #[expect(clippy::expect_used, reason = "the session was read above and nothing here removes one")]
     fn finish_exit(&mut self, sid: u64, survivors: Vec<i32>, output_complete: Option<bool>, walk_failed: bool) {
         let Some(s) = self.sessions.get_mut(&sid) else { return };
         let (code, signal) = s.exit_status;
@@ -1582,11 +1611,14 @@ impl Host {
         }
         let end_reason = if self.os_stopping { "os_stop" } else { reason };
         self.recorder.end(&s.rec_id, s.epoch, end_reason);
-        self.log.write("exit", json!({
-            "session_id": s.session_id, "runtime_epoch": s.epoch, "reason": reason,
-            "exit_code": exit["exit_code"], "signal": exit["signal"], "output_complete": output_complete,
-            "tree_clean": exit["tree_clean"], "survivors": exit["survivors"].as_array().map_or(0, Vec::len),
-        }));
+        self.log.write(
+            "exit",
+            json!({
+                "session_id": s.session_id, "runtime_epoch": s.epoch, "reason": reason,
+                "exit_code": exit["exit_code"], "signal": exit["signal"], "output_complete": output_complete,
+                "tree_clean": exit["tree_clean"], "survivors": exit["survivors"].as_array().map_or(0, Vec::len),
+            }),
+        );
         self.publish_state(sid);
         self.enforce_retention();
         if self.draining.is_some() {
@@ -1714,21 +1746,16 @@ impl Host {
         }
         request["max_bytes"] = json!(max_bytes);
         request["wait_ms"] = json!(wait_ms);
-        self.model_request(
-            "model.snapshot",
-            request,
-            wait_ms as u64 + 5_000,
-            crate::model::Pending::Snapshot { cid, id: id.to_string(), sid, timer },
-        );
+        self.model_request("model.snapshot", request, wait_ms as u64 + 5_000, crate::model::Pending::Snapshot { cid, id: id.to_string(), sid, timer });
         Ok(Reply::Later)
     }
 
     /// Ends a snapshot flight that the model answered or refused.
     pub fn end_flight(&mut self, cid: u64, sid: u64, timer: TimerKey) {
-        if let Some(conn) = self.conns.get_mut(&cid) {
-            if conn.snapshots.get(&sid).is_some_and(|f| f.timer == timer) {
-                conn.snapshots.remove(&sid);
-            }
+        if let Some(conn) = self.conns.get_mut(&cid)
+            && conn.snapshots.get(&sid).is_some_and(|f| f.timer == timer)
+        {
+            conn.snapshots.remove(&sid);
         }
         self.clear_timer(timer);
     }
@@ -1785,11 +1812,10 @@ fn resolve_executable(name: &str, cwd: &str, env: &[(String, String)]) -> Result
 #[cfg(unix)]
 fn errno_code(error: &std::io::Error) -> String {
     match error.raw_os_error() {
-        Some(libc::ENOENT) => "ENOENT".into(),
         Some(libc::EACCES) => "EACCES".into(),
         Some(libc::ENOTDIR) => "ENOTDIR".into(),
-        Some(n) => format!("E{n}"),
-        None => "ENOENT".into(),
+        Some(n) if n != libc::ENOENT => format!("E{n}"),
+        _ => "ENOENT".into(),
     }
 }
 

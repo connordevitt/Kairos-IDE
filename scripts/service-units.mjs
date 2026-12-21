@@ -76,9 +76,20 @@ export function rtNamedByArguments(args) {
   return path.endsWith("/kairos-pty/kairos-pty") ? dirname(dirname(path)) : dirname(dirname(dirname(path)));
 }
 
-export function servicePlist(unit, runtime, support, labels = LABELS, { stable = false } = {}) {
+/**
+ * `session`: "Aqua" for a desktop login, "Background" for a Mac without one (service-manager/launchd.mjs).
+ * `environment` reaches both services of a Background unit only: no login shell or desktop sets it there.
+ */
+export function servicePlist(unit, runtime, support, labels = LABELS, { stable = false, session = "Aqua", environment = {} } = {}) {
+  if (session !== "Aqua" && session !== "Background") throw new Error(`Unknown launchd session ${session}`);
   if (!Object.hasOwn(LABELS, unit)) throw new Error(`Unknown service ${unit}`);
   const coordinator = unit === "coordinator";
+  const background = session === "Background";
+  const variables = Object.entries({
+    ...(coordinator ? { KAIROS_PTY_LAUNCHD_LABEL: labels.host } : {}),
+    ...(coordinator && background ? { KAIROS_PTY_LAUNCHD_DOMAIN: "user" } : {}),
+    ...(background ? environment : {}),
+  });
   const args = serviceArguments(unit, runtime, support, stable ? { program: stableProgram(unit, support) } : {});
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -87,8 +98,8 @@ export function servicePlist(unit, runtime, support, labels = LABELS, { stable =
 <key>ProgramArguments</key><array>${args.map((arg) => `<string>${xml(arg)}</string>`).join("")}</array>
 <key>RunAtLoad</key><${coordinator ? "true" : "false"}/>
 <key>KeepAlive</key>${coordinator ? "<dict><key>SuccessfulExit</key><false/></dict><key>ThrottleInterval</key><integer>5</integer>" : "<false/>"}
-${coordinator ? `<key>EnvironmentVariables</key><dict><key>KAIROS_PTY_LAUNCHD_LABEL</key><string>${labels.host}</string></dict>` : ""}
-<key>ProcessType</key><string>Interactive</string><key>LimitLoadToSessionType</key><string>Aqua</string>
+${variables.length > 0 ? `<key>EnvironmentVariables</key><dict>${variables.map(([name, value]) => `<key>${name}</key><string>${xml(value)}</string>`).join("")}</dict>` : ""}
+<key>ProcessType</key><string>Interactive</string><key>LimitLoadToSessionType</key><string>${session}</string>
 <key>StandardErrorPath</key><string>${xml(join(support, "logs", coordinator ? "kairosd.stderr.log" : "kairos-pty.stderr.log"))}</string>
 </dict></plist>\n`;
 }

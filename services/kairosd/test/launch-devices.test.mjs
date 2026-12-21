@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { ksp } from "@kairos/ksp";
 import { parseDevices } from "@kairos/remote";
-import { LaunchDevicesMonitor, LOCAL_DEVICE_ID, LOCAL_OS, REMOTE_NOT_READY, devicesView } from "../dist/launch-devices.js";
+import { LaunchDevicesMonitor, LOCAL_DEVICE_ID, LOCAL_OS, REMOTE_FOREIGN, REMOTE_NOT_READY, devicesView } from "../dist/launch-devices.js";
 import { startDaemon } from "../dist/daemon.js";
 import { socketPath } from "./helpers.mjs";
 
@@ -27,6 +27,16 @@ test("devicesView: this Mac first and launchable, desktops only, other devices e
   ]);
   assert.ok(!view.devices.some((d) => d.os === "iOS"), "the iPhone is never listed");
   assert.equal(view.observed_at, NOW.toISOString());
+});
+
+test("devicesView: a Mac shared from another Tailscale account says so instead of pointing at Settings", () => {
+  const status = JSON.parse(STATUS);
+  const mini = status.Peer["nodekey:0000000000000000000000000000000000000000000000000000000000000002"];
+  Object.assign(mini, { UserID: 2000000000000002, Online: false, LastSeen: "2026-12-11T20:44:00Z", LastHandshake: "2026-12-11T21:29:44Z" });
+  const row = (now) => devicesView({ ...running(), tailnet: parseDevices(JSON.stringify(status), now.getTime()) }, "x", now).devices.find((d) => d.device_id === "nExample2CNTRL");
+  const live = row(NOW);
+  assert.deepEqual([live.online, live.launchable, live.reason], [true, false, REMOTE_FOREIGN]);
+  assert.equal(row(new Date("2026-12-11T21:40:00Z")).reason, "Offline");
 });
 
 test("devicesView: without Tailscale the list is this Mac alone, still launchable", () => {

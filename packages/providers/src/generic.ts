@@ -16,6 +16,7 @@ import {
   startArgsProblem,
 } from "./adapter.js";
 import { codexHookCommand, type HookClientPaths } from "./codex-hooks.js";
+import { HOOK_TOKEN_PLACEHOLDER } from "./placeholders.js";
 import { gatedValue, gates, loadManifest, selectEntry, statusPolicyFor, unknownEntry, type ManifestEntry } from "./manifest.js";
 
 /** Section 6.3: shown wherever the generic adapter's resume is offered. */
@@ -60,11 +61,13 @@ export const CLAUDE_PROMPT_HOOK_TIMEOUT_SECONDS = 2;
  * status. Flag-level `--settings` outrank user settings (Focus Queue's own settings file does the
  * same). It turns on only the hooks Claude already loads; the user's own disabled plugins stay off.
  */
-export function claudePromptHookSettings(client: HookClientPaths, sessionId: string, runtimeEpoch: number): string {
-  return JSON.stringify({
-    disableAllHooks: false,
-    hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: codexHookCommand(client, sessionId, runtimeEpoch), timeout: CLAUDE_PROMPT_HOOK_TIMEOUT_SECONDS }] }] },
-  });
+export function claudePromptHookSettings(client: HookClientPaths, sessionId: string, runtimeEpoch: number, platform: NodeJS.Platform = process.platform): string {
+  // On Windows, Claude Code runs a command string in Git Bash, whose path conversion turns the pipe
+  // name `\\.\pipe\…` into `\.\pipe\…`. The exec form (command and args, as claude.ts uses) has no shell.
+  const handler = platform === "win32"
+    ? { type: "command", command: client.node, args: [client.script, "--socket", client.socket, "--token", HOOK_TOKEN_PLACEHOLDER, "--session", sessionId, "--epoch", String(runtimeEpoch)], timeout: CLAUDE_PROMPT_HOOK_TIMEOUT_SECONDS }
+    : { type: "command", command: codexHookCommand(client, sessionId, runtimeEpoch), timeout: CLAUDE_PROMPT_HOOK_TIMEOUT_SECONDS };
+  return JSON.stringify({ disableAllHooks: false, hooks: { UserPromptSubmit: [{ hooks: [handler] }] } });
 }
 
 export const genericAdapter: ProviderAdapter = {

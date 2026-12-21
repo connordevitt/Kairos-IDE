@@ -1,0 +1,12 @@
+{
+  "type": "project.repositories",
+  "direction": "request",
+  "body": {
+    "project_id": "notes"
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/project_id",
+    "keyword": "pattern"
+  }
+}

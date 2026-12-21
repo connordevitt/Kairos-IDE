@@ -55,28 +55,32 @@ test("a remote client never offers Pause, and offers Play only with Operate; the
   }
 });
 
-test("the full and compact rows carry a named button, and the title keeps its place", () => {
+test("the full and expanded compact rows carry a named button, while unclicked compact rows omit the provider icon (KAI-331)", () => {
   const bridge = new FakeBridge();
-  for (const compact of [false, true]) {
-    assert.match(button(row(bridge, live(), { compact })), /aria-label="Pause agent Pipeline filter"/);
-    assert.match(button(row(bridge, asleep(), { compact })), /aria-label="Play agent Pipeline filter"/);
+  for (const extra of [{ compact: false }, { compact: true, expanded: true }]) {
+    assert.match(button(row(bridge, live(), extra)), /aria-label="Pause agent Pipeline filter"/);
+    assert.match(button(row(bridge, asleep(), extra)), /aria-label="Play agent Pipeline filter"/);
   }
+  assert.equal(button(row(bridge, live(), { compact: true })), null, "unclicked minimalist row hides the provider/run icon");
+  assert.equal(button(row(bridge, asleep(), { compact: true })), null);
 });
 
-test("KAI-231: the provider glyph is the Pause or Play button, at the start of both rows, and nothing else is", () => {
+test("KAI-231/KAI-331: the provider glyph is the Pause or Play button on full and expanded compact rows, and hidden on unclicked compact rows", () => {
   const bridge = new FakeBridge();
-  for (const compact of [false, true]) {
+  for (const extra of [{ compact: false }, { compact: true, expanded: true }]) {
     for (const [agent, action] of [[live(), "Pause"], [asleep(), "Play"]]) {
-      const html = row(bridge, agent, { compact });
+      const html = row(bridge, agent, extra);
       assert.match(html, new RegExp(`^<div data-agent-id="a1"[^>]*><span class="fq-agent-run-slot"><button type="button" class="fq-agent-run"[^>]*aria-label="${action} agent Pipeline filter"[^>]*><span class="fq-run-glyph"><svg[^>]*aria-label="Claude".*?</svg></span><span class="fq-run-action"><svg.*?</svg></span></button></span><div class="fq-agent-body">`));
       assert.equal(html.match(/class="fq-agent-run[ "]/g).length, 1, "one button, none at the end of the row");
       assert.equal(html.match(/aria-label="Claude"/g).length, 1, "one provider glyph");
       assert.doesNotMatch(html, /fq-agent-glyph|fq-agent-side/);
     }
-    const plain = row(bridge, live({ resolution: "completed" }), { compact });
+    const plain = row(bridge, live({ resolution: "completed" }), extra);
     assert.match(plain, /^<div data-agent-id="a1"[^>]*><span class="fq-agent-glyph"><svg[^>]*aria-label="Claude"/, "no control: the plain glyph");
     assert.doesNotMatch(plain, /fq-run-/);
   }
+  const minimal = row(bridge, live(), { compact: true });
+  assert.doesNotMatch(minimal, /aria-label="Claude"|fq-agent-run|fq-agent-glyph/, "unclicked compact row omits provider");
 });
 
 test("Pause sends one session.pause, stays busy while the status changes under it, then clears", async () => {
@@ -91,10 +95,13 @@ test("Pause sends one session.pause, stays busy while the status changes under i
   assert.deepEqual(Object.keys(body).sort(), ["command_id", "session_id"]);
   assert.equal(body.session_id, "s1");
   // The agent already reads as sleeping before session.pause answers.
-  for (const agent of [live(), asleep()]) for (const compact of [false, true]) {
-    const html = row(bridge, agent, { compact });
-    assert.match(button(html), /disabled=""[^>]*aria-busy="true"[^>]*aria-label="Pausing… Pipeline filter"/);
-    assert.match(html, /class="status fq-status-pill tone-idle"[^>]*>pausing…<\/span>/);
+  for (const agent of [live(), asleep()]) {
+    for (const extra of [{ compact: false }, { compact: true, expanded: true }]) {
+      const html = row(bridge, agent, extra);
+      assert.match(button(html), /disabled=""[^>]*aria-busy="true"[^>]*aria-label="Pausing… Pipeline filter"/);
+      assert.match(html, /class="status fq-status-pill tone-idle"[^>]*>pausing…<\/span>/);
+    }
+    assert.match(row(bridge, agent, { compact: true }), /class="status fq-status-pill tone-idle"[^>]*>pausing…<\/span>/);
   }
   gate.resolve({ outcome: "suspended", runtime_epoch: 1 });
   await first;
@@ -130,8 +137,8 @@ test("without a recorded conversation the control stays, disabled, and says why"
   const bridge = new FakeBridge();
   const bare = { provider_session_id: null };
   for (const [agent, why] of [[live(bare), /has not recorded this agent&#x27;s conversation yet/], [asleep({ ...bare, end_cause: cause("user") }), /no recorded conversation/]]) {
-    for (const compact of [false, true]) {
-      const html = button(row(bridge, agent, { compact }));
+    for (const extra of [{ compact: false }, { compact: true, expanded: true }]) {
+      const html = button(row(bridge, agent, extra));
       assert.match(html, /disabled=""/);
       assert.match(html, why);
     }
@@ -218,8 +225,8 @@ test("KAI-233: Restart for an agent whose launch never ran, whatever its provide
   assert.equal(runAction(unstarted({ status_runtime: null }), bridge), null, "no recorded launch to start again");
   assert.equal(runAction(unstarted(), remote("operate")), "restart");
   assert.equal(runAction(unstarted(), remote("respond")), null);
-  for (const compact of [false, true]) {
-    const html = button(row(bridge, unstarted(), { compact }));
+  for (const extra of [{ compact: false }, { compact: true, expanded: true }]) {
+    const html = button(row(bridge, unstarted(), extra));
     assert.match(html, /aria-label="Restart agent Pipeline filter"/);
     assert.doesNotMatch(html, /disabled/);
   }

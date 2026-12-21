@@ -102,9 +102,9 @@ impl ModelSup {
 }
 
 /// The signal that ended the process; Windows has none.
-fn exit_signal(status: &std::process::ExitStatus) -> Option<i32> {
+fn exit_signal(status: std::process::ExitStatus) -> Option<i32> {
     #[cfg(unix)]
-    return std::os::unix::process::ExitStatusExt::signal(status);
+    return std::os::unix::process::ExitStatusExt::signal(&status);
     #[cfg(windows)]
     return crate::win_command::decode_exit(status.code().unwrap_or(0) as u32).1;
 }
@@ -172,9 +172,14 @@ impl Host {
         let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
         let tx = self.tx.clone();
         self.model.stdin = stdin.map(|sink| {
-            OutQueue::start("kpty-model-in", sink, move || {
-                let _ = tx.send(Msg::ModelWritable(generation));
-            }, || {})
+            OutQueue::start(
+                "kpty-model-in",
+                sink,
+                move || {
+                    let _ = tx.send(Msg::ModelWritable(generation));
+                },
+                || {},
+            )
         });
         if let Some(out) = stdout {
             let tx = self.tx.clone();
@@ -187,13 +192,13 @@ impl Host {
         let tx = self.tx.clone();
         let _ = std::thread::Builder::new().name("kpty-model-wait".into()).spawn(move || {
             let why = match child.wait() {
-                Ok(status) => format!("exit code {:?} signal {:?}", status.code(), exit_signal(&status)),
+                Ok(status) => format!("exit code {:?} signal {:?}", status.code(), exit_signal(status)),
                 Err(e) => format!("wait failed: {}", e.kind()),
             };
             let _ = tx.send(Msg::ModelExited(generation, why));
         });
         let after_crash = self.model.restarts > 0;
-        let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).saturating_sub(1).clamp(1, 4);
+        let workers = std::thread::available_parallelism().map_or(1, std::num::NonZero::get).saturating_sub(1).clamp(1, 4);
         let body = json!({ "protocol": crate::limits::protocol(), "host_instance_id": self.instance_id, "workers": workers });
         self.model_request("model.hello", body, 5_000, Pending::Hello { generation, after_crash });
     }
@@ -678,10 +683,29 @@ impl Host {
 /// Error codes are a closed set in M2 section 12; a model code outside it is reported as unavailable.
 fn leak_code(code: &str) -> &'static str {
     const CODES: [&str; 23] = [
-        "E_FRAME", "E_SCHEMA", "E_UNKNOWN_TYPE", "E_PROTOCOL_MAJOR", "E_AUTH", "E_FENCED", "E_TOO_MANY_REQUESTS",
-        "E_INVALID_ARGUMENT", "E_SESSION_UNKNOWN", "E_STALE_EPOCH", "E_SESSION_EXITED", "E_SESSION_RUNNING",
-        "E_SPAWN_CONFLICT", "E_SPAWN_FAILED", "E_LIMIT_SESSIONS", "E_LEASE_FENCED", "E_INPUT_GAP", "E_INPUT_WINDOW",
-        "E_SEQ_EXPIRED", "E_MODEL_UNAVAILABLE", "E_SNAPSHOT_UNFAITHFUL", "E_DRAINING", "E_INTERNAL",
+        "E_FRAME",
+        "E_SCHEMA",
+        "E_UNKNOWN_TYPE",
+        "E_PROTOCOL_MAJOR",
+        "E_AUTH",
+        "E_FENCED",
+        "E_TOO_MANY_REQUESTS",
+        "E_INVALID_ARGUMENT",
+        "E_SESSION_UNKNOWN",
+        "E_STALE_EPOCH",
+        "E_SESSION_EXITED",
+        "E_SESSION_RUNNING",
+        "E_SPAWN_CONFLICT",
+        "E_SPAWN_FAILED",
+        "E_LIMIT_SESSIONS",
+        "E_LEASE_FENCED",
+        "E_INPUT_GAP",
+        "E_INPUT_WINDOW",
+        "E_SEQ_EXPIRED",
+        "E_MODEL_UNAVAILABLE",
+        "E_SNAPSHOT_UNFAITHFUL",
+        "E_DRAINING",
+        "E_INTERNAL",
     ];
     CODES.iter().copied().find(|c| *c == code).unwrap_or("E_MODEL_UNAVAILABLE")
 }

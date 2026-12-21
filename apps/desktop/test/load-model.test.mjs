@@ -349,6 +349,50 @@ test("host slots: read with the snapshot, re-read on session start and end only,
   assert.equal(model.current.stale, false);
 });
 
+test("KAI-178: a changed Maximum agents re-reads the slots; any other setting does not", async () => {
+  const { bridge } = seeded();
+  let max = 96;
+  bridge.on("capacity.get", async () => ({ session_slots: { used: 63, max, auto: 96, host_max: 400 } }));
+  const model = new ListModel(bridge);
+  bridge.ksp.onEvent((m) => model.handleMessage(m));
+  await model.load();
+  const changed = (settings) => model.handleMessage({ kind: "event", load_id: model.current.loadId, event: { type: "settings.changed", body: { settings } } });
+  max = 128;
+  changed({ "sessions.max_agents": 128 });
+  await settle(20);
+  assert.equal(model.current.hostSlots.max, 128);
+  const reads = bridge.callsOf("capacity.get").length;
+  changed({ "sessions.max_agents": 128, "appearance.theme": "dark" });
+  await settle(20);
+  assert.equal(bridge.callsOf("capacity.get").length, reads);
+  max = 96;
+  changed({ "sessions.max_agents": null });
+  await settle(20);
+  assert.equal(model.current.hostSlots.max, 96, "back to Auto");
+});
+
+test("KAI-178: a Maximum agents change that lands while the list loads is applied after it", async () => {
+  const { bridge } = seeded();
+  let max = 96;
+  const phases = [];
+  const model = new ListModel(bridge);
+  // The setting changes just after kairosd has answered the load's own read with the old cap.
+  bridge.on("capacity.get", async () => {
+    const session_slots = { used: 63, max, auto: 96, host_max: 400 };
+    if (phases.length === 0) {
+      phases.push(model.current.phase);
+      max = 128;
+      model.handleMessage({ kind: "event", load_id: model.current.loadId, event: { type: "settings.changed", body: { settings: { "sessions.max_agents": 128 } } } });
+    }
+    return { session_slots };
+  });
+  bridge.ksp.onEvent((m) => model.handleMessage(m));
+  await model.load();
+  assert.deepEqual(phases, ["loading"], "the change arrived mid-load");
+  await settle(20);
+  assert.equal(model.current.hostSlots.max, 128);
+});
+
 test("host slots: absent, malformed, or unreadable (a phone, an older kairosd) shows nothing and never fails the load", async () => {
   const { bridge } = seeded();
   bridge.on("capacity.get", async () => ({ live_agent_count: 0 }));

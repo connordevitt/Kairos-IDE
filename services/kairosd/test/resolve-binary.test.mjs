@@ -4,11 +4,13 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { providerBinary, resolveBinary, resolveGenericArgv } from "../dist/launch/resolve-binary.js";
+import { LINUX_CLI_INSTALL } from "@kairos/domain/cli-install";
+import { THIS_HOST } from "@kairos/domain/host";
+import { installHint, providerBinary, resolveBinary, resolveGenericArgv } from "../dist/launch/resolve-binary.js";
 
 const tool = (dir, name) => { mkdirSync(dir, { recursive: true }); const p = join(dir, name); writeFileSync(p, "#!/bin/sh\n"); chmodSync(p, 0o755); return p; };
 const noShell = () => null;
-const HERE = process.platform === "darwin" ? "this Mac" : "this computer";
+const HERE = `this ${THIS_HOST}`;
 
 test("resolveBinary: ~/.local/bin, then ~/.kimi-code/bin for kimi, then PATH; never a non-executable", () => {
   const home = mkdtempSync(join(tmpdir(), "kres-"));
@@ -43,6 +45,24 @@ test("providerBinary: an explicit absolute binary wins; a missing CLI refuses wi
     symlinkSync(codex, join(home, ".local", "bin", "kimi"));
     assert.equal(providerBinary("kimi", "", env, noShell), join(home, ".local", "bin", "kimi"), "a symlink to an executable resolves");
   } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("a missing CLI's hint: Linux names the vendor's installer, Mac and Windows keep their texts (KAI-240)", () => {
+  const sentence = {
+    copilot: (how) => `Install GitHub Copilot CLI${how} and run copilot login once in a terminal, then launch again.`,
+    codex: (how) => `Install the Codex CLI${how} and run codex login once in a terminal, then launch again.`,
+    kimi: (how) => `Install Kimi Code${how} and run kimi login once in a terminal, then launch again.`,
+    claude: (how) => `Install Claude Code${how} and run claude once in a terminal to sign in, then launch again.`,
+    antigravity: (how) => `Install Antigravity CLI${how}, sign in to Antigravity from Kairos's walkthrough, then launch again.`,
+  };
+  assert.deepEqual(Object.keys(sentence).sort(), Object.keys(LINUX_CLI_INSTALL).sort());
+  for (const [provider, text] of Object.entries(sentence)) {
+    assert.equal(installHint(provider, "linux"), text(` (${LINUX_CLI_INSTALL[provider]})`));
+    const elsewhere = text(provider === "antigravity" ? " (brew install --cask antigravity-cli)" : "");
+    for (const platform of ["darwin", "win32"]) assert.equal(installHint(provider, platform), elsewhere, `${provider} on ${platform}`);
+  }
+  for (const platform of ["darwin", "win32", "linux"]) assert.match(installHint("gemini", platform), /npm install -g @google\/gemini-cli/);
+  assert.equal(installHint("kairos-absent-cli", "linux"), undefined, "a program Kairos does not know keeps the general hint");
 });
 
 test("resolveGenericArgv: a bare first word gets its absolute path; paths and the rest stay as typed", () => {

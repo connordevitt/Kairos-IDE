@@ -352,6 +352,219 @@
         "limit_bytes"
       ]
     },
+    "AppearanceBackground": {
+      "$comment": "KAI-161: shared Settings > Appearance > Background choice (preset, custom dark/light hex colors, and Liquid Glass opacity).",
+      "type": "object",
+      "properties": {
+        "preset": {
+          "enum": [
+            "sage",
+            "neutral",
+            "glass",
+            "graphite",
+            "slate",
+            "zinc",
+            "steel",
+            "midnight",
+            "mauve",
+            "stone",
+            "sand",
+            "black",
+            "custom"
+          ]
+        },
+        "custom": {
+          "type": "object",
+          "properties": {
+            "dark": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^#[0-9a-fA-F]{6}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "light": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^#[0-9a-fA-F]{6}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "dark",
+            "light"
+          ]
+        },
+        "glassOpacity": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "preset",
+        "custom"
+      ]
+    },
+    "AppearanceHighlight": {
+      "$comment": "KAI-161: shared Settings > Appearance > Highlight color choice.",
+      "type": "object",
+      "properties": {
+        "preset": {
+          "enum": [
+            "blue",
+            "indigo",
+            "purple",
+            "pink",
+            "red",
+            "orange",
+            "yellow",
+            "green",
+            "teal",
+            "graphite",
+            "custom"
+          ]
+        },
+        "custom": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "preset",
+        "custom"
+      ]
+    },
+    "AppearanceTerminal": {
+      "$comment": "KAI-161: shared Settings > Appearance > Terminal look (theme, font, size, line height, cursor, and color overrides).",
+      "type": "object",
+      "properties": {
+        "theme": {
+          "enum": [
+            "kairos",
+            "midnight",
+            "paper",
+            "contrast",
+            "dracula",
+            "nord",
+            "solarized-dark",
+            "solarized-light",
+            "gruvbox-dark",
+            "one-dark",
+            "tokyo-night"
+          ]
+        },
+        "fontFamily": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "fontSize": {
+          "type": "integer",
+          "minimum": 9,
+          "maximum": 24
+        },
+        "lineHeight": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 1.6
+        },
+        "cursorStyle": {
+          "enum": [
+            "block",
+            "bar",
+            "underline"
+          ]
+        },
+        "cursorBlink": {
+          "type": "boolean"
+        },
+        "clickMovesCursor": {
+          "type": "boolean"
+        },
+        "colors": {
+          "type": "object",
+          "properties": {
+            "background": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^#[0-9a-fA-F]{6}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "foreground": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^#[0-9a-fA-F]{6}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "cursor": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^#[0-9a-fA-F]{6}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "selection": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^#[0-9a-fA-F]{6}$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "background",
+            "foreground",
+            "cursor",
+            "selection"
+          ]
+        }
+      },
+      "required": [
+        "theme",
+        "fontFamily",
+        "fontSize",
+        "lineHeight",
+        "cursorStyle",
+        "cursorBlink",
+        "clickMovesCursor",
+        "colors"
+      ]
+    },
     "CoreSettings": {
       "$comment": "KAI-103: Focus Queue's Settings > Core agents in <support>/settings.json. capture.enabled is proactive data extraction (M6, default on); capture.store_user_prompts saves each user prompt to the task's prompts.md and user_prompts (default on); placement.* is the task placement agent that names new tasks and agents; extraction.* null follows placement.",
       "type": "object",
@@ -376,6 +589,30 @@
         "output.structured": {
           "type": "boolean",
           "$comment": "KAI-255: launches carry the structured report format. Default off. Optional so older daemons' answers stay valid."
+        },
+        "backups.enabled": {
+          "type": "boolean",
+          "$comment": "KAI-317: one daily copy of kairos.db stays beside the live one. Default off. Optional so older daemons' answers stay valid."
+        },
+        "scopes.enabled": {
+          "type": "boolean",
+          "$comment": "KAI-316: master toggle for Hybrid Dynamic 3-Tier Scopes (per-project scopes.json). Default off. Optional so older daemons' answers stay valid."
+        },
+        "scopes.max_depth": {
+          "enum": [
+            1,
+            2,
+            3
+          ],
+          "$comment": "KAI-316: default maximum scope tree depth (1, 2, or 3) for projects using Scopes. Default 3. Optional so older daemons' answers stay valid."
+        },
+        "scopes.auto_structure": {
+          "enum": [
+            "off",
+            "propose",
+            "auto"
+          ],
+          "$comment": "KAI-316: dynamic Scope Steward mode (off routes only, propose queues proposals, auto applies safe non-human edits). Default propose. Optional so older daemons' answers stay valid."
         },
         "placement.provider": {
           "enum": [
@@ -420,12 +657,14 @@
             "enum": [
               "claude",
               "codex",
-              "copilot"
+              "copilot",
+              "antigravity",
+              "kimi"
             ]
           },
           "minItems": 1,
-          "maxItems": 3,
-          "$comment": "KAI-152: the providers Kairos's own small model calls may use, best first. Default claude, codex, copilot."
+          "maxItems": 5,
+          "$comment": "KAI-152 / KAI-301: the backup provider chain, best first. QChat, the Orchestrator watcher, and core agents follow this order when the active provider cannot answer. Default claude, codex, copilot."
         },
         "extraction.provider": {
           "enum": [
@@ -443,6 +682,28 @@
           "maxLength": 128
         },
         "extraction.effort": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 16
+        },
+        "cleaner.provider": {
+          "enum": [
+            "claude",
+            "codex",
+            "copilot"
+          ],
+          "$comment": "KAI-295: the task cleaner's provider, model, and effort. Optional for older daemons. Default claude; a null model or effort is the cleaner's default (Sonnet 5.5 at medium on Claude)."
+        },
+        "cleaner.model": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        },
+        "cleaner.effort": {
           "type": [
             "string",
             "null"
@@ -506,9 +767,11 @@
           "enum": [
             "claude",
             "codex",
-            "copilot"
+            "copilot",
+            "antigravity",
+            "kimi"
           ],
-          "$comment": "KAI-130: the QChat agent (Focus Queue's chat agent): its provider (default claude), model and effort (null: FQ's chat default, claude-sonnet-5 at low effort on Claude and the CLI's own default on Codex), and auto_clear_minutes (an idle QChat tab is cleared after this many minutes; null never). Optional so older daemons' answers stay valid."
+          "$comment": "KAI-130 / KAI-301: the QChat agent (Focus Queue's chat agent): its provider (default claude), model and effort (null: the provider's concrete default), and auto_clear_minutes (an idle QChat tab is cleared after this many minutes; null never). Optional so older daemons' answers stay valid."
         },
         "qchat.model": {
           "type": [
@@ -536,9 +799,11 @@
           "enum": [
             "claude",
             "codex",
-            "copilot"
+            "copilot",
+            "antigravity",
+            "kimi"
           ],
-          "$comment": "KAI-154: QChat's Orchestrator (the orchestrator tab and every task chat): its own provider (default claude), model and effort (null: claude-opus-5-5 at medium effort on Claude, the CLI's default on Codex). watch (default off) lets it act when supervised agents stop; quiet (default on) holds per-agent notices for records it handles; color (#rrggbb, null: #bf5af2) themes its panel. Optional so older daemons' answers stay valid."
+          "$comment": "KAI-154 / KAI-301: QChat's Orchestrator (the orchestrator tab and every task chat): its own provider (default claude), model and effort (null: the provider's concrete orchestrator default). watch (default off) lets it act when supervised agents stop; quiet (default on) holds per-agent notices for records it handles; color (#rrggbb, null: #bf5af2) themes its panel. Falls back through models.provider_order when unavailable or limited. Optional so older daemons' answers stay valid."
         },
         "qchat.orchestrator.model": {
           "type": [
@@ -591,6 +856,106 @@
           "minimum": 1,
           "maximum": 1440,
           "$comment": "KAI-166: Settings › Suspend idle agents. An agent waiting for input this many minutes is closed to free its session slot and memory; a resume continues its conversation. Only agents resumable into the same conversation; a launch's own idle_exit_minutes wins. Null (default): off. Optional so older daemons' answers stay valid."
+        },
+        "sessions.max_agents": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 400,
+          "$comment": "KAI-178: Settings › Maximum agents: how many agent sessions this computer runs at once. Null (default): Auto, about 4 per GB of memory, 64 to 400 (capacity.get session_slots.auto). Never above the running host's own ceiling. Lowering it stops nothing that runs. Optional so older daemons' answers stay valid."
+        },
+        "appearance.theme": {
+          "enum": [
+            "system",
+            "light",
+            "dark"
+          ],
+          "$comment": "KAI-161: shared app appearance theme (synced between Mac and phone unless the phone opts into a separate theme)."
+        },
+        "appearance.accent": {
+          "enum": [
+            "muted",
+            "pastel",
+            "monochrome",
+            "vibrant"
+          ],
+          "$comment": "KAI-161: shared status/accent palette style."
+        },
+        "appearance.opaque": {
+          "type": "boolean",
+          "$comment": "KAI-161: shared opaque backgrounds toggle."
+        },
+        "appearance.background": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AppearanceBackground"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "$comment": "KAI-161: shared background preset or custom dark/light colors; null means default Sage."
+        },
+        "appearance.highlight": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AppearanceHighlight"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "$comment": "KAI-161: shared highlight color preset or custom color; null means default Blue."
+        },
+        "appearance.terminal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AppearanceTerminal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "$comment": "KAI-161: shared terminal appearance (theme, font, size, line height, cursor, color overrides); null means default."
+        },
+        "appearance.view_style": {
+          "enum": [
+            "minimal",
+            "custom",
+            "maximal"
+          ],
+          "$comment": "KAI-161: shared Task appearance style preset."
+        },
+        "appearance.task_layout": {
+          "enum": [
+            "maximal",
+            "minimal"
+          ],
+          "$comment": "KAI-161: shared task card layout default."
+        },
+        "appearance.task_view": {
+          "enum": [
+            "maximal",
+            "minimal"
+          ],
+          "$comment": "KAI-161: shared task card view default."
+        },
+        "appearance.supervise_panes": {
+          "enum": [
+            "maximal",
+            "minimal"
+          ],
+          "$comment": "KAI-161: shared Supervise pane header mode."
+        },
+        "appearance.task_notices": {
+          "type": "boolean",
+          "$comment": "KAI-161: shared task card notices visibility."
+        },
+        "appearance.capacity_panel": {
+          "type": "boolean",
+          "$comment": "KAI-161: shared capacity panel visibility."
         },
         "notify.enabled": {
           "type": "boolean",
@@ -776,6 +1141,28 @@
             "output.structured": {
               "type": "boolean"
             },
+            "backups.enabled": {
+              "type": "boolean"
+            },
+            "scopes.enabled": {
+              "type": "boolean"
+            },
+            "scopes.max_depth": {
+              "enum": [
+                1,
+                2,
+                3,
+                null
+              ]
+            },
+            "scopes.auto_structure": {
+              "enum": [
+                "off",
+                "propose",
+                "auto",
+                null
+              ]
+            },
             "placement.provider": {
               "enum": [
                 "claude",
@@ -825,12 +1212,14 @@
                 "enum": [
                   "claude",
                   "codex",
-                  "copilot"
+                  "copilot",
+                  "antigravity",
+                  "kimi"
                 ]
               },
               "minItems": 1,
-              "maxItems": 3,
-              "$comment": "KAI-152: the providers Kairos's own small model calls may use, best first. Default claude, codex, copilot."
+              "maxItems": 5,
+              "$comment": "KAI-152 / KAI-301: the backup provider chain, best first. QChat, the Orchestrator watcher, and core agents follow this order when the active provider cannot answer. Default claude, codex, copilot."
             },
             "extraction.provider": {
               "enum": [
@@ -848,6 +1237,29 @@
               "maxLength": 128
             },
             "extraction.effort": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 16
+            },
+            "cleaner.provider": {
+              "enum": [
+                "claude",
+                "codex",
+                "copilot",
+                null
+              ],
+              "$comment": "KAI-295: the task cleaner's provider, model, and effort. Optional for older daemons. Default claude; a null model or effort is the cleaner's default (Sonnet 5.5 at medium on Claude)."
+            },
+            "cleaner.model": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 128
+            },
+            "cleaner.effort": {
               "type": [
                 "string",
                 "null"
@@ -917,7 +1329,9 @@
               "enum": [
                 "claude",
                 "codex",
-                "copilot"
+                "copilot",
+                "antigravity",
+                "kimi"
               ]
             },
             "qchat.model": {
@@ -946,7 +1360,9 @@
               "enum": [
                 "claude",
                 "codex",
-                "copilot"
+                "copilot",
+                "antigravity",
+                "kimi"
               ]
             },
             "qchat.orchestrator.model": {
@@ -1000,6 +1416,109 @@
               "minimum": 1,
               "maximum": 1440,
               "$comment": "KAI-166: whole minutes, or null to turn the setting off."
+            },
+            "sessions.max_agents": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1,
+              "maximum": 400,
+              "$comment": "KAI-178: a whole number from 1 to 400, or null for Auto."
+            },
+            "appearance.theme": {
+              "enum": [
+                "system",
+                "light",
+                "dark",
+                null
+              ]
+            },
+            "appearance.accent": {
+              "enum": [
+                "muted",
+                "pastel",
+                "monochrome",
+                "vibrant",
+                null
+              ]
+            },
+            "appearance.opaque": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "appearance.background": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AppearanceBackground"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "appearance.highlight": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AppearanceHighlight"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "appearance.terminal": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AppearanceTerminal"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "appearance.view_style": {
+              "enum": [
+                "minimal",
+                "custom",
+                "maximal",
+                null
+              ]
+            },
+            "appearance.task_layout": {
+              "enum": [
+                "maximal",
+                "minimal",
+                null
+              ]
+            },
+            "appearance.task_view": {
+              "enum": [
+                "maximal",
+                "minimal",
+                null
+              ]
+            },
+            "appearance.supervise_panes": {
+              "enum": [
+                "maximal",
+                "minimal",
+                null
+              ]
+            },
+            "appearance.task_notices": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "appearance.capacity_panel": {
+              "type": [
+                "boolean",
+                "null"
+              ]
             },
             "notify.enabled": {
               "type": "boolean"
@@ -1134,6 +1653,22 @@
         "malformed"
       ]
     },
+    "settings.changed.event": {
+      "$comment": "KAI-161: pushed to desktop, cli, and paired devices (event.push) whenever settings.update commits a change, so appearance and settings stay in step live.",
+      "type": "object",
+      "properties": {
+        "settings": {
+          "$ref": "#/$defs/CoreSettings"
+        },
+        "malformed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "settings",
+        "malformed"
+      ]
+    },
     "prompt.record.request": {
       "$comment": "KAI-103: the prompt a New Task or New Agent sheet launched with. kairosd answers at once, then off the caller's path appends it to the task's prompts.md (capture.store_user_prompts), runs the data extraction agent (the agent's or task's proactive_extraction override, else capture.enabled), and runs the task placement agent for the fields named in name_task and name_agent. A command_id seen again starts nothing new.",
       "type": "object",
@@ -1240,6 +1775,522 @@
         "prompt_saved",
         "naming",
         "replayed"
+      ]
+    },
+    "CleanerItem": {
+      "type": "object",
+      "properties": {
+        "task_id": {
+          "$ref": "common.schema.json#/$defs/Uuid"
+        },
+        "key": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "project_name": {
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "archived",
+            "ask"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "key",
+        "title",
+        "project_name",
+        "outcome",
+        "reason"
+      ]
+    },
+    "CleanerReport": {
+      "type": "object",
+      "$comment": "KAI-295: the task cleaner's last run. An archived item can be undone; an ask item waits for the user. held_back counts questions over the per-project cap.",
+      "properties": {
+        "running": {
+          "type": "boolean"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "checked": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "held_back": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CleanerItem"
+          }
+        }
+      },
+      "required": [
+        "running",
+        "started_at",
+        "finished_at",
+        "model",
+        "checked",
+        "held_back",
+        "error",
+        "items"
+      ]
+    },
+    "cleaner.run.request": {
+      "type": "object",
+      "$comment": "Starts a run in the background and answers at once; while one runs, answers it unchanged. No receipt: a repeat starts nothing new until the run ends.",
+      "properties": {
+        "command_id": {
+          "$ref": "common.schema.json#/$defs/CommandId"
+        }
+      },
+      "required": [
+        "command_id"
+      ]
+    },
+    "cleaner.run.response": {
+      "$ref": "#/$defs/CleanerReport"
+    },
+    "cleaner.report.request": {
+      "type": "object"
+    },
+    "cleaner.report.response": {
+      "$ref": "#/$defs/CleanerReport"
+    },
+    "cleaner.decide.request": {
+      "type": "object",
+      "$comment": "archive true archives the tasks; false keeps them, which undoes an archive, and the cleaner leaves them alone until they change. A task outside the report answers E_NOT_FOUND. Idempotent, so no receipt.",
+      "properties": {
+        "command_id": {
+          "$ref": "common.schema.json#/$defs/CommandId"
+        },
+        "task_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/Uuid"
+          },
+          "minItems": 1,
+          "maxItems": 500
+        },
+        "archive": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "command_id",
+        "task_ids",
+        "archive"
+      ]
+    },
+    "cleaner.decide.response": {
+      "$ref": "#/$defs/CleanerReport"
+    },
+    "DeviceSettingKey": {
+      "$comment": "KAI-306: the closed list of settings a paired phone may hold for itself (packages/domain/src/device-settings.ts).",
+      "enum": [
+        "terminal.line_breaks",
+        "terminal.text_size",
+        "terminal.gpu",
+        "appearance.separate",
+        "appearance.theme",
+        "appearance.accent",
+        "appearance.opaque",
+        "appearance.background",
+        "appearance.highlight",
+        "appearance.terminal",
+        "appearance.view_style",
+        "appearance.task_layout",
+        "appearance.task_view",
+        "appearance.supervise_panes",
+        "appearance.task_notices",
+        "appearance.capacity_panel"
+      ]
+    },
+    "DeviceSettings": {
+      "type": "object",
+      "$comment": "KAI-306: a paired phone's own settings. The appearance.* keys are the phone's own only while appearance.separate is true; a phone that follows its Mac leaves them out.",
+      "properties": {
+        "terminal.line_breaks": {
+          "enum": [
+            "wrap",
+            "mac"
+          ]
+        },
+        "terminal.text_size": {
+          "type": "integer",
+          "minimum": 11,
+          "maximum": 17,
+          "$comment": "Wrapped terminal text, in px."
+        },
+        "terminal.gpu": {
+          "type": "boolean"
+        },
+        "appearance.separate": {
+          "type": "boolean"
+        },
+        "appearance.theme": {
+          "enum": [
+            "system",
+            "light",
+            "dark",
+            null
+          ]
+        },
+        "appearance.accent": {
+          "enum": [
+            "muted",
+            "pastel",
+            "monochrome",
+            "vibrant",
+            null
+          ]
+        },
+        "appearance.opaque": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "appearance.background": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AppearanceBackground"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "appearance.highlight": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AppearanceHighlight"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "appearance.terminal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AppearanceTerminal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "appearance.view_style": {
+          "enum": [
+            "minimal",
+            "custom",
+            "maximal",
+            null
+          ]
+        },
+        "appearance.task_layout": {
+          "enum": [
+            "maximal",
+            "minimal",
+            null
+          ]
+        },
+        "appearance.task_view": {
+          "enum": [
+            "maximal",
+            "minimal",
+            null
+          ]
+        },
+        "appearance.supervise_panes": {
+          "enum": [
+            "maximal",
+            "minimal",
+            null
+          ]
+        },
+        "appearance.task_notices": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "appearance.capacity_panel": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "DeviceSettingsRecord": {
+      "type": "object",
+      "$comment": "KAI-306: what kairosd holds for one phone. reported_at null: that phone's app has never reported settings. pending lists changes the phone has not confirmed.",
+      "properties": {
+        "device_id": {
+          "$ref": "common.schema.json#/$defs/Uuid"
+        },
+        "connected": {
+          "type": "boolean"
+        },
+        "reported_at": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "values": {
+          "$ref": "#/$defs/DeviceSettings"
+        },
+        "pending": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "$ref": "#/$defs/DeviceSettingKey"
+              },
+              "value": {},
+              "set_at": {
+                "$ref": "common.schema.json#/$defs/Timestamp"
+              }
+            },
+            "required": [
+              "key",
+              "value",
+              "set_at"
+            ]
+          }
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "device_id",
+        "connected",
+        "reported_at",
+        "values",
+        "pending",
+        "revision"
+      ]
+    },
+    "settings.device.get.request": {
+      "type": "object",
+      "properties": {
+        "device_id": {
+          "$ref": "common.schema.json#/$defs/Uuid"
+        }
+      },
+      "required": [
+        "device_id"
+      ]
+    },
+    "settings.device.get.response": {
+      "$ref": "#/$defs/DeviceSettingsRecord"
+    },
+    "settings.device.update.request": {
+      "type": "object",
+      "$comment": "KAI-306: kept until the phone confirms it. changes names at least one key, each one the phone reported (E_INVALID_ARGUMENT otherwise).",
+      "properties": {
+        "command_id": {
+          "$ref": "common.schema.json#/$defs/CommandId"
+        },
+        "device_id": {
+          "$ref": "common.schema.json#/$defs/Uuid"
+        },
+        "changes": {
+          "$ref": "#/$defs/DeviceSettings"
+        }
+      },
+      "required": [
+        "command_id",
+        "device_id",
+        "changes"
+      ]
+    },
+    "settings.device.update.response": {
+      "type": "object",
+      "properties": {
+        "device_id": {
+          "$ref": "common.schema.json#/$defs/Uuid"
+        },
+        "connected": {
+          "type": "boolean"
+        },
+        "reported_at": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "values": {
+          "$ref": "#/$defs/DeviceSettings"
+        },
+        "pending": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "$ref": "#/$defs/DeviceSettingKey"
+              },
+              "value": {},
+              "set_at": {
+                "$ref": "common.schema.json#/$defs/Timestamp"
+              }
+            },
+            "required": [
+              "key",
+              "value",
+              "set_at"
+            ]
+          }
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "receipt": {
+          "$ref": "common.schema.json#/$defs/Receipt"
+        }
+      },
+      "required": [
+        "device_id",
+        "connected",
+        "reported_at",
+        "values",
+        "pending",
+        "revision",
+        "receipt"
+      ]
+    },
+    "settings.device.report.request": {
+      "type": "object",
+      "$comment": "KAI-306: a phone's own report; the record is always the caller's. changed: how long ago the user changed a setting on the phone, so the later change wins whatever the phone's clock says. applied_revision: the last answer's revision, once its changes are applied. Repeating a report changes nothing, so it carries no receipt.",
+      "properties": {
+        "command_id": {
+          "$ref": "common.schema.json#/$defs/CommandId"
+        },
+        "values": {
+          "$ref": "#/$defs/DeviceSettings"
+        },
+        "changed": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "$ref": "#/$defs/DeviceSettingKey"
+              },
+              "age_ms": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "key",
+              "age_ms"
+            ]
+          }
+        },
+        "applied_revision": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "command_id",
+        "values",
+        "changed"
+      ]
+    },
+    "settings.device.report.response": {
+      "type": "object",
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "changes": {
+          "$ref": "#/$defs/DeviceSettings"
+        }
+      },
+      "required": [
+        "revision",
+        "changes"
+      ]
+    },
+    "settings.device.changed.event": {
+      "type": "object",
+      "$comment": "KAI-306: to desktop, cli, and that phone only. cause update: the phone reports and its answer carries the change. cause report: the phone reported something new.",
+      "properties": {
+        "device_id": {
+          "$ref": "common.schema.json#/$defs/Uuid"
+        },
+        "cause": {
+          "enum": [
+            "update",
+            "report"
+          ]
+        }
+      },
+      "required": [
+        "device_id",
+        "cause"
       ]
     }
   }

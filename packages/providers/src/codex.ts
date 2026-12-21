@@ -27,6 +27,7 @@ import {
   DEFAULT_TMP_ROOTS,
   codexHomeProblem,
   codexHookCommand,
+  codexHookShell,
   hookClientProblems,
   timeoutFor,
   type CodexHookDeclaration,
@@ -136,7 +137,7 @@ export function hookPlan(m: ManifestEntry, req?: LaunchRequest): HookPlan {
   else problems.push(...hookClientProblems(client, roots(req)));
   if (problems.length > 0 || req === undefined || client === null || flag === null || map === null) return { args: [], state: "off", problems };
   const events = ["SessionStart", ...Object.keys(map), "SessionEnd"].filter((e, i, all): e is CodexHookEvent => all.indexOf(e) === i && (CODEX_HOOK_EVENTS as readonly string[]).includes(e));
-  const command = codexHookCommand({ node: client.node.realpath, script: client.script.realpath, socket: client.socket }, req.session_id, req.runtime_epoch);
+  const command = codexHookCommand({ node: client.node.realpath, script: client.script.realpath, socket: client.socket }, req.session_id, req.runtime_epoch, codexHookShell());
   const table: CodexHookDeclaration[] = events.map((event) => ({ event, command, timeout: timeoutFor(event) }));
   return { args: [{ literal: flag }, { codex_hook_table: table }], state: "enabled", problems: [] };
 }

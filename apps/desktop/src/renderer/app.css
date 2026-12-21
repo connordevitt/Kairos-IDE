@@ -332,14 +332,16 @@ button.danger { border-color: var(--bad); }
 
 /* KAI-116 (M19): the canvas panel. The stage is where the core places the
    preview child webview; the side column holds the conversation and actions. */
-.cv-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--fq-text); }
-.cv-toolbar, .cv-edit-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--fq-border); flex-wrap: wrap; }
+.cv-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--fq-text); container: canvas / inline-size; }
+/* KAI-304: one line each, whatever the width: the title and the hint give way, the buttons never do. */
+.cv-toolbar, .cv-edit-bar { display: flex; flex: none; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--fq-border); }
+.cv-toolbar button, .cv-edit-bar button { flex: none; white-space: nowrap; }
 .cv-edit-bar { background: var(--fq-surface); }
-.cv-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cv-viewport { display: inline-flex; align-items: center; gap: 4px; }
+.cv-title { flex: 0 1 auto; min-width: 48px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-viewport { display: inline-flex; flex: none; align-items: center; gap: 4px; }
 .cv-viewport button[aria-pressed="true"], .cv-edit-bar button[aria-pressed="true"] { border-color: var(--fq-accent); color: var(--fq-accent); }
 .cv-viewport input { width: 56px; }
-.cv-presence { margin-left: auto; font-size: 12px; color: var(--fq-text-muted); }
+.cv-presence { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: auto; font-size: 12px; color: var(--fq-text-muted); }
 .cv-presence.listening, .cv-presence.typing, .cv-presence.thinking { color: var(--fq-success); }
 .cv-presence.queued { color: var(--fq-warning); }
 /* KAI-119: Open in browser and its address row. */
@@ -363,6 +365,15 @@ button.danger { border-color: var(--bad); }
   font-size: 11px; line-height: 16px; text-align: center;
 }
 
+/* KAI-304: Show/Hide worktree, before the tabs of Prototype's leftmost group. */
+.wb-worktree-toggle {
+  display: inline-flex; align-items: center; gap: 5px; height: 22px; margin: 4px 6px; padding: 0 8px;
+  border-radius: var(--fq-radius-sm); background: var(--fq-surface-2); border-color: var(--fq-border);
+  color: var(--fq-text); font-size: 12px; white-space: nowrap;
+}
+.wb-worktree-toggle:hover { background: var(--fq-surface-hover); }
+.wb-worktree-toggle:focus-visible { outline: 2px solid var(--fq-accent); outline-offset: 1px; }
+
 /* Marks an experimental toolbar entry (the Process button). */
 .wb-experimental { margin-left: 5px; padding: 1px 5px; border-radius: var(--fq-radius-pill); font-size: 9px; font-weight: 600; color: var(--fq-text-muted); background: var(--fq-surface-2); }
 
@@ -381,20 +392,45 @@ button.danger { border-color: var(--bad); }
 .cv-queue-file { grid-area: file; color: var(--fq-text-muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cv-ended-stage { display: flex; align-items: center; justify-content: center; height: 100%; padding: 24px; color: var(--fq-text-muted); text-align: center; }
 
-/* The stage and its action row keep the center; the terminal holds the right. */
+/* The stage keeps the center, down to the bottom edge; the terminal holds the right. */
 .cv-center { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.cv-foot { border-top: 1px solid var(--fq-border); padding: 6px 10px; display: flex; flex-direction: column; gap: 6px; }
-.cv-foot input { width: 100%; box-sizing: border-box; }
+/* The note and Save and Finish, above the stage. The list of edits and an error take their own line. */
+.cv-send { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 10px; border-bottom: 1px solid var(--fq-border); }
+.cv-send > input { flex: 1 1 200px; min-width: 0; box-sizing: border-box; }
+.cv-send > .cv-edits[open], .cv-send > .cv-error { flex: 1 1 100%; margin: 0; }
 .cv-side { width: 320px; flex: none; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--fq-border); }
 .cv-agent { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .cv-agent-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--fq-border); font-size: 12px; }
-.cv-agent-label { color: var(--fq-text-muted); }
+.cv-agent-label { flex: none; color: var(--fq-text-muted); }
+.cv-agent-head select { min-width: 0; }
 .cv-agent-name { font-weight: 600; }
 .cv-agent-note { padding: 6px 8px; font-size: 12px; border-bottom: 1px solid var(--fq-border); }
 .cv-agent-note .fq-new-agent { margin-top: 6px; }
 .cv-agent-term { flex: 1; min-height: 0; display: flex; }
 .cv-agent-term .pane { flex: 1; min-height: 0; }
 .cv-agent-empty { padding: 12px; font-size: 13px; }
+
+/* KAI-304: a narrower panel gives the stage its room first: slimmer columns, then the prototypes as
+   a row on top, then the agent under the stage. The mode and edit buttons stay in view throughout. */
+@container canvas (max-width: 900px) {
+  .cv-queue { width: 160px; }
+  .cv-side { width: 270px; }
+}
+@container canvas (max-width: 700px) {
+  .cv-toolbar, .cv-edit-bar { flex-wrap: wrap; }
+  .cv-title { flex: 1 1 100%; }
+  .cv-edit-bar .cv-status { display: none; }
+  .cv-body { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 250px; }
+  .cv-queue { grid-column: 1 / -1; width: auto; min-width: 0; flex-direction: row; border-right: 0; border-bottom: 1px solid var(--fq-border); }
+  .cv-queue-head { border-bottom: 0; }
+  .cv-queue-list { display: flex; min-width: 0; overflow-x: auto; overflow-y: hidden; }
+  .cv-queue-row { flex: 0 0 170px; border-bottom: 0; border-left: 1px solid var(--fq-border); }
+  .cv-side { width: auto; }
+}
+@container canvas (max-width: 520px) {
+  .cv-body { grid-template: auto minmax(160px, 1.2fr) minmax(0, 1fr) / minmax(0, 1fr); }
+  .cv-side { border-left: 0; border-top: 1px solid var(--fq-border); }
+}
 
 /* Prototype selection tools sit above the agent without hiding its terminal. */
 .cv-inspector { flex: none; max-height: 48%; overflow: auto; padding: 10px; border-bottom: 1px solid var(--fq-border); font-size: 12px; }

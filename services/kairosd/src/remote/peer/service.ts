@@ -18,9 +18,10 @@ import { NONCE, newNonce, peerApprovalMessage, peerJoinMessage, peerStatusMessag
 import type { PeerLinks } from "./contract.js";
 import { PeerDiscovery, type Located } from "./discovery.js";
 import { GithubIdentity, type GithubAccount } from "./github.js";
-import { PeerDialer, type PeerRoute } from "./links.js";
+import { PeerDialer, type PeerRoute, routeFetch } from "./links.js";
 import type { PeerHostRow, PeerJoinRow, PeerSettingsRow, PeerStore } from "./store.js";
 import { capital, THIS_HOST, THIS_HOST_PLURAL } from "@kairos/domain/host";
+import { peerOrigin, socketRoute } from "./socket.js";
 
 /** L1's host identity (sync/contract.ts HostKey plus the host_id), or null until the engine exists. */
 export interface PeerIdentity {
@@ -51,6 +52,8 @@ export type PeerServiceOptions = {
   syncProtocol: number;
   newId: () => string;
   label?: () => string;
+  /** KAI-191: the private socket an SSH-carried link uses, open while sync is on. */
+  socket?: { set(open: boolean): Promise<void> };
   /** Production: `https://<dns>:<port>` everywhere. Tests map an origin to 127.0.0.1. */
   routeFor?: (origin: string) => PeerRoute;
   fetch?: typeof fetch;
@@ -96,6 +99,7 @@ const JOIN_POLL_MS = 2_000;
 const DISCOVERY_MS = 30_000;
 const NOT_AVAILABLE = "Sync is not available in this Kairos build yet (the sync engine or host key is missing).";
 
+const PEER_ORIGIN = peerOrigin("");
 const defaultRoute = (origin: string): PeerRoute => ({ origin, http: origin, ws: `${origin.replace(/^https:/, "wss:")}/ksp` });
 const label64 = (value: unknown): string => (typeof value === "string" ? value.trim().slice(0, 64) : "");
 
@@ -202,8 +206,11 @@ export class PeerService {
     this.#o.trace?.(event, fields);
   }
 
+  /** Over SSH an origin names a host, not an address: discovery knows the socket it answers on now. */
   #route(origin: string): PeerRoute {
-    return (this.#o.routeFor ?? defaultRoute)(origin);
+    if (!origin.startsWith(PEER_ORIGIN)) return (this.#o.routeFor ?? defaultRoute)(origin);
+    const socketPath = this.#o.discovery.located(origin.slice(PEER_ORIGIN.length))?.socketPath;
+    return socketPath === undefined ? failWith(kspError("E_NOT_FOUND", `the link to the other ${THIS_HOST} is down`)) : socketRoute(origin, socketPath);
   }
 
   #label(): string {
@@ -293,6 +300,7 @@ export class PeerService {
 
   #begin(): void {
     if (this.#closed) return;
+    void this.#o.socket?.set(true);
     this.#dialer.start();
     if (this.#discoveryTimer === null) {
       // Each scan also reports members online again, so their backoff resets (a network change).
@@ -320,6 +328,7 @@ export class PeerService {
     this.#discoveryTimer = null;
     for (const timer of this.#polls.values()) clearTimeout(timer);
     this.#polls.clear();
+    void this.#o.socket?.set(false);
     this.#dialer.stop();
     for (const hostId of this.#o.remote.connectedPeers()) this.#o.remote.closePeer(hostId);
   }
@@ -417,6 +426,26 @@ export class PeerService {
   }
 
   // ---- KSP operations (peer/register.ts) ----
+
+  /** KAI-191: the sync key became readable after start (own-keychain.ts): load it, and link at once. */
+  async identityReady(): Promise<void> {
+    await this.#loadIdentity();
+    await this.reload();
+    await this.rescan();
+  }
+
+  /** KAI-191: looks for members now, and dials those that are back. */
+  async rescan(): Promise<void> {
+    if (!this.enabled) return;
+    await this.#rescan();
+  }
+
+  /** KAI-191: another host as an SSH-carried link needs it: approved, linked from here, or waiting with a code. */
+  async far(hostId: string): Promise<{ member: boolean; connected: boolean; code: string | null }> {
+    const member = this.#selfRow() !== null && this.#liveMembers().some((h) => h.host_id === hostId);
+    const waiting = member ? undefined : (await this.#o.store.joins(true)).find((j) => j.direction === "in" && j.state === "pending" && j.host_id === hostId);
+    return { member, connected: member && this.#dialer.connected(hostId), code: waiting === undefined ? null : joinView(waiting).code };
+  }
 
   async #loadIdentity(): Promise<void> {
     if (this.#o.identity() !== null || this.#o.loadIdentity === undefined) return;
@@ -520,7 +549,7 @@ export class PeerService {
         host_id: h.host_id, label: h.label, github_user_id: h.github_user_id, self, approved_by: h.approved_by, approved_at: h.approved_at, revoked_at: h.revoked_at,
         online: self ? true : located === null ? (this.#o.discovery.cached() === null ? null : false) : located.online,
         connected: !self && (this.#dialer.connected(h.host_id) || inbound.has(h.host_id)),
-        dns_name: located?.dnsName ?? null,
+        dns_name: located?.dnsName || null,
       };
     });
   }
@@ -596,7 +625,7 @@ export class PeerService {
   async #post(route: PeerRoute, path: string, body: object): Promise<Record<string, unknown>> {
     let res: Response;
     try {
-      res = await (this.#o.fetch ?? fetch)(`${route.http}${path}`, {
+      res = await routeFetch(route, this.#o.fetch)(`${route.http}${path}`, {
         method: "POST", headers: { "Content-Type": "application/json", Origin: route.origin, ...route.headers }, body: JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(10_000),
       });
     } catch (error) {

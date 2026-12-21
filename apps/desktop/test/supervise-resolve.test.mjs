@@ -194,3 +194,26 @@ test("the panel's steps report refusals and wait for the ended state without pol
   assert.equal(model.listenerCount(), 0);
   await steps.waitEnded("a1"); // already ended: returns at once
 });
+
+test("KAI-296: the queue row's menu is the pane's menu with Rename and scope first in the agent section, and the steps load from their own module", async () => {
+  const { resolveItems } = await import("../dist/renderer/supervise/resolve.js");
+  const steps = await import("../dist/renderer/supervise/resolve-steps.js");
+  assert.equal(steps.resolveSteps, resolveSteps, "SupervisePanel re-exports the same steps");
+  const agent = idle("a1");
+  const task = taskView({ title: "Ship it", agents: [agent] });
+  const requested = [];
+  const items = resolveItems({
+    plans: resolveMenu(task, agent, "Builder", NOW), roleItems: [], othersLive: 0, control: null, onRun: () => {},
+    onRequest: (plan) => requested.push(plan.action),
+    agentItems: [{ label: "Rename agent…", onSelect: () => {} }, { label: "Edit scope…", onSelect: () => {} }],
+  });
+  assert.deepEqual(items.map((i) => i.label ?? i.kind), [
+    "This agent · task keeps going", "Rename agent…", "Edit scope…", "Agent done", "Archive agent", "Cancel agent",
+    "separator", "Whole task", "Complete task", "Archive task", "Cancel task",
+  ]);
+  items.find((i) => i.label === "Archive agent").onSelect();
+  items.find((i) => i.label === "Complete task").onSelect();
+  assert.deepEqual(requested, ["archive", "complete-task"]);
+  const beside = resolveItems({ plans: resolveMenu(taskView({ agents: [agent, idle("a2")] }), agent, "Builder", NOW), roleItems: [], othersLive: 1, control: null, onRun: () => {}, onRequest: () => {} });
+  assert.equal(beside.at(-1).kind, "note", "beside a live agent the task section explains instead of offering");
+});

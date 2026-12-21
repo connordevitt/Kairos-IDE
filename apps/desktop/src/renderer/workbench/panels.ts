@@ -15,8 +15,10 @@ import { isViewerPath } from "../viewers/view-registry.js";
 // (a bundled planning guideline, read-only) and "projectmap" (the selected project's task dependency map).
 // KAI-241 adds Review's project view: "branch" (the project's main branch against origin) and "docs" (the
 // project files and the repository's documentation).
-export type PanelKind = "agent" | "document" | "editor" | "files" | "evidence" | "welcome" | "placeholder" | "changes" | "diff" | "multiplexer" | "library" | "development" | "guideline" | "projectmap" | "branch" | "docs";
-export const PANEL_KINDS: readonly PanelKind[] = ["agent", "document", "editor", "files", "evidence", "welcome", "placeholder", "changes", "diff", "multiplexer", "library", "development", "guideline", "projectmap", "branch", "docs"];
+// KAI-298 adds the project vault: "vault" (Review's project tab: secrets and env vars, values hidden) and
+// "vaultview" (the full Vault Manager, opened in the file column beside the tab group).
+export type PanelKind = "agent" | "document" | "editor" | "files" | "evidence" | "welcome" | "placeholder" | "changes" | "diff" | "multiplexer" | "library" | "development" | "guideline" | "projectmap" | "branch" | "docs" | "vault" | "vaultview";
+export const PANEL_KINDS: readonly PanelKind[] = ["agent", "document", "editor", "files", "evidence", "welcome", "placeholder", "changes", "diff", "multiplexer", "library", "development", "guideline", "projectmap", "branch", "docs", "vault", "vaultview"];
 
 /** Labeled stand-ins for surfaces that are not built yet (diff view, M19 preview). */
 export type PlaceholderSlot = "diff" | "preview";
@@ -38,7 +40,9 @@ export type PanelParams =
   | { kind: "guideline"; name: string }
   | { kind: "projectmap" }
   | { kind: "branch"; projectId: string }
-  | { kind: "docs"; projectId: string };
+  | { kind: "docs"; projectId: string }
+  | { kind: "vault"; projectId: string }
+  | { kind: "vaultview"; projectId: string };
 
 export type PanelSpec = { id: string; params: PanelParams; title: string };
 
@@ -64,6 +68,8 @@ export function panelId(params: PanelParams): string {
     case "projectmap": return "projectmap";
     case "branch": return `branch:${params.projectId}`;
     case "docs": return `docs:${params.projectId}`;
+    case "vault": return `vault:${params.projectId}`;
+    case "vaultview": return `vaultview:${params.projectId}`;
   }
 }
 
@@ -100,6 +106,8 @@ export function defaultTitle(params: PanelParams): string {
     case "projectmap": return "Project map (experimental)";
     case "branch": return "Main branch";
     case "docs": return "Docs";
+    case "vault": return "Vault";
+    case "vaultview": return "Project Vault";
   }
 }
 
@@ -193,6 +201,8 @@ export function parseParams(kind: unknown, value: unknown): PanelParams | null {
     case "guideline": return isGuidelineName(p["name"]) ? { kind, name: p["name"] } : null;
     case "projectmap": return { kind };
     case "branch":
-    case "docs": return nonEmpty(p["projectId"]) ? { kind, projectId: p["projectId"] } : null;
+    case "docs":
+    case "vault":
+    case "vaultview": return nonEmpty(p["projectId"]) ? { kind, projectId: p["projectId"] } : null;
   }
 }

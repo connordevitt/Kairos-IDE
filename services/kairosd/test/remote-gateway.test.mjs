@@ -557,46 +557,102 @@ test("M12: the local endpoint still refuses role remote, even with a valid ticke
   await c.closed;
 });
 
-test("KAI-159: an operate phone reads a narrowed settings view and flips only Resume after restart", opts, async (t) => {
+test("KAI-161: operate phones read and update all CoreSettings and broadcast settings.changed; observe/respond stay read-only", opts, async (t) => {
   const d = await boot(t);
   await enable(d);
   const p = port(d);
-  // The Mac's own settings hold a notification address the phone must never see.
-  const seeded = await d.call("settings.update", { command_id: uuidv7(), changes: { "notify.imessage.to": "+15550100", "sessions.resume_after_restart": true } });
+  const seeded = await d.call("settings.update", {
+    command_id: uuidv7(),
+    changes: {
+      "notify.imessage.to": "+15550100",
+      "sessions.resume_after_restart": true,
+      "appearance.theme": "dark",
+      "appearance.background": { preset: "slate", custom: { dark: null, light: null } },
+      "appearance.highlight": { preset: "purple", custom: null },
+    },
+  });
   assert.equal(seeded.ok, true, JSON.stringify(seeded.error));
 
   const operate = await remoteSocket(p, await pairDevice(p, store(d), { access: "operate" }));
+  const observe = await remoteSocket(p, await pairDevice(p, store(d), { access: "observe" }));
+  const respond = await remoteSocket(p, await pairDevice(p, store(d), { access: "respond" }));
+
+  // Paired devices read all CoreSettings, including appearance.*, permissions.*, and notify.*.
   const read = await operate.request("settings.get", {});
   assert.equal(read.ok, true, JSON.stringify(read.error));
   assert.equal(read.body.settings["sessions.resume_after_restart"], true);
-  assert.equal(read.body.settings["notify.imessage.to"], undefined, "notification addresses stay on the Mac");
-  assert.equal(read.body.settings["permissions.claude"], undefined);
-  const flipped = await operate.request("settings.update", { command_id: uuidv7(), changes: { "sessions.resume_after_restart": false } });
-  assert.equal(flipped.ok, true, JSON.stringify(flipped.error));
-  assert.equal(flipped.body.settings["sessions.resume_after_restart"], false);
-  assert.equal(flipped.body.settings["notify.imessage.to"], undefined);
-  assert.equal((await d.call("settings.get", {})).body.settings["sessions.resume_after_restart"], false, "the Mac reads the phone's change");
+  assert.equal(read.body.settings["notify.imessage.to"], "+15550100");
+  assert.equal(read.body.settings["permissions.claude"], "ask");
+  assert.equal(read.body.settings["appearance.theme"], "dark");
+  assert.deepEqual(read.body.settings["appearance.background"], { preset: "slate", custom: { dark: null, light: null } });
+  assert.deepEqual(read.body.settings["appearance.highlight"], { preset: "purple", custom: null });
 
-  // Any other key from a device, known or not, alone or beside the allowed one, is refused and changes nothing.
-  for (const changes of [{ "capture.enabled": false }, { "notify.imessage.to": "+15550199" }, { "made.up": true },
-    { "sessions.resume_after_restart": true, "permissions.claude": "bypass" }]) {
-    const refused = await operate.request("settings.update", { command_id: uuidv7(), changes });
-    assert.equal(refused.error?.code, "E_ACCESS_LEVEL", JSON.stringify(changes));
-  }
+  // An operate phone can update any known CoreSettings key, and connected phones receive settings.changed live.
+  const phoneChanged = observe.wait((e) => e.kind === "evt" && e.type === "settings.changed" && e.body.settings["appearance.theme"] === "light");
+  const updated = await operate.request("settings.update", {
+    command_id: uuidv7(),
+    changes: {
+      "sessions.resume_after_restart": false,
+      "permissions.claude": "bypass",
+      "capture.enabled": false,
+      "appearance.theme": "light",
+      "appearance.accent": "pastel",
+    },
+  });
+  assert.equal(updated.ok, true, JSON.stringify(updated.error));
+  assert.equal(updated.body.settings["sessions.resume_after_restart"], false);
+  assert.equal(updated.body.settings["permissions.claude"], "bypass");
+  assert.equal(updated.body.settings["capture.enabled"], false);
+  assert.equal(updated.body.settings["appearance.theme"], "light");
+  assert.equal(updated.body.settings["appearance.accent"], "pastel");
+  const pushed = await phoneChanged;
+  assert.equal(pushed.body.settings["appearance.accent"], "pastel");
+  assert.equal(pushed.body.settings["permissions.claude"], "bypass");
+
   const mac = (await d.call("settings.get", {})).body.settings;
   assert.equal(mac["sessions.resume_after_restart"], false);
-  assert.equal(mac["notify.imessage.to"], "+15550100");
-  assert.equal(mac["capture.enabled"], true);
+  assert.equal(mac["permissions.claude"], "bypass");
+  assert.equal(mac["capture.enabled"], false);
+  assert.equal(mac["appearance.theme"], "light");
 
-  // Observe and respond phones read the narrowed view but may not write.
-  for (const access of ["observe", "respond"]) {
-    const phone = await remoteSocket(p, await pairDevice(p, store(d), { access }));
-    assert.equal((await phone.request("settings.get", {})).body.settings["notify.imessage.to"], undefined, access);
+  // Desktop updates also push settings.changed live to connected phones.
+  const desktopChanged = operate.wait((e) => e.kind === "evt" && e.type === "settings.changed" && e.body.settings["appearance.opaque"] === true);
+  assert.equal((await d.call("settings.update", { command_id: uuidv7(), changes: { "appearance.opaque": true } })).ok, true);
+  assert.equal((await desktopChanged).body.settings["appearance.opaque"], true);
+
+  // Unknown-only keys or invalid appearance values fail cleanly with E_INVALID_ARGUMENT (or E_SCHEMA).
+  const badKey = await operate.request("settings.update", { command_id: uuidv7(), changes: { "made.up": true } });
+  assert.equal(badKey.error?.code, "E_INVALID_ARGUMENT");
+
+  // Observe and respond phones read all settings, but still cannot write any setting.
+  for (const [access, phone] of [["observe", observe], ["respond", respond]]) {
+    assert.equal((await phone.request("settings.get", {})).body.settings["appearance.theme"], "light", access);
     const refused = await phone.request("settings.update", { command_id: uuidv7(), changes: { "sessions.resume_after_restart": true } });
     assert.equal(refused.error.code, "E_ACCESS_LEVEL", access);
     assert.deepEqual(refused.error.details, { needed: "operate", access });
-    phone.close();
   }
   assert.equal((await d.call("settings.get", {})).body.settings["sessions.resume_after_restart"], false);
+
+  // A project-scoped phone cannot call host-wide report.* RPCs.
+  const scoped = await remoteSocket(p, await pairDevice(p, store(d), { access: "operate", project_scope: [uuidv7()] }));
+  const scopedReport = await scoped.request("report.schedules", {});
+  assert.equal(scopedReport.error?.code, "E_INVALID_ARGUMENT");
+  scoped.close();
+  observe.close();
+  respond.close();
   operate.close();
+});
+
+test("a WebSocket whose peer ends its side closes at once, not at the ping timeout", async (t) => {
+  const { WebSocketConnection } = await import("../dist/remote/websocket.js");
+  const { connect, createServer } = await import("node:net");
+  // Half open like the HTTP server's upgraded sockets; no ping falls within the test.
+  const server = createServer({ allowHalfOpen: true });
+  t.after(() => server.close());
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const closed = new Promise((resolve) => server.on("connection", (socket) => {
+    new WebSocketConnection(socket, { maxMessage: 1024, pingMs: 3_600_000, onMessage: () => {}, onClose: (code) => resolve(code) });
+  }));
+  connect(server.address().port, "127.0.0.1").end();
+  assert.equal(await closed, 1006);
 });

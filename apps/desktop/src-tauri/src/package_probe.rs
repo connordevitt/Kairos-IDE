@@ -100,7 +100,12 @@ fn run(app: &AppHandle<Wry>, launched: Instant, launched_at: SystemTime) -> Valu
     let endpoint = support::endpoint();
     let no_daemon = std::env::var(NO_DAEMON_ENV).is_ok_and(|v| v == "1");
     let staged = payload.as_deref().filter(|dir| !no_daemon && staging::is_real_runtime_payload(dir)).map(|dir| {
-        staging::stage_runtime(&staging::StageOptions { payload_dir: dir, support: &endpoint.layout.support, os: std::env::consts::OS, hooks: &staging::NoHooks })
+        staging::stage_runtime(&staging::StageOptions {
+            payload_dir: dir,
+            support: &endpoint.layout.support,
+            os: std::env::consts::OS,
+            hooks: &staging::NoHooks,
+        })
     });
     let daemon = (!no_daemon).then(|| {
         daemon::ensure_started(

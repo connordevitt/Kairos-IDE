@@ -67,9 +67,13 @@ const core: TauriCore = {
  * the queue webview a read-only relay whatever it renders.
  */
 export function currentSurface(): "workbench" | "queue" {
-  if (!isTauri()) return "workbench";
-  const label = (globalThis as { __TAURI_INTERNALS__?: { metadata?: { currentWebview?: { label?: string } } } }).__TAURI_INTERNALS__?.metadata?.currentWebview?.label;
-  return label === "queue" ? "queue" : "workbench";
+  return currentLabel() === "queue" ? "queue" : "workbench";
+}
+
+/** This webview's label: "workbench", "workbench-2" (File › New Window, KAI-330), or "queue". */
+export function currentLabel(): string | null {
+  if (!isTauri()) return null;
+  return (globalThis as { __TAURI_INTERNALS__?: { metadata?: { currentWebview?: { label?: string } } } }).__TAURI_INTERNALS__?.metadata?.currentWebview?.label ?? null;
 }
 
 export function installTauriBridge(): boolean {

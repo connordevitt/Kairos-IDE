@@ -9,8 +9,13 @@ pub const MAX_SNAPSHOT_CHUNK: usize = 262_144;
 pub const RING_BYTES: usize = 2_097_152;
 pub const RING_HIGH: usize = 1_572_864;
 pub const RING_LOW: usize = 524_288;
-pub const MAX_SESSIONS: usize = 64;
+/// The host's hard ceiling (KAI-178), under macOS's 511 PTYs for the whole system. kairosd applies a
+/// lower working cap from the computer's memory or the user's setting; `--max-sessions` can lower this one.
+pub const MAX_SESSIONS: usize = 400;
 pub const MAX_RETAINED_EXITS: usize = 256;
+/// Live rows plus exit records the table holds (KAI-178): `session.list` answers them all in one
+/// control frame, and 400 live rows beside 256 records would pass MAX_CONTROL_BODY.
+pub const MAX_ROWS: usize = 512;
 pub const MAX_RETAINED_STREAMS: usize = 8;
 pub const INPUT_WINDOW: usize = 1_048_576;
 pub const MAX_REQUESTS_IN_FLIGHT: usize = 32;
@@ -33,7 +38,12 @@ pub fn protocol() -> Value {
     json!({ "major": PROTOCOL_MAJOR, "minor": PROTOCOL_MINOR })
 }
 
-pub fn limits() -> Value {
+/// Exit records the host may keep beside `live` sessions: 256, and fewer once the two together pass `max_rows`.
+pub fn retained_exits(live: usize, max_rows: usize) -> usize {
+    MAX_RETAINED_EXITS.min(max_rows.saturating_sub(live))
+}
+
+pub fn limits(max_sessions: usize) -> Value {
     json!({
         "max_control_body": MAX_CONTROL_BODY,
         "max_binary_body": MAX_BINARY_BODY,
@@ -42,7 +52,7 @@ pub fn limits() -> Value {
         "ring_bytes": RING_BYTES,
         "ring_high": RING_HIGH,
         "ring_low": RING_LOW,
-        "max_sessions": MAX_SESSIONS,
+        "max_sessions": max_sessions,
         "max_retained_exits": MAX_RETAINED_EXITS,
         "max_retained_streams": MAX_RETAINED_STREAMS,
         "input_window": INPUT_WINDOW,
@@ -65,3 +75,7 @@ pub const OS_STOP_INTERRUPT_MS: u64 = 500;
 pub const INTERRUPT: u8 = 0x03;
 /// A drained host waits at most this long for the recorder to finish writing.
 pub const RECORD_FLUSH_MS: u64 = 500;
+
+#[cfg(test)]
+#[path = "tests/limits.test.rs"]
+mod tests;

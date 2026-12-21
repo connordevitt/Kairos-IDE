@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { EXIT, USAGE, describeError, packageName, run } from "@kairos/cli";
 import { ksp } from "@kairos/ksp";
 import { cli, startFake } from "./fake-kairosd.mjs";
+import { THIS_HOST } from "@kairos/domain/host";
 
 const MAIN = fileURLToPath(new URL("../dist/main.js", import.meta.url));
 
@@ -131,21 +132,23 @@ test("usage errors exit 2 before anything is sent", async (t) => {
   assert.equal(fake.requests.length, 0);
 });
 
-test("in a QChat turn, session create starts only an installed Claude, Codex, or Copilot: no command, other provider, binary, or provider arguments", async (t) => {
+test("in a QChat turn, session create starts only an installed Claude, Codex, Copilot, Antigravity, or Kimi: no command, other provider, binary, or provider arguments", async (t) => {
   const fake = await startFake(t, { providerTasks: [{ task_id: "01900000-0000-7000-8000-000000000001", key: "QCS-1" }] });
   // No codex on PATH here; the Codex handoff below puts one there.
   const env = { KAIROS_QCHAT_CHILD: "1", PATH: "/nonexistent-kairos-test" };
   const base = ["session", "create", "--support", fake.support, "--task", "QCS-1"];
   const cases = [
-    [[...base, "--agent", "a", "--", "/bin/sh", "-c", "echo pwned"], /only with --provider claude, codex, copilot;/],
-    [[...base, "--provider", "generic", "--", "/bin/sh"], /only with --provider claude, codex, copilot;/],
+    [[...base, "--agent", "a", "--", "/bin/sh", "-c", "echo pwned"], /only with --provider claude, codex, copilot, antigravity, kimi;/],
+    [[...base, "--provider", "generic", "--", "/bin/sh"], /only with --provider claude, codex, copilot, antigravity, kimi;/],
     [[...base, "--provider", "claude", "--binary", "/tmp/anything"], /cannot pass --binary/],
     // KAI-154: the Orchestrator hands work to Codex; the CLI runs the codex on PATH, never a named binary.
-    [[...base, "--provider", "codex", "--binary", "/opt/codex"], process.platform === "darwin" ? /Codex is not installed on this Mac/ : /Codex is not installed on this computer/],
+    [[...base, "--provider", "codex", "--binary", "/opt/codex"], new RegExp(`Codex is not installed on this ${THIS_HOST}`)],
     [[...base, "--provider", "claude", "--codex-home", "/tmp/h"], /cannot pass --codex-home/],
     [[...base, "--provider", "copilot", "--binary", "/tmp/anything"], /cannot pass --binary/],
     [[...base, "--provider", "copilot", "--permissions", "bypass"], /cannot override provider permissions/],
     [[...base, "--provider", "copilot", "--", "--allow-all"], /cannot pass provider arguments/],
+    [[...base, "--provider", "antigravity", "--binary", "/tmp/anything"], /cannot pass --binary/],
+    [[...base, "--provider", "kimi", "--permissions", "bypass"], /cannot override provider permissions/],
     [[...base, "--provider", "claude", "--", "--dangerously-skip-permissions"], /cannot pass provider arguments/],
   ];
   for (const [argv, message] of cases) {
@@ -160,10 +163,18 @@ test("in a QChat turn, session create starts only an installed Claude, Codex, or
   const copilotHandoff = await cli(run, allowed.map(a => a === "claude" ? "copilot" : a), { env });
   assert.equal(copilotHandoff.code, EXIT.ok, copilotHandoff.err);
   assert.ok(fake.createBodies.some(b => b.provider === "copilot" && b.provider_options.start_args[0] === "-i" && b.provider_options.binary === undefined));
+  const agyHandoff = await cli(run, allowed.map(a => a === "claude" ? "antigravity" : a), { env });
+  assert.equal(agyHandoff.code, EXIT.ok, agyHandoff.err);
+  assert.ok(fake.createBodies.some(b => b.provider === "antigravity" && b.provider_options.start_args[0] === "-i" && b.provider_options.binary === undefined));
   const bin = mkdtempSync(join(tmpdir(), "kairos-qchat-codex-"));
   t.after(() => rmSync(bin, { recursive: true, force: true }));
   writeFileSync(join(bin, "codex"), "#!/bin/sh\n");
   chmodSync(join(bin, "codex"), 0o755);
+  writeFileSync(join(bin, "kimi"), "#!/bin/sh\n");
+  chmodSync(join(bin, "kimi"), 0o755);
+  const kimiHandoff = await cli(run, ["session", "create", "--support", fake.support, "--task", "01900000-0000-7000-8000-000000000001", "--provider", "kimi"], { env: { ...env, PATH: bin } });
+  assert.equal(kimiHandoff.code, EXIT.ok, kimiHandoff.err);
+  assert.ok(fake.createBodies.some(b => b.provider === "kimi" && b.provider_options.binary === join(bin, "kimi")));
   const before = fake.createBodies.length;
   const handoff = await cli(run, [...allowed.slice(0, 7), "codex", "--binary", "/opt/other", "--prompt", "Continue KAI-1"], { env: { ...env, PATH: bin } });
   const sent = fake.createBodies.slice(before)[0];

@@ -1,6 +1,6 @@
 // Text and JSON output for command results. A person reads the text; scripts
 // read `--json`, one object on stdout, and branch on the exit code (EXIT).
-import { CONNECTION_CODES, EXIT, type ExitCode, describeError } from "./errors.js";
+import { CONNECTION_CODES, EXIT, OWNER_CODES, type ExitCode, describeError, explainError, ownerVerb } from "./errors.js";
 import type { JournalEntry } from "./journal.js";
 import type { RunResult } from "./runner.js";
 
@@ -11,6 +11,7 @@ export function exitFor(result: Pick<RunResult, "status" | "response">): ExitCod
   if (result.status === "failed") return EXIT.failed;
   if (result.status === "pending") return EXIT.pending;
   const code = result.response && !result.response.ok ? result.response.error.code : "";
+  if (OWNER_CODES.has(code)) return EXIT.failed; // KAI-193 L6: the Mac that runs it is offline.
   return CONNECTION_CODES.has(code) ? EXIT.unavailable : EXIT.refused;
 }
 
@@ -51,8 +52,8 @@ export function printResult(io: Io, result: RunResult, json: boolean, summary: (
       ].join("\n") + "\n",
     );
   } else if (response && !response.ok) {
-    const verb = result.status === "failed" ? "failed" : "refused (nothing ran)";
-    io.err([`${result.type} ${verb}: ${describeError(response.error)}`, ...receiptLines(result)].join("\n") + "\n");
+    const verb = result.status === "failed" ? "failed" : OWNER_CODES.has(response.error.code) ? ownerVerb(response.error) : "refused (nothing ran)";
+    io.err([`${result.type} ${verb}: ${explainError(response.error)}`, ...receiptLines(result)].join("\n") + "\n");
   }
   return code;
 }

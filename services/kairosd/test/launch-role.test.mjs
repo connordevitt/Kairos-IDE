@@ -98,7 +98,8 @@ test("KAI-255: an owner's signed CLI lines replace Kairos's; structured output f
   const tools = () => ({ launchContract: async (_project, role) => ({ text, inlinedCharacters: 0, role, cli }) });
   const source = withDevelopmentContract(base, tools, { support: "/S", structuredOutput: () => on });
   const plain = (await source({ ...input })).text;
-  assert.deepEqual(plain.split("\n").slice(1, 8), kairosCliLines("engineering", "KAI-7"));
+  const expectedCli = kairosCliLines("engineering", "KAI-7");
+  assert.deepEqual(plain.split("\n").slice(1, 1 + expectedCli.length), expectedCli);
   assert.ok(!plain.includes("Supervising:") && !plain.includes("Structured output"));
   assert.ok((await source({ ...input, role: "orchestrator" })).text.includes("\nSupervising: `kairos session list --task KAI-7`"));
   on = true;

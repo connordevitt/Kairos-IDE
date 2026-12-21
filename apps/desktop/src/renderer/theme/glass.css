@@ -7,18 +7,18 @@
    Keep it cheap: no backdrop-filter, filter, text-shadow, or gradient here. A window-sized blur
    re-renders with every terminal write. What covers text is solid instead. */
 
-:root[data-background="glass"][data-glass-window="on"]:not([data-opaque="on"]) { background: transparent; }
-:root[data-background="glass"][data-glass-window="on"]:not([data-opaque="on"]) body { background: var(--fq-window); }
+:root:is([data-background="glass"], [data-style="glass"])[data-glass-window="on"]:not([data-opaque="on"]) { background: transparent; }
+:root:is([data-background="glass"], [data-style="glass"])[data-glass-window="on"]:not([data-opaque="on"]) body { background: var(--fq-window); }
 
 /* Base containers let the window layer through. */
-:root[data-background="glass"]:not([data-opaque="on"]) :is(
+:root:is([data-background="glass"], [data-style="glass"]):not([data-opaque="on"]) :is(
   .shell, .shell-content, .review-changes, .review-diff, .files-editor, .files-tree-panel, .dev-full, .viewer-doc-panel, .sv,
   .review-merge .cm-editor, .review-merge .cm-gutters, .files-editor-cm .cm-editor, .files-editor-cm .cm-gutters,
   .settings-page, .analytics-page, .schedule-page, .taskmap-page, .remote-sheet
 ) {
   background: transparent;
 }
-:root[data-background="glass"]:not([data-opaque="on"]) .dockview-theme-kairos {
+:root:is([data-background="glass"], [data-style="glass"]):not([data-opaque="on"]) .dockview-theme-kairos {
   --dv-group-view-background-color: transparent;
   --dv-activegroup-visiblepanel-tab-background-color: var(--fq-surface-2);
   --dv-inactivegroup-visiblepanel-tab-background-color: var(--fq-surface-2);
@@ -26,14 +26,14 @@
 }
 
 /* Pages over the workbench are clear too, so what they cover is not drawn. */
-:root[data-background="glass"]:not([data-opaque="on"]) .shell-content:has(
+:root:is([data-background="glass"], [data-style="glass"]):not([data-opaque="on"]) .shell-content:has(
   > :is(.settings-page, .analytics-page, .schedule-page, .taskmap-page, .remote-sheet)
 ) > :not(.settings-page, .analytics-page, .schedule-page, .taskmap-page, .remote-sheet) {
   visibility: hidden;
 }
 
 /* Floating panels and sticky bars cover text, so they are solid. */
-:root[data-background="glass"]:not([data-opaque="on"]) :is(
+:root:is([data-background="glass"], [data-style="glass"]):not([data-opaque="on"]) :is(
   .fq-menu, .fq-sheet, .cmd-palette, .usage-details, .tour-card, .tour-callout, .tour-arrow, .analytics-tooltip, .sch-popover,
   .rail-footer, .sch-ruler-row
 ) {

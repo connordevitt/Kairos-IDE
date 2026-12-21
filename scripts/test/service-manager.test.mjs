@@ -100,7 +100,7 @@ test("kairos-services runs its commands over systemd", async (t) => {
   mkdirSync(layout.rt, { recursive: true });
   const fake = fakeSystemd(unitsDir);
   const manager = { ...systemd, file: (unit, ctx) => systemd.file(unit, { ...ctx, unitsDir }), install: (unit, ctx) => systemd.install(unit, { ...ctx, unitsDir }), stop: (unit, ctx) => systemd.stop(unit, { ...ctx, unitsDir }), remove: (unit, ctx) => systemd.remove(unit, { ...ctx, unitsDir }) };
-  const system = { systemctl: fake.systemctl, kairos: () => ({ code: 0, out: '{"sessions":[]}' }), processes: () => "" };
+  const system = { systemctl: fake.systemctl, kairos: () => ({ code: 0, out: '{"sessions":[]}' }), commandLines: () => "" };
   const svc = services({ layout, labels: LABELS, system, manager });
   assert.deepEqual(svc.ensure().actions, { host: "wrote unit", coordinator: "wrote unit, bootstrapped" });
   assert.deepEqual([...fake.enabled], ["kairosd.service"]);
@@ -112,7 +112,7 @@ test("kairos-services runs its commands over systemd", async (t) => {
   assert.equal(svc.status().units.coordinator.rt, layout.rt);
   fake.running.set("kairos-pty.service", 7777);
   fake.limited.add("kairosd.service"); // A new install must also start it.
-  assert.match(svc.activate().host, /^deferred: host pid 7777/);
+  assert.match((await svc.activate()).host, /^deferred: host pid 7777/);
   assert.ok(!fake.calls.includes("stop kairos-pty.service"));
   assert.equal((await svc.remove()).refused, false);
   assert.equal(fake.running.size + fake.enabled.size, 0);

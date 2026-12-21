@@ -125,7 +125,7 @@ Master plan §7 exit gate: parity, concurrency, crash, backup/restore, unknown-f
   Scope: complete all nine API groups (Identity, Sessions, Terminal, State, Files, Workspaces, Context, Analytics, Remote stubs); schema versioning rules (minor adds fields, unknown fields ignored and preserved); freeze for v1. Modules: M4.
   Deps: 2.1, A1. Gate: B9; unknown-field preservation test suite.
 - **2.4. Backup, migration, and restore (P8).**
-  Scope: online backup API daily + pre-migration/pre-upgrade; retention 7 daily + 4 weekly + all pre-migration copies under size cap; restore with writers fenced + integrity_check + foreign_key_check + restore report. Modules: M5, M1.
+  Scope: online backup API, one daily copy only with `backups.enabled` on, pre-migration copies only until the migration passes (KAI-317, 2026-12-18; was 7 daily + 4 weekly + all pre-migration copies under size cap); restore with writers fenced + integrity_check + foreign_key_check + restore report. Modules: M5, M1.
   Deps: 2.2. Gate: restore drill passes; retention cap enforced (the 238-backup/8.9 GB anti-pattern is the test fixture).
 - **2.5. Operation journal and restart reconciliation.**
   Scope: record intent → act → record result → reconcile on restart for all filesystem/process/Git side effects; resume/compensate/preserve/require-human choices; ambiguous results stop for review. Modules: M1, M9.
@@ -217,7 +217,7 @@ Master plan §7 exit gate: benchmark suite gates CI; remote pairing/authorizatio
 Master plan §7 exit gate: §5.2 budgets measured green on Mac16,8; a signed, notarized build passes M13-C1, C2, C6, and C13.
 
 - **5.1. Retention sweeps and export drills.**
-  Scope: retention class enforcement (pinned/task/cache) at scale; export-then-delete toggle drill; cleanup.preview/cleanup.execute P9 full contract (archive refs, 7-day `.worktrees/.trash`, merged-only branch deletion, primary checkout refused). Modules: M7, M9.
+  Scope: retention class enforcement (pinned/task/cache) at scale; export-then-delete toggle drill; cleanup.preview/cleanup.execute P9 full contract (archive refs, finished tasks' worktrees removed at once or sent to the Mac Trash (KAI-317), merged-only branch deletion, primary checkout refused). Modules: M7, M9.
   Deps: Phase 4. Gate: no authored Markdown touched; preview/execute parity.
 - **5.2. Performance re-baseline on Mac16,8.**
   Scope: full §5.2 suite on Mac16,8; fixed overhead vs per-session growth recorded separately. Deps: A4, 4.4.

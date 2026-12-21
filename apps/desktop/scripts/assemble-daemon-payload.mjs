@@ -60,6 +60,7 @@ import { homedir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { placeKairosServices, placeReportFailure, runtimeDirPrelude, runtimeWrapper, SERVICES_WRAPPER, stageRuntime } from "../../../scripts/cli-runtime.mjs";
+import { fullVersion, repoVersion } from "../../../scripts/version.mjs";
 
 export { placeKairosServices };
 
@@ -464,7 +465,7 @@ export function sourceRevision(repo = repoRoot) {
 }
 
 /** The manifest version: the app version plus the source commit, so two builds of one version never share a runtime folder. */
-export const runtimeVersion = (version, commit) => `${version}+${commit.slice(0, 12)}`;
+export const runtimeVersion = fullVersion;
 
 export async function assembleRealRuntime({ version, out, platform = process.platform, arch = process.arch, identity = process.env.KAIROS_MAC_IDENTITY ?? "-", host, source = sourceRevision(), repo = repoRoot, log = console.error }) {
   if (platform !== process.platform || !["darwin", "linux"].includes(platform)) throw new Error(`the real runtime payload is built on macOS or Linux, for the same system; not for ${platform} on ${process.platform}`);
@@ -476,7 +477,7 @@ export async function assembleRealRuntime({ version, out, platform = process.pla
     const hostBinary = host ?? buildRustHost(platform, log);
     const rt = join(scratch, "rt");
     // `runtime` is unused with relocatable; entries are rewritten after hoisting.
-    stageRuntime({ repo, out: rt, commit: source.commit, node, host: hostBinary, relocatable: true });
+    stageRuntime({ repo, out: rt, commit: source.commit, version, node, host: hostBinary, relocatable: true });
     copyFileSync(join(scratch, "node-src", "node", "LICENSE"), join(rt, "node", "LICENSE"));
     const moved = hoistRuntime(rt, ["apps/cli", "services/kairosd", "services/kairos-term"]);
     rewriteEntries(rt, moved);
@@ -507,10 +508,9 @@ function parseArgs(argv) {
     const index = argv.indexOf(flag);
     return index >= 0 ? argv[index + 1] : undefined;
   };
-  const desktopPackage = JSON.parse(readFileSync(join(desktopDir, "package.json"), "utf8"));
   const payload = value("--payload") ?? "stub";
   if (!["stub", "real"].includes(payload)) throw new Error(`--payload must be stub or real, got ${payload}`);
-  return { payload, version: value("--version") ?? desktopPackage.version, out: value("--out") ?? join(desktopDir, "build", "daemon"), ptyHost: value("--pty-host") ?? process.env.KAIROS_PAYLOAD_PTY_HOST, host: value("--host") };
+  return { payload, version: value("--version") ?? repoVersion(repoRoot).version, out: value("--out") ?? join(desktopDir, "build", "daemon"), ptyHost: value("--pty-host") ?? process.env.KAIROS_PAYLOAD_PTY_HOST, host: value("--host") };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

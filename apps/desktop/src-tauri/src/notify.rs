@@ -7,12 +7,13 @@
 // - `notification_show { title, body, attention_id, agent_id, task_id }` shows one banner. The
 //   IDs ride in the notification's `extra`, so a click knows where to go.
 // - `notification_clicks { channel }` binds the channel clicks arrive on. A reload binds again;
-//   the last binding wins.
+//   the last binding of each window wins.
 //
 // Showing never touches focus (master plan M20). A click is the user's own act: it shows and
-// focuses the workbench window, then sends the IDs to the renderer, which opens the agent.
+// focuses the workbench window used last, then sends the IDs to its renderer, which opens the agent.
 // Plugin 2.8.1 reports a click on macOS (`tap`) only to notifications shown after a handler
 // exists, so `install` registers it before the window opens.
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -47,9 +48,20 @@ pub struct Click {
     pub task_id: Option<String>,
 }
 
-/// The channel clicks go to: the workbench's latest binding.
+/// The channels clicks go to: each workbench window's latest binding, by label (KAI-330).
 #[derive(Default)]
-pub struct Clicks(Mutex<Option<Channel<Click>>>);
+pub struct Clicks(Mutex<HashMap<String, Channel<Click>>>);
+
+impl Clicks {
+    fn bound(&self) -> std::sync::MutexGuard<'_, HashMap<String, Channel<Click>>> {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The window was destroyed.
+    pub fn closed(&self, label: &str) {
+        self.bound().remove(label);
+    }
+}
 
 fn invalid(message: impl Into<String>) -> IpcError {
     IpcError { code: E_INVALID, message: message.into() }
@@ -79,7 +91,7 @@ pub fn check(args: &ShowArgs) -> Result<(), IpcError> {
 }
 
 /// The click a banner's `extra` describes, or None when it carries no attention ID.
-pub fn click_from(extra: &std::collections::HashMap<String, serde_json::Value>) -> Option<Click> {
+pub fn click_from(extra: &HashMap<String, serde_json::Value>) -> Option<Click> {
     let text = |key: &str| extra.get(key).and_then(|v| v.as_str()).filter(|s| id_ok(s)).map(str::to_string);
     Some(Click { attention_id: text("attention_id")?, agent_id: text("agent_id"), task_id: text("task_id") })
 }
@@ -102,7 +114,7 @@ pub fn notification_show(webview: Webview, app: AppHandle, args: ShowArgs) -> Re
 #[tauri::command]
 pub fn notification_clicks(webview: Webview, clicks: tauri::State<'_, Clicks>, channel: Channel<Click>) -> Result<(), IpcError> {
     crate::lifecycle::check_caller(&webview)?;
-    *clicks.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(channel);
+    clicks.bound().insert(webview.label().to_string(), channel);
     Ok(())
 }
 
@@ -117,9 +129,10 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         let Some(click) = performed.notification().and_then(|n| click_from(n.extra())) else {
             return;
         };
-        crate::front::bring_workbench_forward(&handle);
-        let clicks = handle.state::<Clicks>();
-        let channel = clicks.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        let Some(label) = crate::front::bring_workbench_forward(&handle) else {
+            return;
+        };
+        let channel = handle.state::<Clicks>().bound().get(&label).cloned();
         if let Some(channel) = channel {
             let _ = channel.send(click);
         }
@@ -158,7 +171,7 @@ mod tests {
 
     #[test]
     fn a_click_carries_the_ids_the_banner_was_shown_with() {
-        let mut extra = std::collections::HashMap::new();
+        let mut extra = HashMap::new();
         extra.insert("attention_id".to_string(), serde_json::json!("0193a6f0-7c1e-7d2a-9b3c-4d5e6f708194"));
         extra.insert("agent_id".to_string(), serde_json::json!("0193a6f0-7c1e-7d2a-9b3c-4d5e6f708195"));
         extra.insert("task_id".to_string(), serde_json::Value::Null);

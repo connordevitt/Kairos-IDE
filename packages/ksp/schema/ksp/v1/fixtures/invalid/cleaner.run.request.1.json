@@ -1,0 +1,10 @@
+{
+  "type": "cleaner.run",
+  "direction": "request",
+  "body": {},
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/command_id",
+    "keyword": "required"
+  }
+}

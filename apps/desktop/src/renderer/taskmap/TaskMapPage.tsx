@@ -1,5 +1,5 @@
 // KAI-130: the task map, a page over the workbench (the larger pane) like
-// Settings (KAI-127). The queue rail's Tree · Board · Grid row opens it;
+// Settings (KAI-127). The queue rail's Tree · Board · Grid row opens it (Devices, KAI-307, is beside them on the page);
 // Escape, the back button, the same tab again, or any workbench action
 // (a mode, an agent) returns to the workbench. It is not a Dockview panel:
 // Supervise holds agents only (KAI-123), so a panel would switch the mode.
@@ -11,20 +11,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { joinDisplayParts } from "@kairos/domain/format-status";
 import type { KairosBridge } from "../bridge.js";
-import type { QueueTask } from "../api/tasks.js";
+import type { QueueAgent, QueueTask } from "../api/tasks.js";
+import { useThisDeviceLabel } from "../device-origin.js";
 import { useListState, useNow } from "../hooks.js";
 import type { ListModel } from "../load.js";
 import { requestReveal, tasksByKey } from "../development/context.js";
 import { developmentFor, useDevelopment } from "../development/model.js";
 import { IconSearch } from "../queue/icons.js";
+import { useLaunchDevices } from "../queue/LaunchDevices.js";
 import { taskHandle } from "../queue/queue-view.js";
 import { useQueueSelection } from "../queue/selection.js";
 import { leadAgent } from "../supervise/model.js";
 import type { WorkbenchIntents } from "../workbench/intents.js";
 import { Board } from "./Board.js";
 import { DependencyTree } from "./DependencyTree.js";
+import { DeviceBoard } from "./DeviceBoard.js";
 import { GridList } from "./GridList.js";
-import { boardColumns, gridGroups, openPrerequisites, readPrefs, savePrefs, TASK_MAP_HINTS, TASK_MAP_LABELS, TASK_MAP_TITLES, TASK_MAP_VIEWS, treeGraph, type MapScope, type TaskMapPrefs, type TaskMapView } from "./model.js";
+import { boardColumns, deviceColumns, gridGroups, mapTasks, openPrerequisites, readPrefs, savePrefs, TASK_MAP_HINTS, TASK_MAP_LABELS, TASK_MAP_TITLES, TASK_MAP_VIEWS, treeGraph, type MapScope, type TaskMapPrefs, type TaskMapView } from "./model.js";
 import { IconFlowDown, IconFlowRight, VIEW_ICONS } from "./parts.js";
 import type { Orientation } from "./tree-layout.js";
 
@@ -56,6 +59,11 @@ export function TaskMapPage(props: { bridge: KairosBridge; model: ListModel; int
   const graph = useMemo(() => treeGraph(state.tasks, state.closedTasks, dependencies, prefs.scope), [state.tasks, state.closedTasks, dependencies, prefs.scope]);
   const columns = useMemo(() => boardColumns(state.tasks, state.closedTasks, query), [state.tasks, state.closedTasks, query]);
   const groups = useMemo(() => gridGroups(state.tasks, state.closedTasks, prefs.scope, query), [state.tasks, state.closedTasks, prefs.scope, query]);
+  // KAI-307: launch.devices is read once, when the view opens; agents carry their own device.
+  const thisMac = useThisDeviceLabel();
+  const { state: known } = useLaunchDevices(bridge, view === "devices");
+  const devices = useMemo(() => view !== "devices" ? [] : deviceColumns(mapTasks(state.tasks, state.closedTasks, prefs.scope), known.devices, thisMac, query, now),
+    [view, state.tasks, state.closedTasks, prefs.scope, known.devices, thisMac, query, now]);
 
   // Selection: the rail's selected task, or the one picked here until the rail's changes again.
   const rail = useQueueSelection();
@@ -67,8 +75,8 @@ export function TaskMapPage(props: { bridge: KairosBridge; model: ListModel; int
     // The rail shows the task too (its tab, selected, scrolled to), where its actions are.
     if (task !== null && typeof task.key === "string" && task.key !== "") requestReveal(task.key);
   }, [railTaskId]);
-  const open = useCallback((task: QueueTask) => {
-    const lead = leadAgent(task.agents ?? []);
+  const open = useCallback((task: QueueTask, agents: readonly QueueAgent[] = task.agents ?? []) => {
+    const lead = leadAgent(agents);
     if (lead !== null) intents.openAgent(lead.agent_id);
     else intents.openDocument({ kind: "task", task_id: task.task_id }, "plan.md", `${taskHandle(task)} plan`);
   }, [intents]);
@@ -94,6 +102,7 @@ export function TaskMapPage(props: { bridge: KairosBridge; model: ListModel; int
   const counts = view === "tree"
     ? joinDisplayParts([`${graph.tasks.length} task${graph.tasks.length === 1 ? "" : "s"}`, `${graph.edges.length} dependenc${graph.edges.length === 1 ? "y" : "ies"}`])
     : view === "board" ? `${columns.reduce((n, c) => n + c.tasks.length, 0)} tasks`
+    : view === "devices" ? joinDisplayParts([`${devices.filter((d) => d.kind !== "none").length} device${devices.filter((d) => d.kind !== "none").length === 1 ? "" : "s"}`, `${groups.reduce((n, g) => n + g.tasks.length, 0)} tasks`])
     : `${groups.reduce((n, g) => n + g.tasks.length, 0)} tasks`;
   const scopeChoices: { value: MapScope; label: string; title: string }[] = [
     { value: "open", label: "Open", title: "Only open tasks: Backlog, In progress, QA" },
@@ -155,6 +164,7 @@ export function TaskMapPage(props: { bridge: KairosBridge; model: ListModel; int
           {!processOn && intents.openDevelopment !== undefined ? <button type="button" className="fq-link" onClick={() => intents.openDevelopment?.()}>Open Process</button> : null}
         </div>
       ) : null}
+      {view === "devices" && known.phase === "failed" ? <div className="tm-note" role="note">{known.note}, so only devices with tasks are shown.</div> : null}
       <div className="taskmap-body">
         {project === null ? <div className="pane-empty">Choose a project in the queue.</div>
           : state.phase === "loading" && state.tasks.length === 0 ? <div className="pane-empty">Loading…</div>
@@ -165,6 +175,9 @@ export function TaskMapPage(props: { bridge: KairosBridge; model: ListModel; int
           ) : view === "board" ? (
             <Board bridge={bridge} model={model} columns={columns} closedState={closedState} blocked={blocked} selectedId={selectedId} now={now} stale={state.stale}
               onSelect={select} onOpen={open} onRetryClosed={() => void model.expandClosed()} onMessage={setMessage} />
+          ) : view === "devices" ? (
+            <DeviceBoard columns={devices} blocked={blocked} selectedId={selectedId} now={now} filtered={query.trim() !== ""} onSelect={select} onOpen={open}
+              closedNote={prefs.scope !== "all" ? null : closedState === "loading" ? "Loading completed tasks…" : typeof closedState === "object" ? closedState.error : null} />
           ) : (
             groups.length === 0 ? <div className="pane-empty">{query.trim() !== "" ? `No tasks match “${query.trim()}”.` : prefs.scope === "open" ? "No open tasks." : "No tasks yet."}</div>
               : <GridList groups={groups} blocked={blocked} selectedId={selectedId} now={now} onSelect={select} onOpen={open}

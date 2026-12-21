@@ -1,18 +1,28 @@
-// KAI-176: the phone terminal's colors, followed live. The terminal (TerminalView's follow
-// mode), the prompt line inside it, and the Settings › Terminal sample all use followTheme:
-// "Match Kairos" for the app's light or dark mode, so a change under Settings › Appearance
-// (or iOS switching modes, under System) recolors all three at once.
+// KAI-176 / KAI-161: the phone terminal's colors, followed live. Reads the shared (or separate
+// phone) TerminalAppearance (theme, color overrides) over the current app tokens, so changing
+// Settings > Appearance or Settings > Terminal on either Mac (when synced) or phone recolors
+// the terminal, its prompt line, and the Settings preview at once.
 import { useSyncExternalStore, type CSSProperties } from "react";
-import { followTheme, watchAppTheme, type TerminalTheme } from "../terminal-appearance.js";
+import { onAppearanceChange, readAppTokens, readAppearance, resolveTheme, watchAppTheme, type TerminalTheme } from "../terminal-appearance.js";
+
+let cached: { key: string; theme: TerminalTheme } | null = null;
+
+function currentTheme(): TerminalTheme {
+  const appearance = readAppearance();
+  const tokens = readAppTokens();
+  const key = `${JSON.stringify(appearance)}|${tokens.bg}|${tokens.text}|${tokens.accent}`;
+  if (cached?.key !== key) cached = { key, theme: resolveTheme(appearance, tokens) };
+  return cached.theme;
+}
 
 const subscribe = (notify: () => void) => {
   const watch = watchAppTheme(notify);
-  return () => watch.dispose();
+  const appearance = onAppearanceChange(notify);
+  return () => { watch.dispose(); appearance.dispose(); };
 };
-const snapshot = () => followTheme();
 
 export function useTerminalTheme(): TerminalTheme {
-  return useSyncExternalStore(subscribe, snapshot, snapshot);
+  return useSyncExternalStore(subscribe, currentTheme, currentTheme);
 }
 
 /** The custom properties mobile.css reads for the terminal's background, text, and dim text. */

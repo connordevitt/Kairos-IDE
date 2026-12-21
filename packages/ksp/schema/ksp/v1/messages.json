@@ -216,6 +216,26 @@
       "remote_access": null
     },
     {
+      "type": "project.repositories",
+      "variant": null,
+      "group": "Identity",
+      "kind": "req",
+      "class": "Query",
+      "roles": [
+        "desktop",
+        "cli"
+      ],
+      "hook_tokens": [],
+      "since_minor": 0,
+      "capability": null,
+      "core": false,
+      "phase": "KAI-327",
+      "request": "project-setup.schema.json#/$defs/project.repositories.request",
+      "response": "project-setup.schema.json#/$defs/project.repositories.response",
+      "event": null,
+      "remote_access": "observe"
+    },
+    {
       "type": "project.discover",
       "variant": null,
       "group": "Identity",
@@ -1076,7 +1096,8 @@
       "request": "context.schema.json#/$defs/settings.get.request",
       "response": "context.schema.json#/$defs/settings.get.response",
       "event": null,
-      "remote_access": "observe"
+      "remote_access": "observe",
+      "peer": true
     },
     {
       "type": "settings.update",
@@ -1096,7 +1117,161 @@
       "request": "context.schema.json#/$defs/settings.update.request",
       "response": "context.schema.json#/$defs/settings.update.response",
       "event": null,
+      "remote_access": "operate",
+      "peer": true
+    },
+    {
+      "type": "cleaner.run",
+      "variant": null,
+      "group": "Context",
+      "kind": "req",
+      "class": "Mutation",
+      "roles": [
+        "desktop",
+        "cli"
+      ],
+      "hook_tokens": [],
+      "since_minor": 0,
+      "capability": null,
+      "core": false,
+      "phase": "KAI-295",
+      "request": "context.schema.json#/$defs/cleaner.run.request",
+      "response": "context.schema.json#/$defs/cleaner.run.response",
+      "event": null,
+      "remote_access": null
+    },
+    {
+      "type": "cleaner.report",
+      "variant": null,
+      "group": "Context",
+      "kind": "req",
+      "class": "Query",
+      "roles": [
+        "desktop",
+        "cli"
+      ],
+      "hook_tokens": [],
+      "since_minor": 0,
+      "capability": null,
+      "core": false,
+      "phase": "KAI-295",
+      "request": "context.schema.json#/$defs/cleaner.report.request",
+      "response": "context.schema.json#/$defs/cleaner.report.response",
+      "event": null,
+      "remote_access": null
+    },
+    {
+      "type": "cleaner.decide",
+      "variant": null,
+      "group": "Context",
+      "kind": "req",
+      "class": "Mutation",
+      "roles": [
+        "desktop",
+        "cli"
+      ],
+      "hook_tokens": [],
+      "since_minor": 0,
+      "capability": null,
+      "core": false,
+      "phase": "KAI-295",
+      "request": "context.schema.json#/$defs/cleaner.decide.request",
+      "response": "context.schema.json#/$defs/cleaner.decide.response",
+      "event": null,
+      "remote_access": null
+    },
+    {
+      "type": "settings.changed",
+      "variant": null,
+      "group": "Context",
+      "kind": "evt",
+      "class": "Event",
+      "roles": [],
+      "hook_tokens": [],
+      "since_minor": 0,
+      "capability": "event.push",
+      "core": false,
+      "phase": "KAI-161",
+      "request": null,
+      "response": null,
+      "event": "context.schema.json#/$defs/settings.changed.event",
+      "direction": "to_client",
+      "remote_access": "observe"
+    },
+    {
+      "type": "settings.device.get",
+      "variant": null,
+      "group": "Context",
+      "kind": "req",
+      "class": "Query",
+      "roles": [
+        "desktop",
+        "cli"
+      ],
+      "hook_tokens": [],
+      "since_minor": 0,
+      "capability": null,
+      "core": false,
+      "phase": "KAI-306",
+      "request": "context.schema.json#/$defs/settings.device.get.request",
+      "response": "context.schema.json#/$defs/settings.device.get.response",
+      "event": null,
       "remote_access": "operate"
+    },
+    {
+      "type": "settings.device.update",
+      "variant": null,
+      "group": "Context",
+      "kind": "req",
+      "class": "Mutation",
+      "roles": [
+        "desktop",
+        "cli"
+      ],
+      "hook_tokens": [],
+      "since_minor": 0,
+      "capability": null,
+      "core": false,
+      "phase": "KAI-306",
+      "request": "context.schema.json#/$defs/settings.device.update.request",
+      "response": "context.schema.json#/$defs/settings.device.update.response",
+      "event": null,
+      "remote_access": "operate"
+    },
+    {
+      "type": "settings.device.report",
+      "variant": null,
+      "group": "Context",
+      "kind": "req",
+      "class": "Mutation",
+      "roles": [],
+      "hook_tokens": [],
+      "since_minor": 0,
+      "capability": null,
+      "core": false,
+      "phase": "KAI-306",
+      "request": "context.schema.json#/$defs/settings.device.report.request",
+      "response": "context.schema.json#/$defs/settings.device.report.response",
+      "event": null,
+      "remote_access": "observe"
+    },
+    {
+      "type": "settings.device.changed",
+      "variant": null,
+      "group": "Context",
+      "kind": "evt",
+      "class": "Event",
+      "roles": [],
+      "hook_tokens": [],
+      "since_minor": 0,
+      "capability": "event.push",
+      "core": false,
+      "phase": "KAI-306",
+      "request": null,
+      "response": null,
+      "event": "context.schema.json#/$defs/settings.device.changed.event",
+      "direction": "to_client",
+      "remote_access": "observe"
     },
     {
       "type": "prompt.record",
@@ -1515,6 +1690,86 @@
       "phase": "KAI-190",
       "request": "remote.schema.json#/$defs/launch.devices.request",
       "response": "remote.schema.json#/$defs/launch.devices.response",
+      "event": null,
+      "remote_access": null
+    },
+    {
+      "type": "node.status",
+      "variant": null,
+      "group": "Remote",
+      "kind": "req",
+      "class": "Query",
+      "roles": [
+        "desktop",
+        "cli"
+      ],
+      "hook_tokens": [],
+      "since_minor": 0,
+      "capability": null,
+      "core": false,
+      "phase": "KAI-191",
+      "request": "remote.schema.json#/$defs/node.status.request",
+      "response": "remote.schema.json#/$defs/node.status.response",
+      "event": null,
+      "remote_access": null
+    },
+    {
+      "type": "node.accounts",
+      "variant": null,
+      "group": "Remote",
+      "kind": "req",
+      "class": "Query",
+      "roles": [
+        "desktop",
+        "cli"
+      ],
+      "hook_tokens": [],
+      "since_minor": 0,
+      "capability": null,
+      "core": false,
+      "phase": "KAI-306",
+      "request": "remote.schema.json#/$defs/node.accounts.request",
+      "response": "remote.schema.json#/$defs/node.accounts.response",
+      "event": null,
+      "remote_access": null
+    },
+    {
+      "type": "node.screen.open",
+      "variant": null,
+      "group": "Remote",
+      "kind": "req",
+      "class": "Mutation",
+      "roles": [
+        "desktop",
+        "cli"
+      ],
+      "hook_tokens": [],
+      "since_minor": 0,
+      "capability": null,
+      "core": false,
+      "phase": "KAI-191",
+      "request": "remote.schema.json#/$defs/node.screen.open.request",
+      "response": "remote.schema.json#/$defs/node.screen.open.response",
+      "event": null,
+      "remote_access": null
+    },
+    {
+      "type": "node.link",
+      "variant": null,
+      "group": "Remote",
+      "kind": "req",
+      "class": "Mutation",
+      "roles": [
+        "desktop",
+        "cli"
+      ],
+      "hook_tokens": [],
+      "since_minor": 0,
+      "capability": null,
+      "core": false,
+      "phase": "KAI-191",
+      "request": "remote.schema.json#/$defs/node.link.request",
+      "response": "remote.schema.json#/$defs/node.link.response",
       "event": null,
       "remote_access": null
     },
@@ -2184,7 +2439,7 @@
       "request": "reports.schema.json#/$defs/report.generate.request",
       "response": "reports.schema.json#/$defs/report.generate.response",
       "event": null,
-      "remote_access": null
+      "remote_access": "operate"
     },
     {
       "type": "report.cancel",
@@ -2204,7 +2459,7 @@
       "request": "reports.schema.json#/$defs/report.cancel.request",
       "response": "reports.schema.json#/$defs/report.cancel.response",
       "event": null,
-      "remote_access": null
+      "remote_access": "operate"
     },
     {
       "type": "report.mark_read",
@@ -2224,7 +2479,7 @@
       "request": "reports.schema.json#/$defs/report.mark_read.request",
       "response": "reports.schema.json#/$defs/report.mark_read.response",
       "event": null,
-      "remote_access": null
+      "remote_access": "operate"
     },
     {
       "type": "report.list",
@@ -2244,7 +2499,7 @@
       "request": "reports.schema.json#/$defs/report.list.request",
       "response": "reports.schema.json#/$defs/report.list.response",
       "event": null,
-      "remote_access": null
+      "remote_access": "observe"
     },
     {
       "type": "report.get",
@@ -2264,7 +2519,7 @@
       "request": "reports.schema.json#/$defs/report.get.request",
       "response": "reports.schema.json#/$defs/report.get.response",
       "event": null,
-      "remote_access": null
+      "remote_access": "observe"
     },
     {
       "type": "report.schedule_set",
@@ -2284,7 +2539,7 @@
       "request": "reports.schema.json#/$defs/report.schedule_set.request",
       "response": "reports.schema.json#/$defs/report.schedule_set.response",
       "event": null,
-      "remote_access": null
+      "remote_access": "operate"
     },
     {
       "type": "report.schedule_delete",
@@ -2304,7 +2559,7 @@
       "request": "reports.schema.json#/$defs/report.schedule_delete.request",
       "response": "reports.schema.json#/$defs/report.schedule_delete.response",
       "event": null,
-      "remote_access": null
+      "remote_access": "operate"
     },
     {
       "type": "report.schedules",
@@ -2324,7 +2579,7 @@
       "request": "reports.schema.json#/$defs/report.schedules.request",
       "response": "reports.schema.json#/$defs/report.schedules.response",
       "event": null,
-      "remote_access": null
+      "remote_access": "observe"
     },
     {
       "type": "schedule.list",
@@ -2525,7 +2780,7 @@
       "request": "install.schema.json#/$defs/install.status.request",
       "response": "install.schema.json#/$defs/install.status.response",
       "event": null,
-      "remote_access": null
+      "remote_access": "observe"
     },
     {
       "type": "install.drain",
@@ -2545,7 +2800,7 @@
       "request": "install.schema.json#/$defs/install.drain.request",
       "response": "install.schema.json#/$defs/install.drain.response",
       "event": null,
-      "remote_access": null
+      "remote_access": "operate"
     },
     {
       "type": "qchat.get",
@@ -3328,7 +3583,8 @@
       "request": "sync.schema.json#/$defs/sync.status.request",
       "response": "sync.schema.json#/$defs/sync.status.response",
       "event": null,
-      "remote_access": null
+      "remote_access": null,
+      "peer": true
     },
     {
       "type": "sync.catalog",
@@ -3553,6 +3809,25 @@
       "remote_access": null
     },
     {
+      "type": "peer.link_setup",
+      "variant": null,
+      "group": "Peer",
+      "kind": "req",
+      "class": "Mutation",
+      "roles": [
+        "cli"
+      ],
+      "hook_tokens": [],
+      "since_minor": 0,
+      "capability": null,
+      "core": false,
+      "phase": "KAI-191",
+      "request": "peer.schema.json#/$defs/peer.link_setup.request",
+      "response": "peer.schema.json#/$defs/peer.link_setup.response",
+      "event": null,
+      "remote_access": null
+    },
+    {
       "type": "peer.state",
       "variant": null,
       "group": "Peer",
@@ -3689,6 +3964,272 @@
       "phase": "KAI-193",
       "request": "owner.schema.json#/$defs/owner.request.request",
       "response": "owner.schema.json#/$defs/owner.request.response",
+      "event": null,
+      "remote_access": null
+    },
+    {
+      "type": "vault.status",
+      "variant": null,
+      "group": "Vault",
+      "kind": "req",
+      "class": "Query",
+      "roles": [
+        "desktop",
+        "cli",
+        "hook"
+      ],
+      "hook_tokens": [
+        "report"
+      ],
+      "since_minor": 0,
+      "capability": null,
+      "core": false,
+      "phase": "KAI-298",
+      "request": "vault.schema.json#/$defs/vault.status.request",
+      "response": "vault.schema.json#/$defs/vault.status.response",
+      "event": null,
+      "remote_access": null
+    },
+    {
+      "type": "vault.list",
+      "variant": null,
+      "group": "Vault",
+      "kind": "req",
+      "class": "Query",
+      "roles": [
+        "desktop",
+        "cli",
+        "hook"
+      ],
+      "hook_tokens": [
+        "report"
+      ],
+      "since_minor": 0,
+      "capability": null,
+      "core": false,
+      "phase": "KAI-298",
+      "request": "vault.schema.json#/$defs/vault.list.request",
+      "response": "vault.schema.json#/$defs/vault.list.response",
+      "event": null,
+      "remote_access": null
+    },
+    {
+      "type": "vault.set",
+      "variant": null,
+      "group": "Vault",
+      "kind": "req",
+      "class": "Mutation",
+      "roles": [
+        "desktop"
+      ],
+      "hook_tokens": [],
+      "since_minor": 0,
+      "capability": null,
+      "core": false,
+      "phase": "KAI-298",
+      "request": "vault.schema.json#/$defs/vault.set.request",
+      "response": "vault.schema.json#/$defs/vault.set.response",
+      "event": null,
+      "remote_access": null
+    },
+    {
+      "type": "vault.delete",
+      "variant": null,
+      "group": "Vault",
+      "kind": "req",
+      "class": "Mutation",
+      "roles": [
+        "desktop"
+      ],
+      "hook_tokens": [],
+      "since_minor": 0,
+      "capability": null,
+      "core": false,
+      "phase": "KAI-298",
+      "request": "vault.schema.json#/$defs/vault.delete.request",
+      "response": "vault.schema.json#/$defs/vault.delete.response",
+      "event": null,
+      "remote_access": null
+    },
+    {
+      "type": "vault.reveal",
+      "variant": null,
+      "group": "Vault",
+      "kind": "req",
+      "class": "Query",
+      "roles": [
+        "desktop"
+      ],
+      "hook_tokens": [],
+      "since_minor": 0,
+      "capability": null,
+      "core": false,
+      "phase": "KAI-298",
+      "request": "vault.schema.json#/$defs/vault.reveal.request",
+      "response": "vault.schema.json#/$defs/vault.reveal.response",
+      "event": null,
+      "remote_access": null
+    },
+    {
+      "type": "vault.import_env",
+      "variant": null,
+      "group": "Vault",
+      "kind": "req",
+      "class": "Mutation",
+      "roles": [
+        "desktop"
+      ],
+      "hook_tokens": [],
+      "since_minor": 0,
+      "capability": null,
+      "core": false,
+      "phase": "KAI-298",
+      "request": "vault.schema.json#/$defs/vault.import_env.request",
+      "response": "vault.schema.json#/$defs/vault.import_env.response",
+      "event": null,
+      "remote_access": null
+    },
+    {
+      "type": "vault.configure",
+      "variant": null,
+      "group": "Vault",
+      "kind": "req",
+      "class": "Mutation",
+      "roles": [
+        "desktop"
+      ],
+      "hook_tokens": [],
+      "since_minor": 0,
+      "capability": null,
+      "core": false,
+      "phase": "KAI-298",
+      "request": "vault.schema.json#/$defs/vault.configure.request",
+      "response": "vault.schema.json#/$defs/vault.configure.response",
+      "event": null,
+      "remote_access": null
+    },
+    {
+      "type": "vault.unlock",
+      "variant": null,
+      "group": "Vault",
+      "kind": "req",
+      "class": "Mutation",
+      "roles": [
+        "desktop",
+        "cli"
+      ],
+      "hook_tokens": [],
+      "since_minor": 0,
+      "capability": null,
+      "core": false,
+      "phase": "KAI-298",
+      "request": "vault.schema.json#/$defs/vault.unlock.request",
+      "response": "vault.schema.json#/$defs/vault.unlock.response",
+      "event": null,
+      "remote_access": null
+    },
+    {
+      "type": "vault.lock",
+      "variant": null,
+      "group": "Vault",
+      "kind": "req",
+      "class": "Mutation",
+      "roles": [
+        "desktop",
+        "cli"
+      ],
+      "hook_tokens": [],
+      "since_minor": 0,
+      "capability": null,
+      "core": false,
+      "phase": "KAI-298",
+      "request": "vault.schema.json#/$defs/vault.lock.request",
+      "response": "vault.schema.json#/$defs/vault.lock.response",
+      "event": null,
+      "remote_access": null
+    },
+    {
+      "type": "vault.exec",
+      "variant": null,
+      "group": "Vault",
+      "kind": "req",
+      "class": "Query",
+      "roles": [
+        "desktop",
+        "cli",
+        "hook"
+      ],
+      "hook_tokens": [
+        "report"
+      ],
+      "since_minor": 0,
+      "capability": null,
+      "core": false,
+      "phase": "KAI-298",
+      "request": "vault.schema.json#/$defs/vault.exec.request",
+      "response": "vault.schema.json#/$defs/vault.exec.response",
+      "event": null,
+      "remote_access": null
+    },
+    {
+      "type": "vault.request",
+      "variant": null,
+      "group": "Vault",
+      "kind": "req",
+      "class": "Mutation",
+      "roles": [
+        "desktop",
+        "cli",
+        "hook"
+      ],
+      "hook_tokens": [
+        "report"
+      ],
+      "since_minor": 0,
+      "capability": null,
+      "core": false,
+      "phase": "KAI-298",
+      "request": "vault.schema.json#/$defs/vault.request.request",
+      "response": "vault.schema.json#/$defs/vault.request.response",
+      "event": null,
+      "remote_access": null
+    },
+    {
+      "type": "vault.dismiss_request",
+      "variant": null,
+      "group": "Vault",
+      "kind": "req",
+      "class": "Mutation",
+      "roles": [
+        "desktop"
+      ],
+      "hook_tokens": [],
+      "since_minor": 0,
+      "capability": null,
+      "core": false,
+      "phase": "KAI-298",
+      "request": "vault.schema.json#/$defs/vault.dismiss_request.request",
+      "response": "vault.schema.json#/$defs/vault.dismiss_request.response",
+      "event": null,
+      "remote_access": null
+    },
+    {
+      "type": "vault.audit",
+      "variant": null,
+      "group": "Vault",
+      "kind": "req",
+      "class": "Query",
+      "roles": [
+        "desktop",
+        "cli"
+      ],
+      "hook_tokens": [],
+      "since_minor": 0,
+      "capability": null,
+      "core": false,
+      "phase": "KAI-298",
+      "request": "vault.schema.json#/$defs/vault.audit.request",
+      "response": "vault.schema.json#/$defs/vault.audit.response",
       "event": null,
       "remote_access": null
     }

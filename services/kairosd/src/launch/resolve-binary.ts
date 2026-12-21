@@ -5,6 +5,7 @@
 // login shell's command table. The answer is always an absolute path to an executable file, never
 // an alias or shell function (KAI-026 wrapper warning, M11). Supersedes KAI-075's "the app does
 // not resolve PATH" for launches that omit the binary; an explicit absolute binary still wins.
+import { LINUX_CLI_INSTALL } from "@kairos/domain/cli-install";
 import { spawnSync } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
@@ -119,17 +120,27 @@ export function resolveBinary(name: string, env: Record<string, string | undefin
   return found !== null && executable(found) ? found : null;
 }
 
-const INSTALL_HINT: Record<string, string> = {
-  copilot: "Install GitHub Copilot CLI and run copilot login once in a terminal, then launch again.",
-  codex: "Install the Codex CLI and run codex login once in a terminal, then launch again.",
-  kimi: "Install Kimi Code and run kimi login once in a terminal, then launch again.",
-  claude: "Install Claude Code and run claude once in a terminal to sign in, then launch again.",
-  gemini: "Install Gemini CLI (npm install -g @google/gemini-cli) and run gemini once in a terminal to sign in, then launch again.",
-  antigravity: "Install Antigravity CLI (brew install --cask antigravity-cli), sign in to Antigravity from Kairos's walkthrough, then launch again.",
+/** `how` is " (<command>)" on Linux, where each vendor has its own installer, and empty elsewhere. */
+const INSTALL_HINT: Record<string, (how: string) => string> = {
+  copilot: (how) => `Install GitHub Copilot CLI${how} and run copilot login once in a terminal, then launch again.`,
+  codex: (how) => `Install the Codex CLI${how} and run codex login once in a terminal, then launch again.`,
+  kimi: (how) => `Install Kimi Code${how} and run kimi login once in a terminal, then launch again.`,
+  claude: (how) => `Install Claude Code${how} and run claude once in a terminal to sign in, then launch again.`,
+  gemini: () => "Install Gemini CLI (npm install -g @google/gemini-cli) and run gemini once in a terminal to sign in, then launch again.",
+  antigravity: (how) => `Install Antigravity CLI${how || " (brew install --cask antigravity-cli)"}, sign in to Antigravity from Kairos's walkthrough, then launch again.`,
 };
+
+/** What to do about a missing provider CLI on this system, or undefined for a program Kairos does not know. */
+export function installHint(name: string, platform: NodeJS.Platform = process.platform): string | undefined {
+  const command = platform === "linux" ? LINUX_CLI_INSTALL[name] : undefined;
+  return INSTALL_HINT[name]?.(command === undefined ? "" : ` (${command})`);
+}
 
 /** A provider whose program has another name. */
 const PROGRAM: Record<string, string> = { antigravity: "agy" };
+
+/** The CLI executable name for a provider id (e.g. `antigravity` -> `agy`). */
+export const providerProgram = (provider: string): string => PROGRAM[provider] ?? provider;
 
 /** The binary a launch uses: the explicit absolute one, else the installed CLI, else a clear refusal. */
 export function providerBinary(provider: string, given: unknown, env: Record<string, string | undefined>, shell?: ShellLookup, systemDirs?: readonly string[]): string {
@@ -137,8 +148,8 @@ export function providerBinary(provider: string, given: unknown, env: Record<str
     if (typeof given !== "string" || !isAbsolute(given)) throw new Error(`provider_options.binary must be the resolved absolute ${provider} binary, never a shell function`);
     return given;
   }
-  const found = resolveBinary(PROGRAM[provider] ?? provider, env, shell, systemDirs);
-  if (found === null) throw new Error(`${provider} is not installed on ${THIS_COMPUTER}. ${INSTALL_HINT[provider] ?? ""}`.trim());
+  const found = resolveBinary(providerProgram(provider), env, shell, systemDirs);
+  if (found === null) throw new Error(`${provider} is not installed on ${THIS_COMPUTER}. ${installHint(provider) ?? ""}`.trim());
   return found;
 }
 
@@ -147,6 +158,6 @@ export function resolveGenericArgv(argv: readonly string[], env: Record<string, 
   const [program, ...rest] = argv;
   if (program === undefined || program.includes("/") || (process.platform === "win32" && program.includes("\\")) || !NAME.test(program)) return [...argv];
   const found = resolveBinary(program, env, shell, systemDirs);
-  if (found === null) throw new Error(`${program} is not installed on ${THIS_COMPUTER}. ${INSTALL_HINT[program] ?? "Install it, then launch again."}`.trim());
+  if (found === null) throw new Error(`${program} is not installed on ${THIS_COMPUTER}. ${installHint(program) ?? "Install it, then launch again."}`.trim());
   return [found, ...rest];
 }

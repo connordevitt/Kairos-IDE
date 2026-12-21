@@ -1,0 +1,9 @@
+{
+  "type": "node.screen.open",
+  "direction": "response",
+  "body": {
+    "url": "vnc://127.0.0.1:52291",
+    "local_port": 52291,
+    "reused": false
+  }
+}

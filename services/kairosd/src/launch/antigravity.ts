@@ -4,6 +4,7 @@ import { realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { antigravityAdapter, inspectHookClient, type HookClientFacts } from "@kairos/providers";
+import { antigravitySignIn } from "./antigravity-sign-in.js";
 import { installHookClient, probeRun } from "./codex.js";
 import type { ProviderBinding } from "./pipeline.js";
 import { providerBinary } from "./resolve-binary.js";
@@ -36,7 +37,8 @@ export function antigravityBinding(options: AntigravityBindingOptions): Provider
       // No installed client: status reports are off for this launch, never a failed launch (M3).
       options.trace?.("launch.antigravity_status_off", { problem: (error as Error).message.slice(0, 200) });
     }
-    return { entry: probe.entry, version: probe.version, provider_home: antigravityHome(options.env),
+    const signIn = Object.entries(antigravitySignIn(options.env)).map(([name, literal]) => [name, { literal }] as const);
+    return { entry: probe.entry, version: probe.version, provider_home: antigravityHome(options.env), env: Object.fromEntries(signIn),
       request: { binary, runtime_version: probe.version, hook_client: client, tmp_roots: [realpathSync(options.env["TMPDIR"] ?? tmpdir())] } };
   } };
 }

@@ -40,3 +40,30 @@ test("readDevices: runs status --json with the binary's env; failures become fix
   await assert.rejects(readDevices(BREW, fakeRunner({ "status --json": exit(1, "failed to connect to local tailscaled") }).runner), (e) => e instanceof RemoteError && e.code === "E_TAILSCALE_STOPPED");
   assert.throws(() => parseDevices("not json"), (e) => e instanceof RemoteError);
 });
+
+// KAI-191: the control plane's flag goes stale for a machine shared from another tailnet. Measured
+// 2026-12-17: Online false, LastSeen 46 min old, and a handshake 16 s old with traffic flowing.
+const NOW = Date.parse("2026-12-17T20:55:50Z");
+const shared = (fields) => {
+  const status = JSON.parse(fixture("status-peers.json"));
+  status.Peer["nodekey:shared"] = { ID: "nShared1CNTRL", HostName: "Shared MacBook Pro", DNSName: "shared.other-tailnet.ts.net.", OS: "macOS", UserID: 2000000000000002, Online: false, LastSeen: "2026-12-17T20:09:03.1Z", ...fields };
+  return parseDevices(JSON.stringify(status), NOW).devices.find((d) => d.id === "nShared1CNTRL");
+};
+
+test("parseDevices: a live WireGuard session beats a stale offline flag", () => {
+  const live = shared({ LastHandshake: "2026-12-17T15:55:34.331822-05:00" });
+  assert.deepEqual([live.online, live.lastSeen, live.foreign], [true, null, true]);
+  for (const LastHandshake of ["2026-12-17T20:52:49Z", "0001-01-01T00:00:00Z", "not a time", undefined]) {
+    const idle = shared({ LastHandshake });
+    assert.deepEqual([idle.online, idle.lastSeen], [false, "2026-12-17T20:09:03.100Z"], String(LastHandshake));
+  }
+});
+
+test("parseDevices: foreign only for a known other owner, and never while this Mac is disconnected", () => {
+  assert.equal(shared({ UserID: 1000000000000001 }).foreign, false);
+  assert.equal(shared({ UserID: undefined }).foreign, false);
+  const stopped = JSON.parse(fixture("status-peers.json"));
+  stopped.BackendState = "Stopped";
+  for (const peer of Object.values(stopped.Peer)) peer.LastHandshake = "2026-12-17T20:55:34Z";
+  assert.ok(parseDevices(JSON.stringify(stopped), NOW).devices.every((d) => d.online === false));
+});

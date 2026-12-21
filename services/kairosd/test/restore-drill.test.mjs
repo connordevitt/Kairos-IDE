@@ -1,5 +1,5 @@
 // Outline 2.4 gate (P8, KAI-060): the restore drill on a throwaway kairosd. The daemon's own
-// schedule takes the daily and weekly backups; `kairosd restore` (a child process) is refused while
+// schedule takes the daily backup (KAI-317: only with the setting on); `kairosd restore` (a child process) is refused while
 // the daemon holds the singleton lock, which is the writer fence; after the daemon stops and its
 // database is damaged, the restore puts the backup in place, checks it in full and reports, and
 // a new daemon serves the state as of the backup. Temp support directories only.
@@ -16,12 +16,12 @@ import { seedIdentityStore } from "./identity-store.mjs";
 
 const opts = { timeout: 120_000 };
 
-async function boot(support) {
+async function boot(support, backups = true) {
   let schedule = null;
   const traces = [];
   const daemon = await startDaemon({
     support, supportOverridden: true, version: "test", strictKsp: true, testNoContextWatch: true,
-    testBackupFirstDelayMs: 3_600_000, testBackupSchedule: (s) => (schedule = s),
+    testBackupFirstDelayMs: 3_600_000, testBackupsEnabled: backups, testBackupSchedule: (s) => (schedule = s),
     echo: (line) => traces.push(JSON.parse(line)),
   });
   const token = client.readToken(support);
@@ -52,7 +52,7 @@ test("restore drill: scheduled backups, refusal while kairosd runs, restore of a
   t.after(() => (stopped ? undefined : d.stop()));
   await d.create("Before the backup");
   const tick = await d.schedule().tick();
-  assert.deepEqual(tick.taken.map((x) => x.reason), ["daily", "weekly"]);
+  assert.deepEqual(tick.taken.map((x) => x.reason), ["daily"]);
   assert.equal((await d.schedule().tick()).taken.length, 0, "not due again within the hour");
   // Decision D1 (option A): nothing is pruned, so every tick traces the journal's growth instead.
   const growth = d.traces.filter((l) => l.event === "storage.growth");
@@ -90,4 +90,20 @@ test("restore drill: scheduled backups, refusal while kairosd runs, restore of a
   await d.create("After the restore");
   assert.deepEqual(await d.names(), [...expected, "After the restore"].sort());
   await d.stop(); stopped = true;
+});
+
+test("KAI-317: with the setting off, the schedule takes no copy and clears the ones earlier versions left", opts, async (t) => {
+  const support = tempSupport(t);
+  await seedIdentityStore(support, { tasks: 1 });
+  // Each daemon stops inside the test: an after hook would run once tempSupport's has deleted its folder.
+  const tickOf = async (backups) => {
+    const d = await boot(support, backups);
+    try { return await d.schedule().tick(); } finally { await d.stop(); }
+  };
+  await tickOf(true);
+  assert.equal(listBackups(support).length, 1, "the control: one copy with the setting on");
+  const tick = await tickOf(false);
+  assert.deepEqual(tick.taken, []);
+  assert.equal(tick.sweep.removed.length, 1);
+  assert.equal(listBackups(support).length, 0);
 });

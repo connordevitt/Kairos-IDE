@@ -43,8 +43,22 @@ if (args[0] === "api" && args[1] === "user") {
 }
 if (args[0] === "repo" && args[1] === "clone") {
   const source = (state.repos || {})[args[2]];
+  if (state.cloneWaits) {
+    // A slow or cut clone: part of the repository is on disk, and a process of gh's own keeps writing
+    // until the file state.cloneWaits names exists.
+    fs.mkdirSync(args[3] + "/.git", { recursive: true }); fs.writeFileSync(args[3] + "/.git/partial", "x");
+    const writer = "const fs=require('fs');const[d,go]=process.argv.slice(1);setInterval(()=>{if(fs.existsSync(go))process.exit(0);fs.mkdirSync(d,{recursive:true});fs.writeFileSync(d+'/writing',String(Date.now()))},20)";
+    require("node:child_process").spawnSync(process.execPath, ["-e", writer, args[3], state.cloneWaits], { stdio: "inherit" });
+    fs.rmSync(args[3], { recursive: true, force: true });
+  }
+  if (state.cloneFails) {
+    fs.mkdirSync(args[3] + "/.git", { recursive: true }); fs.writeFileSync(args[3] + "/.git/partial", "x");
+    process.stderr.write(state.cloneFails + "\\n"); process.exit(1);
+  }
   if (!source) { process.stderr.write("GraphQL: Could not resolve to a Repository with the name '" + args[2] + "'. (repository)\\n"); process.exit(1); }
   const r = require("node:child_process").spawnSync("git", ["clone", "--quiet", source, args[3]], { encoding: "utf8" });
+  // As real gh does, origin is GitHub's URL, not the local stand-in it was cloned from.
+  if (r.status === 0) require("node:child_process").spawnSync("git", ["-C", args[3], "remote", "set-url", "origin", (state.origins || {})[args[2]] || "https://github.com/" + args[2] + ".git"]);
   process.stderr.write(r.stderr || ""); process.exit(r.status === null ? 1 : r.status);
 }
 process.stderr.write("fake gh: unsupported " + args.join(" ") + "\\n"); process.exit(2);

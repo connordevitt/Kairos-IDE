@@ -40,6 +40,9 @@ test("staged CLI runs without its repository, dependencies resolve, migrations s
   const manifest = { ...metadata, files: fileManifest(f.out) };
   put(join(f.out, "manifest.json"), JSON.stringify(manifest));
   verifyManifest(f.out, manifest);
+  // KAI-290: the manifest and both programs' packages name the version and commit. This fixture has no Git.
+  assert.equal(manifest.app_version, "0.0.0+aaaaaaaaaaaa");
+  for (const part of ["apps/cli", "services/kairosd"]) assert.equal(JSON.parse(readFileSync(join(f.out, part, "package.json"), "utf8")).version, manifest.app_version);
   // Removing the source proves that neither runtime resolution nor the wrapper
   // quietly relies on pnpm links back into the checkout.
   // M12 (KAI-094): kairosd's gateway serves the phone app from services/kairosd/remote-web.

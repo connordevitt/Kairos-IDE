@@ -23,9 +23,10 @@ How routing works (`CommandHost.tsx`):
 1. One `keydown` listener runs in the capture phase, before xterm, CodeMirror, or any input.
 2. If the key is a reserved shortcut and its command is enabled, the command runs, and the event is stopped.
 3. A reserved key whose command is disabled reaches the focused element, except ⌘W.
-4. ⌘W is always stopped, and does nothing when disabled. Tauri's default macOS menu binds it to Close Window, so letting it through would close the whole window. A terminal never uses ⌘W, because xterm sends no Meta chords.
-5. Any other key is never touched. Examples: Ctrl+C, Ctrl+W, Ctrl+K and ⌘V reach a focused terminal.
-6. Keys during IME composition are never shortcuts. WKWebView sends the committing Enter with keyCode 229 and `isComposing` false, so both are checked. A key another handler already claimed (`defaultPrevented`) is left alone.
+4. ⌘N is not reserved: it reaches the macOS menu, where File › New Window has it (`src-tauri/src/menu.rs`, KAI-330).
+5. ⌘W is always stopped, and does nothing when disabled. Tauri's default macOS menu binds it to Close Window, so letting it through would close the whole window. A terminal never uses ⌘W, because xterm sends no Meta chords.
+6. Any other key is never touched. Examples: Ctrl+C, Ctrl+W, Ctrl+K and ⌘V reach a focused terminal.
+7. Keys during IME composition are never shortcuts. WKWebView sends the committing Enter with keyCode 229 and `isComposing` false, so both are checked. A key another handler already claimed (`defaultPrevented`) is left alone.
 
 The ⌘W lease check reads what the frozen `TerminalView.tsx` renders (`focus.ts`). Focus inside a `.terminal-wrap` means a terminal has focus. Any `.notice` in it means the view does not plainly hold input: another client holds or took the lease, keystrokes were dropped, the session ended, or the stream has a gap or an error. Only a terminal with no notice holds the lease, and then ⌘W closes nothing.
 

@@ -18,7 +18,7 @@
 // most READ_MAX per call), or saved in place with `dropped_file_write`; every other path is
 // refused. Grants live in memory for this app run, newest GRANTS_MAX kept. kairosd's file roots
 // are unchanged: it never reads or writes dropped paths.
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -28,7 +28,7 @@ use serde::Serialize;
 use tauri::ipc::{Channel, Response};
 use tauri::{DragDropEvent, Manager, PhysicalPosition, Runtime, Webview, Window};
 
-use crate::security::{IpcError, WORKBENCH};
+use crate::security::{IpcError, is_workbench};
 
 const E_INVALID: &str = "E_INVALID_ARGUMENT";
 /// The path was not dropped in this app run (or its grant aged out): drop it again.
@@ -69,9 +69,10 @@ pub enum DropMessage {
 
 #[derive(Default)]
 struct State {
-    channel: Option<Channel<DropMessage>>,
-    /// Whether the drag in progress carries files (an in-page drag carries none and is ignored).
-    files_in_drag: bool,
+    /// Each workbench window's channel, by label (KAI-330).
+    channels: HashMap<String, Channel<DropMessage>>,
+    /// The windows a drag that carries files is over (an in-page drag carries none and is ignored).
+    files_in_drag: HashSet<String>,
     grants: VecDeque<PathBuf>,
 }
 
@@ -102,31 +103,44 @@ impl Drops {
         if path.is_empty() || !Path::new(path).is_absolute() {
             return Err(IpcError { code: E_INVALID, message: "path must be an absolute dropped path".into() });
         }
-        self.state().grants.iter().find(|p| p.as_os_str() == path).cloned().ok_or_else(|| IpcError {
-            code: E_NOT_DROPPED,
-            message: format!("{path} was not dropped onto Kairos in this session; drop it again"),
-        })
+        self.state()
+            .grants
+            .iter()
+            .find(|p| p.as_os_str() == path)
+            .cloned()
+            .ok_or_else(|| IpcError { code: E_NOT_DROPPED, message: format!("{path} was not dropped onto Kairos in this session; drop it again") })
     }
 
-    /// Turns one native event into the channel message, updating the drag state and grants.
-    /// None: nothing to send (a drag without files).
-    pub fn message(&self, event: &DragDropEvent, to_css: impl Fn(PhysicalPosition<f64>) -> (f64, f64)) -> Option<DropMessage> {
+    /// The window was destroyed. Paths dropped on it stay granted: grants are the app run's.
+    pub fn closed(&self, window: &str) {
+        let mut state = self.state();
+        state.channels.remove(window);
+        state.files_in_drag.remove(window);
+    }
+
+    /// Turns one native event over `window` into the channel message, updating the drag state and
+    /// grants. None: nothing to send (a drag without files).
+    pub fn message(&self, window: &str, event: &DragDropEvent, to_css: impl Fn(PhysicalPosition<f64>) -> (f64, f64)) -> Option<DropMessage> {
         match event {
             DragDropEvent::Enter { paths, position } => {
                 let files = !paths.is_empty();
-                self.state().files_in_drag = files;
+                if files {
+                    self.state().files_in_drag.insert(window.to_string());
+                } else {
+                    self.state().files_in_drag.remove(window);
+                }
                 let (x, y) = to_css(*position);
-                files.then(|| DropMessage::Enter { x, y, count: paths.len() })
+                files.then_some(DropMessage::Enter { x, y, count: paths.len() })
             }
             DragDropEvent::Over { position } => {
-                if !self.state().files_in_drag {
+                if !self.state().files_in_drag.contains(window) {
                     return None;
                 }
                 let (x, y) = to_css(*position);
                 Some(DropMessage::Over { x, y })
             }
             DragDropEvent::Drop { paths, position } => {
-                self.state().files_in_drag = false;
+                self.state().files_in_drag.remove(window);
                 let kept: Vec<&Path> = paths.iter().map(PathBuf::as_path).filter(|p| p.is_absolute() && p.to_str().is_some()).take(DROP_FILES_MAX).collect();
                 if kept.is_empty() {
                     return Some(DropMessage::Leave);
@@ -136,15 +150,15 @@ impl Drops {
                 Some(DropMessage::Drop { x, y, files: kept.into_iter().map(describe).collect() })
             }
             DragDropEvent::Leave => {
-                let was = std::mem::replace(&mut self.state().files_in_drag, false);
+                let was = self.state().files_in_drag.remove(window);
                 was.then_some(DropMessage::Leave)
             }
             _ => None,
         }
     }
 
-    fn send(&self, message: DropMessage) {
-        let channel = self.state().channel.clone();
+    fn send(&self, window: &str, message: DropMessage) {
+        let channel = self.state().channels.get(window).cloned();
         if let Some(channel) = channel {
             let _ = channel.send(message);
         }
@@ -162,7 +176,7 @@ fn describe(path: &Path) -> DroppedFile {
         path: path.to_str().unwrap_or_default().to_string(),
         name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
         kind,
-        size: meta.filter(|m| m.is_file()).map(|m| m.len()),
+        size: meta.filter(std::fs::Metadata::is_file).map(|m| m.len()),
     }
 }
 
@@ -182,7 +196,7 @@ fn css_position<R: Runtime>(window: &Window<R>, position: PhysicalPosition<f64>)
 /// (`frame.height - draggingLocation.y`), so only a child's y is off, by the height it lacks.
 /// Elsewhere positions are relative to the child.
 fn page_offset<R: Runtime>(webview: &Webview<R>) -> (f64, f64) {
-    if webview.label() == WORKBENCH {
+    if is_workbench(webview.label()) {
         return (0.0, 0.0);
     }
     let window = webview.window();
@@ -194,20 +208,20 @@ fn page_offset<R: Runtime>(webview: &Webview<R>) -> (f64, f64) {
             _ => (0.0, 0.0),
         };
     }
-    webview.position().map(|p| (f64::from(p.x) / scale, f64::from(p.y) / scale)).unwrap_or((0.0, 0.0))
+    webview.position().map_or((0.0, 0.0), |p| (f64::from(p.x) / scale, f64::from(p.y) / scale))
 }
 
 fn forward_at<R: Runtime>(window: &Window<R>, event: &DragDropEvent, offset: (f64, f64)) {
-    if window.label() != WORKBENCH {
+    if !is_workbench(window.label()) {
         return;
     }
     let drops = window.state::<Drops>();
-    let message = drops.message(event, |p| {
+    let message = drops.message(window.label(), event, |p| {
         let (x, y) = css_position(window, p);
         (x + offset.0, y + offset.1)
     });
     if let Some(message) = message {
-        drops.send(message);
+        drops.send(window.label(), message);
     }
 }
 
@@ -226,7 +240,7 @@ pub fn forward_webview<R: Runtime>(webview: &Webview<R>, event: &DragDropEvent) 
 #[tauri::command]
 pub fn file_drops(webview: Webview, drops: tauri::State<'_, Drops>, channel: Channel<DropMessage>) -> Result<(), IpcError> {
     crate::lifecycle::check_caller(&webview)?;
-    drops.state().channel = Some(channel);
+    drops.state().channels.insert(webview.label().to_string(), channel);
     Ok(())
 }
 
@@ -246,8 +260,14 @@ pub fn stat(path: &Path) -> DroppedStat {
         Ok(meta) => DroppedStat {
             path: text,
             exists: true,
-            kind: Some(if meta.is_file() { "file" } else if meta.is_dir() { "dir" } else { "other" }),
-            size: meta.is_file().then(|| meta.len()),
+            kind: Some(if meta.is_file() {
+                "file"
+            } else if meta.is_dir() {
+                "dir"
+            } else {
+                "other"
+            }),
+            size: meta.is_file().then_some(meta.len()),
             mtime_ms: meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs_f64() * 1000.0),
         },
         Err(_) => DroppedStat { path: text, exists: false, kind: None, size: None, mtime_ms: None },
@@ -256,7 +276,10 @@ pub fn stat(path: &Path) -> DroppedStat {
 
 /// Up to `length` bytes (at most READ_MAX) of a regular file from `offset`; fewer at its end.
 pub fn read(path: &Path, offset: u64, length: u64) -> Result<Vec<u8>, IpcError> {
-    let io = |e: std::io::Error| IpcError { code: if e.kind() == std::io::ErrorKind::NotFound { E_NOT_FOUND } else { E_IO }, message: format!("could not read {}: {e}", path.display()) };
+    let io = |e: std::io::Error| IpcError {
+        code: if e.kind() == std::io::ErrorKind::NotFound { E_NOT_FOUND } else { E_IO },
+        message: format!("could not read {}: {e}", path.display()),
+    };
     let mut file = std::fs::File::open(path).map_err(io)?;
     if !file.metadata().map_err(io)?.is_file() {
         return Err(IpcError { code: E_INVALID, message: format!("{} is not a file", path.display()) });
@@ -330,7 +353,7 @@ pub fn write(path: &Path, text: &[u8], expected: Option<Expected>) -> Result<Dro
     // A symlink keeps pointing at the file it names.
     let target = std::fs::canonicalize(path).map_err(failed)?;
     let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let nonce = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let nonce = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     let copy = target.with_file_name(format!(".{name}.kairos-{}-{nonce}", std::process::id()));
     let staged = (|| {
         std::fs::copy(&target, &copy)?;
@@ -374,7 +397,13 @@ fn write_over(target: &Path, text: &[u8]) -> std::io::Result<()> {
 
 /// Saves a dropped text file in place (the editor of a file opened in Review or Prototype).
 #[tauri::command]
-pub async fn dropped_file_write(webview: Webview, drops: tauri::State<'_, Drops>, path: String, text: String, expected: Option<Expected>) -> Result<DroppedStat, IpcError> {
+pub async fn dropped_file_write(
+    webview: Webview,
+    drops: tauri::State<'_, Drops>,
+    path: String,
+    text: String,
+    expected: Option<Expected>,
+) -> Result<DroppedStat, IpcError> {
     crate::lifecycle::check_caller(&webview)?;
     write(&drops.granted(&path)?, text.as_bytes(), expected)
 }
@@ -398,7 +427,9 @@ pub mod probe {
     pub fn parse(line: &str) -> Option<DragDropEvent> {
         let value: serde_json::Value = serde_json::from_str(line).ok()?;
         let position = PhysicalPosition::new(value["x"].as_f64().unwrap_or(0.0), value["y"].as_f64().unwrap_or(0.0));
-        let paths = || -> Vec<PathBuf> { value["paths"].as_array().map(|list| list.iter().filter_map(|p| p.as_str().map(PathBuf::from)).collect()).unwrap_or_default() };
+        let paths = || -> Vec<PathBuf> {
+            value["paths"].as_array().map(|list| list.iter().filter_map(|p| p.as_str().map(PathBuf::from)).collect()).unwrap_or_default()
+        };
         match value["kind"].as_str()? {
             "enter" => Some(DragDropEvent::Enter { paths: paths(), position }),
             "over" => Some(DragDropEvent::Over { position }),
@@ -421,7 +452,10 @@ pub mod probe {
             loop {
                 std::thread::sleep(Duration::from_millis(50));
                 let Ok(text) = std::fs::read_to_string(&feed) else { continue };
-                let Some(fresh) = text.get(done..) else { done = 0; continue };
+                let Some(fresh) = text.get(done..) else {
+                    done = 0;
+                    continue;
+                };
                 let Some(end) = fresh.rfind('\n') else { continue };
                 for event in fresh[..end].lines().filter_map(parse) {
                     let target = window.clone();
@@ -486,10 +520,10 @@ mod tests {
     fn a_drag_without_files_sends_nothing() {
         let drops = Drops::default();
         let at = PhysicalPosition::new(10.0, 20.0);
-        assert_eq!(drops.message(&DragDropEvent::Enter { paths: vec![], position: at }, same), None);
-        assert_eq!(drops.message(&DragDropEvent::Over { position: at }, same), None);
-        assert_eq!(drops.message(&DragDropEvent::Leave, same), None);
-        assert_eq!(drops.message(&DragDropEvent::Drop { paths: vec![], position: at }, same), Some(DropMessage::Leave));
+        assert_eq!(drops.message("workbench", &DragDropEvent::Enter { paths: vec![], position: at }, same), None);
+        assert_eq!(drops.message("workbench", &DragDropEvent::Over { position: at }, same), None);
+        assert_eq!(drops.message("workbench", &DragDropEvent::Leave, same), None);
+        assert_eq!(drops.message("workbench", &DragDropEvent::Drop { paths: vec![], position: at }, same), Some(DropMessage::Leave));
     }
 
     #[test]
@@ -500,13 +534,17 @@ mod tests {
         let drops = Drops::default();
         let at = PhysicalPosition::new(40.0, 50.0);
         assert_eq!(
-            drops.message(&DragDropEvent::Enter { paths: vec![image.clone(), dir.clone()], position: at }, same),
+            drops.message("workbench", &DragDropEvent::Enter { paths: vec![image.clone(), dir.clone()], position: at }, same),
             Some(DropMessage::Enter { x: 40.0, y: 50.0, count: 2 })
         );
-        assert_eq!(drops.message(&DragDropEvent::Over { position: PhysicalPosition::new(41.0, 52.0) }, same), Some(DropMessage::Over { x: 41.0, y: 52.0 }));
+        assert_eq!(
+            drops.message("workbench", &DragDropEvent::Over { position: PhysicalPosition::new(41.0, 52.0) }, same),
+            Some(DropMessage::Over { x: 41.0, y: 52.0 })
+        );
         // Hovering grants nothing: only a drop does.
         assert_eq!(drops.granted(image.to_str().unwrap()).unwrap_err().code, E_NOT_DROPPED);
-        let dropped = drops.message(&DragDropEvent::Drop { paths: vec![image.clone(), dir.clone(), PathBuf::from("relative.txt")], position: at }, same);
+        let dropped =
+            drops.message("workbench", &DragDropEvent::Drop { paths: vec![image.clone(), dir.clone(), PathBuf::from("relative.txt")], position: at }, same);
         let Some(DropMessage::Drop { files, .. }) = dropped else { panic!("expected a drop") };
         assert_eq!(files.len(), 2, "a relative path is left out");
         assert_eq!(files[0], DroppedFile { path: image.to_str().unwrap().into(), name: "Screen Shot.png".into(), kind: "file", size: Some(11) });
@@ -514,9 +552,25 @@ mod tests {
         assert_eq!(files[1].size, None);
         assert_eq!(drops.granted(image.to_str().unwrap()).unwrap(), image);
         // After the drop, the drag is over: a stray Over or Leave sends nothing.
-        assert_eq!(drops.message(&DragDropEvent::Over { position: at }, same), None);
-        assert_eq!(drops.message(&DragDropEvent::Leave, same), None);
+        assert_eq!(drops.message("workbench", &DragDropEvent::Over { position: at }, same), None);
+        assert_eq!(drops.message("workbench", &DragDropEvent::Leave, same), None);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// KAI-330: a drag crossing from one window to the other may enter the second before it leaves
+    /// the first.
+    #[test]
+    fn each_window_tracks_its_own_drag() {
+        let drops = Drops::default();
+        let at = PhysicalPosition::new(1.0, 2.0);
+        let enter = DragDropEvent::Enter { paths: vec![PathBuf::from("/tmp/a")], position: at };
+        assert!(drops.message("workbench", &enter, same).is_some());
+        assert_eq!(drops.message("workbench-2", &DragDropEvent::Over { position: at }, same), None);
+        assert!(drops.message("workbench-2", &enter, same).is_some());
+        assert_eq!(drops.message("workbench", &DragDropEvent::Leave, same), Some(DropMessage::Leave));
+        assert_eq!(drops.message("workbench-2", &DragDropEvent::Over { position: at }, same), Some(DropMessage::Over { x: 1.0, y: 2.0 }));
+        drops.closed("workbench-2");
+        assert_eq!(drops.message("workbench-2", &DragDropEvent::Over { position: at }, same), None);
     }
 
     #[test]

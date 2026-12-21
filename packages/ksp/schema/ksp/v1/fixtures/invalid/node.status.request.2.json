@@ -1,0 +1,10 @@
+{
+  "type": "node.status",
+  "direction": "request",
+  "body": {},
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/node",
+    "keyword": "required"
+  }
+}

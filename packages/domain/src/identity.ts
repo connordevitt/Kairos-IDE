@@ -274,6 +274,9 @@ export function setupProject(
     repositoryId = added.repository_id;
     revision = added.revision;
   }
+  // KAI-327: agents of a project without a repository work in the folder it was set up in.
+  const folder = optionalText(args, "folder", 4096);
+  if (repositoryId === null && folder !== null) tx.run("INSERT INTO project_folders (project_id, path) VALUES (?, ?)", projectId, folder);
   return { project_id: projectId, name, task_prefix: prefix, revision, repository_id: repositoryId };
 }
 
@@ -281,7 +284,9 @@ export function setupProject(
  * `project.add_repository` (AM4-02): M8's half, the project membership. M9 section 7.5's checks
  * (repoInfo, bare refusal, --git-common-dir, integration_ref, Git version) run in kairosd before
  * this call and hand over the validated row. Registering the same (machine_id, common_dir)
- * twice reuses the row and adds only a membership.
+ * twice reuses the row and adds only a membership. `origin_url` is the normalized key other Macs
+ * match the repository by (M21 section 4): written with the row, because a peer reads a clone
+ * without it as missing, and refreshed when the repository is added again.
  */
 export function addProjectRepository(
   tx: DomainTx,
@@ -295,6 +300,7 @@ export function addProjectRepository(
   const commonDir = text(repo, "common_dir", 4096);
   const primaryPath = text(repo, "primary_path", 4096);
   const integrationRef = optionalText(repo, "integration_ref", 1024) ?? "refs/heads/main";
+  const originUrl = optionalText(repo, "origin_url", 2048);
   if (!isAbsolutePath(commonDir) || !isAbsolutePath(primaryPath)) {
     refuse("E_INVALID_ARGUMENT", "common_dir and primary_path must be absolute", { field: "repository" });
   }
@@ -304,16 +310,18 @@ export function addProjectRepository(
   if (existing === undefined) {
     repositoryId = tx.newId();
     tx.run(
-      "INSERT INTO repositories (id, machine_id, common_dir, primary_path, integration_ref, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT INTO repositories (id, machine_id, common_dir, primary_path, integration_ref, created_at, origin_url) VALUES (?, ?, ?, ?, ?, ?, ?)",
       repositoryId,
       machineId,
       commonDir,
       primaryPath,
       integrationRef,
       now,
+      originUrl,
     );
   } else {
     repositoryId = existing.id;
+    if (originUrl !== null) tx.run("UPDATE repositories SET origin_url = ? WHERE id = ? AND origin_url IS NOT ?", originUrl, repositoryId, originUrl);
   }
   const member = tx.get("SELECT 1 FROM project_repositories WHERE project_id = ? AND repository_id = ?", projectId, repositoryId) !== undefined;
   if (member) {
@@ -540,7 +548,8 @@ export function bindProviderIdentity(
 // ---------------------------------------------------------------- sessions (sections 3.2, 3.3, 6)
 
 /** M9's half of the launch intent: returns the workspace a new agent is assigned (outline 1.7). */
-export type AssignWorkspace = (tx: DomainTx, input: { agent_id: string; task_id: string; repository_id: string }) => string;
+/** KAI-327: `folder` (a realpath kairosd checked) names a folder workspace; `repository_id` is then null. */
+export type AssignWorkspace = (tx: DomainTx, input: { agent_id: string; task_id: string; repository_id: string | null; folder?: string }) => string;
 
 export interface LaunchIntent {
   session_id: string;
@@ -583,11 +592,17 @@ export function createLaunchIntent(tx: DomainTx, raw: unknown, deps: { assignWor
   const repositories = (tx.all("SELECT repository_id FROM project_repositories WHERE project_id = ? ORDER BY repository_id", task.project_id) as {
     repository_id: string;
   }[]).map((r) => r.repository_id);
-  if (repositories.length === 0) {
+  // KAI-327 (M9 section 3.3, "Folder workspaces"): kairosd names a folder instead of a repository.
+  const folder = optionalText(args, "folder", 4096);
+  // A relaunch that holds a workspace keeps it, so an agent of a project without repositories relaunches too.
+  const relaunchHolds = args["agent_id"] !== undefined && args["agent_id"] !== null && isId(args["agent_id"])
+    && tx.get("SELECT 1 FROM workspace_assignments WHERE agent_id = ?", args["agent_id"]) !== undefined;
+  let repositoryId: string | null = null;
+  if (folder !== null || relaunchHolds) {
+    // No choice to make: the folder, or the assignment below, which launch.intent checked a named repository against.
+  } else if (repositories.length === 0) {
     return refuse("E_INVALID_ARGUMENT", "the task's project has no registered repository; run project.add_repository first", { project_id: task.project_id });
-  }
-  let repositoryId: string;
-  if (args["repository_id"] === undefined || args["repository_id"] === null) {
+  } else if (args["repository_id"] === undefined || args["repository_id"] === null) {
     if (repositories.length > 1) refuse("E_INVALID_ARGUMENT", "the project has several repositories; name repository_id", { field: "repository_id" });
     repositoryId = repositories[0]!;
   } else {
@@ -621,7 +636,7 @@ export function createLaunchIntent(tx: DomainTx, raw: unknown, deps: { assignWor
       now,
     );
     tx.appendEvent("agent.created", { type: "agent", id: agentId }, { agent_id: agentId, task_id: taskId, provider }, options);
-    workspaceId = deps.assignWorkspace(tx, { agent_id: agentId, task_id: taskId, repository_id: repositoryId });
+    workspaceId = deps.assignWorkspace(tx, { agent_id: agentId, task_id: taskId, repository_id: repositoryId, ...(folder === null ? {} : { folder }) });
   } else {
     agentId = id(args, "agent_id");
     const agent = getAgent(tx, agentId) ?? refuse("E_NOT_FOUND", "no agent with that agent_id", { agent_id: agentId });
@@ -633,7 +648,7 @@ export function createLaunchIntent(tx: DomainTx, raw: unknown, deps: { assignWor
       refuse("E_SPAWN_CONFLICT", "the agent still has a live session", { session_id: holding.id, state: holding.state });
     }
     const assignment = tx.get("SELECT workspace_id FROM workspace_assignments WHERE agent_id = ?", agentId) as { workspace_id: string } | undefined;
-    workspaceId = assignment?.workspace_id ?? deps.assignWorkspace(tx, { agent_id: agentId, task_id: taskId, repository_id: repositoryId });
+    workspaceId = assignment?.workspace_id ?? deps.assignWorkspace(tx, { agent_id: agentId, task_id: taskId, repository_id: repositoryId, ...(folder === null ? {} : { folder }) });
     created = false;
     relabel(tx, agent, args["provider_options"], options);
   }

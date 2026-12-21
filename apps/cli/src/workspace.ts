@@ -20,7 +20,7 @@ export const WORKSPACE_USAGE = `  kairos workspace inspect --agent <id>
   kairos project configure-repository <repository_id> --remote-branch-delete on|off`;
 
 export interface WorkspaceDeps {
-  parse(argv: string[], extra: { value?: readonly string[]; boolean?: readonly string[] }): Parsed;
+  parse(argv: string[], extra: { value?: readonly string[]; boolean?: readonly string[]; repeat?: readonly string[] }): Parsed;
   endpointOf(args: Parsed): Endpoint;
   runOptions(args: Parsed, endpoint: Endpoint): RunOptions;
   query<T>(endpoint: Endpoint, io: Io, work: (c: Connection) => Promise<T>): Promise<T | ExitCode>;

@@ -16,13 +16,19 @@ const EXPECTED = {
     // attention.notice_file (KAI-156): the phone reads a kairos notify notice's attached file, scoped by the record's task.
     "attention.notice_file",
     "file.outputs.list", "file.outputs.read",
-    // settings.get (KAI-159, the maintainer 2026-12-07): kairosd answers a device a narrowed view.
+    // project.repositories (KAI-327): New Task's worktree toggle on the phone, scoped by its project.
+    "project.repositories",
+    // settings.get (KAI-161): paired devices read all CoreSettings.
     "settings.get",
     // KAI-242: New Task's model menus on the phone; CLI model names only, no project data.
     "models.list",
     // file.diff and qchat.get (KAI-186, the maintainer 2026-12-10): the phone's Review diffs, scoped by the
     // workspace's agent, and its session grid's Orchestrator tile, scoped by the task chat's key.
-    "file.diff", "qchat.get"],
+    "file.diff", "qchat.get",
+    // KAI-161: full mobile Settings parity (Updates, Reports).
+    "install.status", "report.schedules", "report.list", "report.get",
+    // KAI-306: a phone reports its own settings at any level; the record is always the caller's.
+    "settings.device.report"],
   // file.outputs.list and file.outputs.read at observe (KAI-156 lane D): the phone's Outputs list and its
   // read-only Markdown, scoped by task_id and confined by kairosd to the task's outputs/ folder.
   // file.outputs.open (reveal or open on the Mac) stays null.
@@ -35,8 +41,12 @@ const EXPECTED = {
   respond: ["attention.set", "status.feedback", "task.create", "prompt.record", "canvas.feedback", "canvas.upload", "canvas.end", "canvas.draft.put"],
   operate: ["lease.acquire", "terminal.input", "terminal.resize", "session.create", "session.resume", "session.terminate", "task.update",
     "schedule.add", "schedule.cancel", "schedule.retime",
-    // settings.update (KAI-159): kairosd accepts only sessions.resume_after_restart from a device.
-    "settings.update"],
+    // settings.update (KAI-161): operate devices may change any CoreSettings key; observe/respond stay refused.
+    "settings.update",
+    // KAI-306: another device's settings need what settings.update needs.
+    "settings.device.get", "settings.device.update",
+    // KAI-161: full mobile Settings parity (Updates drain and Reports actions/schedules require operate).
+    "install.drain", "report.generate", "report.cancel", "report.mark_read", "report.schedule_set", "report.schedule_delete"],
 };
 
 test("M12: every daemon-bound row's remote_access matches strategy section 6.3; everything else is null", () => {

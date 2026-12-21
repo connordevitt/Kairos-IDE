@@ -1,7 +1,8 @@
-// M5 section 7.1 (outline 2.4, master plan P8): scheduled backups and their retention.
-// Kept: 7 daily, 4 weekly, and every pre-migration and pre-upgrade copy, all under one size cap.
-// The cap exists because Focus Queue grew 238 install backups (8.9 GB) beside 79 MB of tasks.
-// Only the four managed folders are swept; manual, fq-import and fq-rehearsal copies belong to
+// M5 section 7.1 (KAI-317; the maintainer, 2026-12-18): which database copies stay. The live kairos.db is the one
+// copy each device needs. With the `backups.enabled` setting on, one daily copy stays beside it; with
+// it off, none. A pre-migration copy lives only while its migration runs (open.ts), so one found here
+// belongs to a migration that failed: it stays until the database opens again. Weekly and pre-upgrade
+// copies are no longer taken; the sweep still clears old ones. fq-import and manual copies belong to
 // the flows that made them and are never deleted here.
 import { closeSync, fsyncSync, openSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
@@ -10,24 +11,11 @@ import { join } from "node:path";
 export const MANAGED_KINDS = ["daily", "weekly", "pre-migration", "pre-upgrade"] as const;
 export type BackupKind = (typeof MANAGED_KINDS)[number];
 
-export interface RetentionPolicy {
-  daily: number;
-  weekly: number;
-  /** Total bytes of every managed copy. */
-  capBytes: number;
-}
+/** How many of the newest copies of each kind stay; a kind left out keeps none. */
+export type RetentionPolicy = Partial<Record<BackupKind, number>>;
 
-/** Provisional `[MP]` defaults: counts from the master plan; the cap scales with the database. */
-export const RETENTION_DEFAULTS = { daily: 7, weekly: 4, minCapBytes: 1024 ** 3, capDatabaseMultiple: 16 } as const;
-
-/** The cap is the larger of 1 GiB and 16 times the live database, so a growing database never starves its own dailies. */
-export function defaultPolicy(databaseBytes: number): RetentionPolicy {
-  return {
-    daily: RETENTION_DEFAULTS.daily,
-    weekly: RETENTION_DEFAULTS.weekly,
-    capBytes: Math.max(RETENTION_DEFAULTS.minCapBytes, RETENTION_DEFAULTS.capDatabaseMultiple * Math.max(databaseBytes, 0)),
-  };
-}
+/** KAI-317: one daily copy with the setting on, nothing with it off. */
+export const retentionPolicy = (enabled: boolean): RetentionPolicy => (enabled ? { daily: 1 } : {});
 
 export interface BackupEntry {
   kind: BackupKind;
@@ -73,45 +61,24 @@ export function listBackups(supportDir: string): BackupEntry[] {
 
 export interface RetentionPlan {
   keep: BackupEntry[];
-  remove: (BackupEntry & { why: "count" | "cap" })[];
-  /** Bytes kept after the plan runs. */
-  keptBytes: number;
-  capBytes: number;
-  /** True when even the protected newest copies exceed the cap; nothing more is deleted then. */
-  overCap: boolean;
+  remove: BackupEntry[];
 }
 
-/**
- * Pure retention decision. Counts first: beyond 7 daily and 4 weekly, the oldest go. Then the cap:
- * the oldest pre-migration copies go first, then pre-upgrade, then weekly, then daily, but the newest
- * copy of each kind is never removed, so a restore point of every kind survives any cap.
- */
+/** Pure retention decision: the newest `policy[kind]` copies of each kind stay. */
 export function planRetention(entries: readonly BackupEntry[], policy: RetentionPolicy): RetentionPlan {
-  const byKind = new Map<BackupKind, BackupEntry[]>(MANAGED_KINDS.map((kind) => [kind, []]));
-  for (const entry of entries) byKind.get(entry.kind)!.push(entry);
-  for (const list of byKind.values()) list.sort((a, b) => b.takenAt - a.takenAt || (a.name < b.name ? 1 : -1));
-  const remove: RetentionPlan["remove"] = [];
-  const limits: Partial<Record<BackupKind, number>> = { daily: policy.daily, weekly: policy.weekly };
-  for (const [kind, limit] of Object.entries(limits) as [BackupKind, number][]) {
-    const list = byKind.get(kind)!;
-    for (const entry of list.splice(Math.max(limit, 1))) remove.push({ ...entry, why: "count" });
+  const plan: RetentionPlan = { keep: [], remove: [] };
+  for (const kind of MANAGED_KINDS) {
+    const list = entries.filter((entry) => entry.kind === kind).sort((a, b) => b.takenAt - a.takenAt || (a.name < b.name ? 1 : -1));
+    const count = policy[kind] ?? 0;
+    plan.keep.push(...list.slice(0, count));
+    plan.remove.push(...list.slice(count));
   }
-  let kept = [...byKind.values()].flat().reduce((sum, entry) => sum + entry.bytes, 0);
-  for (const kind of ["pre-migration", "pre-upgrade", "weekly", "daily"] as const) {
-    const list = byKind.get(kind)!;
-    while (kept > policy.capBytes && list.length > 1) {
-      const oldest = list.pop()!;
-      kept -= oldest.bytes;
-      remove.push({ ...oldest, why: "cap" });
-    }
-  }
-  const keep = MANAGED_KINDS.flatMap((kind) => byKind.get(kind)!);
-  return { keep, remove, keptBytes: kept, capBytes: policy.capBytes, overCap: kept > policy.capBytes };
+  return plan;
 }
 
-export interface SweepReport extends Omit<RetentionPlan, "keep" | "remove"> {
+export interface SweepReport {
   kept: number;
-  removed: { path: string; kind: BackupKind; bytes: number; why: "count" | "cap" }[];
+  removed: { path: string; kind: BackupKind; bytes: number }[];
   removedBytes: number;
   failed: { path: string; message: string }[];
 }
@@ -136,7 +103,7 @@ export function sweepBackups(supportDir: string, policy: RetentionPolicy): Sweep
   for (const entry of plan.remove) {
     try {
       unlinkSync(entry.path);
-      removed.push({ path: entry.path, kind: entry.kind, bytes: entry.bytes, why: entry.why });
+      removed.push({ path: entry.path, kind: entry.kind, bytes: entry.bytes });
       dirs.add(join(supportDir, "backups", entry.kind));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
@@ -144,16 +111,7 @@ export function sweepBackups(supportDir: string, policy: RetentionPolicy): Sweep
     }
   }
   for (const dir of dirs) fsyncDir(dir);
-  const keptBytes = plan.keptBytes + failed.reduce((sum, f) => sum + (plan.remove.find((r) => r.path === f.path)?.bytes ?? 0), 0);
-  return {
-    kept: plan.keep.length + failed.length,
-    keptBytes,
-    capBytes: plan.capBytes,
-    overCap: keptBytes > plan.capBytes,
-    removed,
-    removedBytes: removed.reduce((sum, r) => sum + r.bytes, 0),
-    failed,
-  };
+  return { kept: plan.keep.length + failed.length, removed, removedBytes: removed.reduce((sum, r) => sum + r.bytes, 0), failed };
 }
 
 /** Newest copy of one kind, or null. */

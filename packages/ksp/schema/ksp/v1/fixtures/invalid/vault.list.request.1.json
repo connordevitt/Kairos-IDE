@@ -1,0 +1,12 @@
+{
+  "type": "vault.list",
+  "direction": "request",
+  "body": {
+    "kind": "unknown"
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/kind",
+    "keyword": "enum"
+  }
+}

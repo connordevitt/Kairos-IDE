@@ -13,6 +13,7 @@ import { test } from "node:test";
 import { ksp } from "@kairos/ksp";
 import { startDaemon } from "../dist/daemon.js";
 import { wellKnownHost } from "../dist/remote/peer/discovery.js";
+import { randomUUID } from "node:crypto";
 import { newNonce, peerJoinMessage, peerTicketMessage } from "../dist/remote/peer/crypto.js";
 import { client, socketPath } from "./helpers.mjs";
 import { OWNER, cmd, fakeAdapter, http, ownSupport, webDir, wsConnect } from "./remote-helpers.mjs";
@@ -312,6 +313,14 @@ test("M21-C4: sync off shows no peer surface; a first Mac makes its peer set; jo
   assert.equal(typeof syncHello, "object", "sync.hello answered over the peer link");
   const pulled = await link.request("sync.pull", fixtureBody("sync.pull.request.1"));
   assert.equal(typeof pulled, "object", "sync.pull answered over the peer link");
+  // KAI-306: B's Settings reads and changes A's settings over the link; B's own stay as they were.
+  const onA = (type, body) => b.ok("owner.request", { command_id: body.command_id ?? randomUUID(), host_id: HOST_A, type, body });
+  assert.deepEqual(await onA("settings.get", {}), await a.ok("settings.get"), "the whole of A's settings");
+  const own = await b.ok("settings.get");
+  const changed = await onA("settings.update", cmd({ changes: { "sessions.idle_suspend_minutes": 30, "appearance.theme": "light" } }));
+  assert.equal(changed.settings["sessions.idle_suspend_minutes"], 30);
+  assert.deepEqual([(await a.ok("settings.get")).settings["appearance.theme"], await b.ok("settings.get")], ["light", own]);
+  await assert.rejects(link.request("settings.device.get", { device_id: HOST_B }), (e) => e.code === "E_ROLE_FORBIDDEN", "a Mac's phones are its own");
   await assert.rejects(link.request("task.list", {}), (e) => e.code === "E_ROLE_FORBIDDEN");
   await assert.rejects(link.request("peer.list", {}), (e) => e.code === "E_ROLE_FORBIDDEN");
   await assert.rejects(link.request("remote.whoami", {}), (e) => e.code === "E_ROLE_FORBIDDEN");

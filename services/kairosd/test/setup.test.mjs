@@ -9,7 +9,7 @@ import { HandlerRegistry } from "../dist/ksp/handlers.js";
 import { registerSetup, storageSetupSource } from "../dist/ksp/setup.js";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
 import { openIdentityStore } from "./identity-helpers.mjs";
-import { makeRepo, scratch } from "../../../packages/git/test/helpers.mjs";
+import { git, makeRepo, scratch } from "../../../packages/git/test/helpers.mjs";
 // KAI-187: migration 0023 puts the built-in All project in every database; counts of the rows a
 // command wrote leave it out (settings_scope 'app').
 
@@ -53,6 +53,15 @@ test("setup repository registration derives real Git facts, replays before files
   assert.equal(rows[0].machine_id, "setup-test"); assert.equal(rows[0].common_dir, repo.commonDir);
   const again = await f.mutation("project.add_repository", body);
   assert.equal(again.repository_id, first.repository_id); assert.equal(again.added, false);
+  // KAI-193: the key other Macs match a clone by comes with the row, and adding it again refreshes it.
+  const originUrl = async () => (await f.store.all("SELECT origin_url FROM repositories"))[0].origin_url;
+  assert.equal(await originUrl(), null, "no origin remote yet");
+  git(repo.primary, "remote", "add", "origin", "git@github.com:Example/App.git");
+  await f.mutation("project.add_repository", body);
+  assert.equal(await originUrl(), "github.com/example/app");
+  git(repo.primary, "remote", "remove", "origin");
+  await f.mutation("project.add_repository", body);
+  assert.equal(await originUrl(), "github.com/example/app", "a known key is kept when the remote is gone");
   renameSync(repo.primary, join(files.dir, "moved-primary"));
   assert.deepEqual(await f.mutation("project.add_repository", body, id), { ...first, receipt: { ...first.receipt, replayed: true } });
   assert.equal((await f.store.all("SELECT * FROM repositories")).length, 1);

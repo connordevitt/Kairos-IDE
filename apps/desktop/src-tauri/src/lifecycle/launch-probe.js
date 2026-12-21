@@ -14,6 +14,22 @@
         return { ok: false, error };
       }
     };
+    // KAI-330: the window File > New Window opened (src/menu.rs presses the item) reports once, after
+    // its first paint: that it may call the app commands, and which kairosd answers it.
+    const label = window.__TAURI_INTERNALS__.metadata.currentWebview.label;
+    if (label !== "workbench") {
+      // The status bar says this only once the window's own connection loaded the task list.
+      const loaded = () => /Coordinator ready · \d+ open tasks?[^\n]*/.exec(document.body.innerText)?.[0] ?? null;
+      for (let waited = 0; loaded() === null && waited < 20000; waited += 100) await new Promise((done) => setTimeout(done, 100));
+      await report("second_window", {
+        label,
+        statusBar: loaded(),
+        security: await attempt("security_report"),
+        ungranted: await attempt("plugin:app|version"),
+        daemon: await attempt("daemon_status"),
+      });
+      return;
+    }
     let cspBlocksEval = false;
     try {
       // The probe must call eval to prove the CSP blocks it (M13 section 9.1); probe builds only.

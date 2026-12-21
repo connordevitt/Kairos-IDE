@@ -12,7 +12,7 @@ struct Run {
 fn start(args: &[&str]) -> Run {
     let cwd = std::env::temp_dir().to_string_lossy().into_owned();
     let env: Vec<(String, String)> = std::env::vars().collect();
-    let argv: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    let argv: Vec<String> = args.iter().map(ToString::to_string).collect();
     let exe = resolve_executable(&argv[0], &cwd, win_command::env_get(&env, "PATH"), None).expect("resolve");
     let (tx, rx) = channel();
     let spec = SpawnSpec { sid: 1, exe: &exe, argv: &argv, cwd: &cwd, env: &env, dims: Dims { cols: 80, rows: 24 }, history: false };

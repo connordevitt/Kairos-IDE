@@ -1,0 +1,39 @@
+{
+  "type": "node.status",
+  "direction": "response",
+  "body": {
+    "node": "build-2",
+    "reachable": true,
+    "note": null,
+    "model": "Mac18,5",
+    "os": "macOS 27.2.1",
+    "arch": "arm64",
+    "disk_free_bytes": 196353306624,
+    "jobs": [
+      {
+        "name": "linux-vm",
+        "state": "running",
+        "exit_code": null,
+        "started_at": "2026-12-17T21:30:00.000Z",
+        "ended_at": null
+      }
+    ],
+    "screens": [
+      {
+        "label": "build-2",
+        "kind": "node",
+        "port": 5900,
+        "available": false,
+        "note": "Screen Sharing allows admins only"
+      },
+      {
+        "label": "ubuntu",
+        "kind": "vm",
+        "port": 5901,
+        "available": true,
+        "note": null
+      }
+    ],
+    "observed_at": "2026-12-17T21:30:00.000Z"
+  }
+}

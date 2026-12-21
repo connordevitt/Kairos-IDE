@@ -272,7 +272,7 @@ export function createFqImportService(options: FqImportOptions): FqImportService
     try {
       const info = await git.repoInfo(path);
       const top = await realpath(info.toplevel);
-      return { top, row: { machine_id: options.machineId ?? "", common_dir: await realpath(info.commonDir), primary_path: top, integration_ref: "refs/heads/main" } };
+      return { top, row: { machine_id: options.machineId ?? "", common_dir: await realpath(info.commonDir), primary_path: top, integration_ref: "refs/heads/main", origin_url: await git.originKey(top) } };
     } catch (error) {
       return { error: (error as Error).message };
     }

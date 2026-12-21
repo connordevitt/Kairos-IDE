@@ -1,0 +1,7 @@
+{
+  "type": "node.status",
+  "direction": "request",
+  "body": {
+    "node": "build-2"
+  }
+}

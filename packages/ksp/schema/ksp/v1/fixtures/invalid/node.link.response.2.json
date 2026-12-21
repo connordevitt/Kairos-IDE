@@ -1,0 +1,12 @@
+{
+  "type": "node.link",
+  "direction": "response",
+  "body": {
+    "node": "build-2"
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/link",
+    "keyword": "required"
+  }
+}

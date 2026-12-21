@@ -1,0 +1,10 @@
+{
+  "type": "cleaner.report",
+  "direction": "request",
+  "body": [],
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "",
+    "keyword": "type"
+  }
+}

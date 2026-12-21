@@ -52,11 +52,22 @@ export function worthLogging(report: RescanReport): boolean {
 }
 
 /**
+ * Projects and tasks whose files this host must not start (M21 section 7, KAI-193 L7): another Mac
+ * made them, so their files come from there, or this Mac does not keep the project. A blank starter
+ * file made here would compete with the real one.
+ */
+export interface FilesElsewhere {
+  projects: ReadonlySet<string>;
+  tasks: ReadonlySet<string>;
+}
+const NOTHING_ELSEWHERE: FilesElsewhere = { projects: new Set(), tasks: new Set() };
+
+/**
  * The layout input comes from M5 identity reads and nowhere else. A task's folder is named by its
  * `key` (M8 section 3.1) and a project's by its `project_id`. An ID that is not one safe path
  * component is skipped and traced, so one bad row cannot stop the rest.
  */
-export async function loadLayoutInput(identity: IdentityStore, trace: Trace): Promise<LayoutInput> {
+export async function loadLayoutInput(identity: IdentityStore, trace: Trace, elsewhere: FilesElsewhere = NOTHING_ELSEWHERE): Promise<LayoutInput> {
   const input: LayoutInput = { projects: [], tasks: [] };
   const safe = (kind: string, id: string): boolean => {
     if (ID_PATTERN.test(id)) return true;
@@ -68,7 +79,7 @@ export async function loadLayoutInput(identity: IdentityStore, trace: Trace): Pr
     const page = await identity.projectsAfter(after, PAGE);
     for (const project of page) {
       // KAI-187: All has no project folder files; its only file is the user scope's data.md.
-      if (isAppProject(project.project_id)) continue;
+      if (isAppProject(project.project_id) || elsewhere.projects.has(project.project_id)) continue;
       if (safe("project", project.project_id)) input.projects.push({ projectId: project.project_id });
     }
     if (page.length < PAGE) break;
@@ -78,6 +89,7 @@ export async function loadLayoutInput(identity: IdentityStore, trace: Trace): Pr
   for (;;) {
     const page = await identity.tasksAfter(null, after, PAGE);
     for (const task of page) {
+      if (elsewhere.tasks.has(task.task_id)) continue;
       if (safe("task key", task.key) && safe("project", task.project_id)) {
         input.tasks.push({ taskId: task.key, projectId: task.project_id, title: task.title });
       }
@@ -88,7 +100,7 @@ export async function loadLayoutInput(identity: IdentityStore, trace: Trace): Pr
   return input;
 }
 
-export function createContext(options: { support: string; storage: StorageLike; identity: IdentityStore; trace: Trace; hintOverflow?: number | undefined }): ContextRuntime {
+export function createContext(options: { support: string; storage: StorageLike; identity: IdentityStore; trace: Trace; hintOverflow?: number | undefined; filesElsewhere?: () => Promise<FilesElsewhere> }): ContextRuntime {
   const { trace } = options;
   const some = (paths: string[]) => paths.slice(0, 10);
   const summary = (report: RescanReport) => ({
@@ -128,7 +140,7 @@ export function createContext(options: { support: string; storage: StorageLike; 
 
   /** Reads identity and creates the files of tasks and projects the index has not seen. */
   async function ensureAll(onlyNew = false): Promise<void> {
-    const input = await loadLayoutInput(options.identity, trace);
+    const input = await loadLayoutInput(options.identity, trace, await options.filesElsewhere?.());
     const key = JSON.stringify(input);
     if (onlyNew && key === ensured) return;
     const result = await files.ensure(input);

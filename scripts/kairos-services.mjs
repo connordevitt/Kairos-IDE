@@ -68,9 +68,15 @@ export function labelsForLayout(layout, env = process.env, home = homedir()) {
 /** The runtime folder a plist names (see rtNamedByArguments in service-units.mjs). */
 export const rtNamedBy = launchd.runtimeOf;
 
+/** SemVer order: a pre-release (0.1.0-dev.5) is older than its release. The commit after "+" only breaks ties. */
 export function compareVersions(a, b) {
-  const pa = a.split(/[.+-]/).map((part) => (/^\d+$/.test(part) ? Number(part) : part));
-  const pb = b.split(/[.+-]/).map((part) => (/^\d+$/.test(part) ? Number(part) : part));
+  const read = (version) => {
+    const [name, build = ""] = version.split("+"), [core, ...pre] = name.split("-");
+    // "~" sorts after "-", so a release is newer than any of its pre-releases.
+    const parts = [...core.split("."), ...(pre.length ? ["-", ...pre.join("-").split(".")] : ["~"])];
+    return { build, parts: parts.map((part) => (/^\d+$/.test(part) ? Number(part) : part)) };
+  };
+  const { parts: pa, build: ba } = read(a), { parts: pb, build: bb } = read(b);
   for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
     if (pa[i] === pb[i]) continue;
     if (pa[i] === undefined) return -1;
@@ -78,14 +84,14 @@ export function compareVersions(a, b) {
     if (typeof pa[i] !== typeof pb[i]) return typeof pa[i] === "number" ? -1 : 1;
     return pa[i] < pb[i] ? -1 : 1;
   }
-  return 0;
+  return ba === bb ? 0 : ba < bb ? -1 : 1;
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * The commands over injectable system seams, so tests never touch the OS's service manager.
- * system: { kairos(args) -> {code,out}, processes() -> string } plus the manager's own seams
+ * system: { kairos(args) -> {code,out}, commandLines() -> string } plus the manager's own seams
  * (launchd: launchctl(args), lint(file), uid; systemd: systemctl(args)).
  */
 export function services({ layout, labels, agentsDir, system, manager = launchd, stable = false, waitMs = DRAIN_WAIT_MS, pollMs = 200 }) {
@@ -103,9 +109,9 @@ export function services({ layout, labels, agentsDir, system, manager = launchd,
 
   const namedRuntime = (unit) => (existsSync(unitFile(unit)) ? manager.runtimeOf(readFileSync(unitFile(unit), "utf8")) : null);
 
-  /** Live sessions through this runtime's CLI, or null when kairosd does not answer. */
+  /** This Mac's live sessions through this runtime's CLI (a linked Mac's are in the plain list too), or null when kairosd does not answer. */
   function liveSessions() {
-    const listed = system.kairos(["session", "list", "--all", "--json", "--support", layout.support]);
+    const listed = system.kairos(["session", "list", "--host", "this", "--all", "--json", "--support", layout.support]);
     if (listed.code === 5) return null;
     if (listed.code !== 0) throw new Error(`kairos session list failed (${listed.code}): ${listed.out}`);
     return JSON.parse(listed.out).sessions.filter((session) => !ENDED.has(session.state));
@@ -138,20 +144,22 @@ export function services({ layout, labels, agentsDir, system, manager = launchd,
 
     // U5 first: the host unit moves to this runtime only while no host runs.
     // U4: the coordinator unit moves to this runtime and restarts; nothing else does.
-    activate() {
+    async activate() {
+      const replace = async (unit) => {
+        manager.stop(unit, ctx);
+        if (manager.file === launchd.file) await launchd.waitUnloaded(() => state(unit));
+        writeUnit(unit);
+        manager.start(unit, ctx);
+      };
       const host = state("host");
       let hostAction;
       if (host.pid) {
         hostAction = `deferred: host pid ${host.pid} still runs ${namedRuntime("host")}`;
       } else {
-        manager.stop("host", ctx);
-        writeUnit("host");
-        manager.start("host", ctx);
+        await replace("host");
         hostAction = "rewritten";
       }
-      manager.stop("coordinator", ctx);
-      writeUnit("coordinator");
-      manager.start("coordinator", ctx);
+      await replace("coordinator");
       return { labels, coordinator: "rewritten and restarted", host: hostAction };
     },
 
@@ -202,7 +210,7 @@ export function services({ layout, labels, agentsDir, system, manager = launchd,
       const app = versions.filter((name) => !name.startsWith("cli-")).sort(compareVersions);
       const newest = new Set(app.slice(-2));
       const named = new Set(UNITS.map(namedRuntime).filter(Boolean));
-      const commands = system.processes();
+      const commands = system.commandLines();
       const decisions = {};
       for (const version of versions) {
         const rt = join(layout.runtimeDir, version);
@@ -210,7 +218,7 @@ export function services({ layout, labels, agentsDir, system, manager = launchd,
         if (version.startsWith("cli-")) reasons.push("CLI-installed runtime");
         if (newest.has(version)) reasons.push("one of the two newest");
         if (named.has(rt)) reasons.push("named by a unit");
-        if (commands.includes(`${rt}/`)) reasons.push("a process runs from it");
+        if (commands.includes(`${rt}/`) || commands.includes(`${rt}\\`)) reasons.push("a process runs from it");
         if (reasons.length === 0) {
           rmSync(rt, { recursive: true, force: true });
           decisions[version] = "deleted";
@@ -233,8 +241,11 @@ export async function main(argv, scriptPath = fileURLToPath(import.meta.url), en
   const labels = labelsForLayout(layout, env);
   const system = {
     kairos: (args) => run(join(layout.rt, "bin", "kairos"), args, 30_000),
-    processes: () => {
-      const listed = run("/bin/ps", ["-axww", "-o", "command="]);
+    commandLines: () => {
+      // Windows has no ps: the same command lines, one per line, from PowerShell.
+      const listed = process.platform === "win32"
+        ? run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { $_.CommandLine }"])
+        : run("/bin/ps", ["-axww", "-o", "command="]);
       if (listed.code !== 0) throw new Error(`cannot list processes, so no runtime was deleted: ${listed.out}`);
       return listed.out;
     },

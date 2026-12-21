@@ -20,6 +20,9 @@ The script builds the workspace packages, starts the demo server, and writes 144
 | `--no-build` | Skip `tsc -b apps/desktop` |
 
 `--scenarios apps/desktop/test/live/demo/scenarios.toolbar.mjs` checks the top bar at 900, 1024 and 1440 px: one line, nothing overlapping, and every control still reachable.
+`scenarios.menu-focus.mjs` checks that a choice in a menu gives the keyboard focus back to its button, unless the choice opens a field or dialog.
+
+`scenarios.status-menu.mjs` checks that the status in an agent's pane and in a Supervise pane opens the agent's menu, whole and on top (KAI-335).
 
 Exit status 1 means a page failed: the bridge never installed, a required step found nothing, the page threw, or a PNG had the wrong size. Scenarios marked `needs: "step"` report `skip` on branches that lack the view.
 
@@ -46,6 +49,7 @@ open "http://127.0.0.1:5199/test/live/demo/index.html"
 | `tones=1` | KAI-127 status colors: an unread turn end (`idle`) and completion (`done`) read green until viewed, and `blocked` ends on a Claude API error (red) |
 | `providers=1` | KAI-203 usage meters: three agents use Claude, Kimi, and Copilot, so the status bar shows four providers (the default project's agents are Codex only, so it shows Codex) |
 | `pause=20000` | KAI-220: how long an agent's Pause takes, in ms (default 2000); `pause=fail` refuses it |
+| `nodes=1` | KAI-191: a gateway with three SSH nodes in the Device box (`build-2` answers, `build-3` is unreachable, `build-4` is off), the capacity panel on, and Open screen recorded in `window.__kairosDemo.opened` |
 | `drain=1` | KAI-195 Settings › Updates: two commits since the last drain need one (a migration and a kairos-pty change), so the title-bar pill and the card say Drain needed; Drain now starts a pretend job |
 
 State lives for one page load. In the browser console:

@@ -12,6 +12,7 @@ import { BIN, KspClient, PROTOCOL, kspRegistry, type KspEvent, type KspRegistry,
 import type { HostKey } from "../../sync/contract.js";
 import { peerTicketMessage } from "./crypto.js";
 import type { PeerBinaryFrame, PeerHandle, PeerLinks } from "./contract.js";
+import { unixFetch, unixWebSocket } from "./unix-route.js";
 import { THIS_HOST } from "@kairos/domain/host";
 
 /** Where and how to reach one member's gateway. Production: `https://<dns>:<port>`, every value equal. */
@@ -24,7 +25,12 @@ export type PeerRoute = {
   ws: string;
   /** Extra request headers (tests stand in for Tailscale Serve's identity headers). */
   headers?: Record<string, string>;
+  /** KAI-191: a local Unix socket that SSH forwards to the member. Absent: dial the URLs. */
+  socketPath?: string;
 };
+
+/** The HTTP client for a route: its private socket when it has one. */
+export const routeFetch = (route: PeerRoute, fallback: typeof fetch = fetch): typeof fetch => (route.socketPath === undefined ? fallback : unixFetch(route.socketPath));
 
 export type DialTarget = { hostId: string; label: string };
 
@@ -319,7 +325,7 @@ export class PeerDialer implements PeerLinks {
   }
 
   async #post(route: PeerRoute, path: string, body: object): Promise<Record<string, unknown>> {
-    const res = await (this.#o.fetch ?? fetch)(`${route.http}${path}`, {
+    const res = await routeFetch(route, this.#o.fetch)(`${route.http}${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: route.origin, ...route.headers },
       body: JSON.stringify(body),
@@ -342,7 +348,7 @@ export class PeerDialer implements PeerLinks {
     const { challenge } = (await this.#post(route, "/api/peer/challenge", { host_id: self.hostId })) as { challenge: string };
     const signature = self.key.sign(peerTicketMessage(route.origin, self.hostId, challenge));
     const { ticket } = (await this.#post(route, "/api/peer/ticket", { host_id: self.hostId, challenge, signature })) as { ticket: string };
-    const Ws = this.#o.WebSocket ?? WebSocket;
+    const Ws = route.socketPath === undefined ? (this.#o.WebSocket ?? WebSocket) : unixWebSocket(route.socketPath);
     const ws = new (Ws as unknown as new (url: string, init: object) => WebSocket)(route.ws, {
       protocols: ["kairos.ksp.v1", `kairos.ticket.${ticket}`],
       headers: { Origin: route.origin, ...route.headers },

@@ -1,0 +1,68 @@
+# Rust checks (KAI-290): formatting, lints with warnings denied, and the crates' tests. The terminal
+# host has code of its own for macOS, Linux and Windows, and a Mac compiles only one third of it, so
+# it is linted on all three. The desktop app is checked on macOS. No secrets and a read-only token, so
+# it is safe on forks. Run the same locally with `pnpm run rust:fmt` and `pnpm run rust:lint`.
+name: Rust
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths: &rust
+      - "**/*.rs"
+      - "**/Cargo.toml"
+      - "**/Cargo.lock"
+      - rustfmt.toml
+      - rust-toolchain.toml
+      - scripts/rust-checks.mjs
+      - .github/workflows/rust.yml
+  push:
+    branches:
+      - main
+    paths: *rust
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: rust (${{ matrix.lane }})
+    runs-on: ${{ matrix.lane }}
+    timeout-minutes: 30
+    strategy:
+      # One red lane must not cancel the others: every lane reports.
+      fail-fast: false
+      matrix:
+        lane:
+          - macos-15
+          - ubuntu-24.04
+          - windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # rust-toolchain.toml selects the version and asks for the minimal profile, which has neither tool.
+      - name: Add rustfmt and clippy
+        run: rustup component add rustfmt clippy
+
+      - name: Format
+        run: node scripts/rust-checks.mjs fmt
+
+      - name: Terminal host lints
+        run: node scripts/rust-checks.mjs clippy pty
+
+      - name: Terminal host tests
+        run: cargo test --locked -p kairos-pty
+
+      - name: Desktop lints
+        if: matrix.lane == 'macos-15'
+        run: node scripts/rust-checks.mjs clippy desktop
+
+      - name: Desktop tests
+        if: matrix.lane == 'macos-15'
+        run: cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml

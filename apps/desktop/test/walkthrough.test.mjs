@@ -2,7 +2,9 @@
 // model, goal detection, persistence, spotlight geometry, and the card
 // markup. Static renders run no effects (renderer.test.mjs).
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { LINUX_CLI_INSTALL } from "@kairos/domain/cli-install";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -10,8 +12,8 @@ import {
   saveAppearance, shouldAutoStart, snapshotOf, startProgress, stepOf, storedAppearance, visibleHole,
   SHEET_SELECTOR, spotlightSelectors,
 } from "../dist/renderer/walkthrough/steps.js";
-import { AgentsContent, GitHubContent, PaletteCommands, SignInRows, Walkthrough } from "../dist/renderer/walkthrough/Walkthrough.js";
-import { ACCOUNT_PROVIDERS, accountRow, accountState, githubInstall, installPlatform, shouldPoll } from "../dist/renderer/walkthrough/accounts.js";
+import { AgentsContent, GitHubContent, PaletteCommands, SIGN_IN_SLOW, SignInRows, Walkthrough } from "../dist/renderer/walkthrough/Walkthrough.js";
+import { ACCOUNT_LABEL, ACCOUNT_PROVIDERS, accountRow, accountState, githubInstall, installPlatform, shouldPoll } from "../dist/renderer/walkthrough/accounts.js";
 import { FakeBridge } from "./fake-bridge.mjs";
 
 const memory = (seed = {}) => {
@@ -265,7 +267,7 @@ test("Antigravity's status marker maps to signed in or signed out, and its row t
   const row = accountRow("antigravity", setup, false);
   assert.deepEqual([row.mark, row.action, row.button, row.label], ["none", "sign-in", "Finish setup", "Setup unfinished"]);
   assert.match(row.detail, /first-run setup .*agents can't start yet/);
-  assert.match(accountRow("antigravity", { kind: "not-installed" }, false).detail, /brew install --cask antigravity-cli/);
+  assert.match(accountRow("antigravity", { kind: "not-installed" }, false, "mac").detail, /brew install --cask antigravity-cli/);
   assert.ok(ACCOUNT_PROVIDERS.includes("antigravity") && !ACCOUNT_PROVIDERS.includes("gemini"));
   assert.equal(shouldPoll({ antigravity: { kind: "signed-out" } }, new Set(["antigravity"])), true, "polls while its login window is open");
 });
@@ -276,7 +278,7 @@ test("rows show a check for signed in, an x for failed, and Sign in until signed
   assert.equal(accountRow("codex", { kind: "signed-out" }, false).mark, "none");
   assert.deepEqual(accountRow("codex", { kind: "signed-out" }, true), { mark: "none", detail: "Finish signing in in the terminal window…", action: "waiting" });
   assert.deepEqual(accountRow("kimi", { kind: "failed", reason: "boom" }, false), { mark: "bad", detail: "boom", action: "sign-in" });
-  assert.deepEqual(accountRow("kimi", { kind: "not-installed" }, false), { mark: "absent", detail: "The kimi CLI isn't installed", action: null });
+  assert.deepEqual(accountRow("kimi", { kind: "not-installed" }, false, "mac"), { mark: "absent", detail: "The kimi CLI isn't installed", action: null });
   assert.equal(accountRow("claude", null, false).mark, "pending");
   assert.equal(shouldPoll({}, new Set()), true, "polls while nothing is signed in");
   assert.equal(shouldPoll({ codex: { kind: "signed-in" } }, new Set()), false);
@@ -338,6 +340,49 @@ test("a missing GitHub CLI names the one command that installs it on this comput
   assert.match(githubInstall("windows"), /winget install --id GitHub\.cli$/);
   assert.match(githubInstall("linux"), /sudo apt install gh$/);
   assert.deepEqual([accountRow("github", { kind: "not-installed" }, false).mark, accountRow("github", { kind: "not-installed" }, false).action], ["absent", null]);
+});
+
+// KAI-240: each system's text for a missing agent CLI. The Mac and Windows texts are the ones from before.
+test("a missing agent CLI: Linux names the vendor's installer, Mac and Windows keep their texts", () => {
+  const detail = (provider, platform) => {
+    const row = accountRow(provider, { kind: "not-installed" }, false, platform);
+    assert.deepEqual([row.mark, row.action], ["absent", null], `${provider} on ${platform}`);
+    return row.detail;
+  };
+  const cli = { codex: "codex", claude: "claude", kimi: "kimi", copilot: "copilot", antigravity: "agy" };
+  assert.deepEqual(Object.keys(cli).sort(), [...ACCOUNT_PROVIDERS].sort(), "every agent row is checked");
+  for (const provider of ACCOUNT_PROVIDERS) {
+    assert.match(LINUX_CLI_INSTALL[provider], /^curl -fsSL https:\/\/\S+ \| (?:ba)?sh$/, ACCOUNT_LABEL[provider]);
+    assert.equal(detail(provider, "linux"), `The ${cli[provider]} CLI isn't installed. Run: ${LINUX_CLI_INSTALL[provider]}`);
+    const elsewhere = provider === "antigravity" ? "The agy CLI isn't installed. Run: brew install --cask antigravity-cli" : `The ${cli[provider]} CLI isn't installed`;
+    for (const platform of ["mac", "windows"]) assert.equal(detail(provider, platform), elsewhere, `${provider} on ${platform}`);
+  }
+  assert.equal(detail("gemini", "linux"), "The gemini CLI isn't installed", "Gemini CLI has no installer of this kind");
+  assert.match(detail("github", "linux"), /sudo apt install gh$/);
+});
+
+test("the card's buttons stay outside the part that scrolls, so focusing Next leaves the title in view (KAI-240)", () => {
+  const html = renderToStaticMarkup(createElement(Walkthrough, { bridge: new FakeBridge(), state: listState(), storage: memory(), onFinish: () => {} }));
+  const from = html.indexOf('<div class="tour-scroll">');
+  assert.ok(from > 0);
+  let depth = 0;
+  let end = -1;
+  for (const tag of html.slice(from).matchAll(/<(\/?)div\b/g)) {
+    depth += tag[1] === "" ? 1 : -1;
+    if (depth === 0) { end = from + tag.index; break; }
+  }
+  const title = html.indexOf('id="tour-title"');
+  const controls = html.indexOf('<div class="tour-controls">');
+  assert.ok(from < title && title < end, "the title is in the scrolling part");
+  assert.ok(end < controls, "the buttons come after it");
+  const css = readFileSync(new URL("../src/renderer/walkthrough/walkthrough.css", import.meta.url), "utf8");
+  const rule = (selector) => css.split(`\n${selector} {`).slice(1).map((part) => part.slice(0, part.indexOf("}"))).join("\n");
+  assert.match(rule(".tour-scroll"), /overflow: auto/);
+  assert.doesNotMatch(rule(".tour-card"), /overflow(?:-y)?: (?:auto|scroll)/);
+});
+
+test("a sign-in that takes longer than two minutes is called slow, not failed, since its window may still be open (KAI-240)", () => {
+  assert.equal(SIGN_IN_SLOW, "Sign-in is taking longer than usual. If the terminal is still open, finish there, then click Check again.");
 });
 
 test("the GitHub step is optional, separate from the agents, and never blocks the tour", () => {

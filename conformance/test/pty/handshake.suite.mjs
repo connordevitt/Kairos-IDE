@@ -18,7 +18,7 @@ const M2_LIMITS = {
   ring_bytes: 2097152,
   ring_high: 1572864,
   ring_low: 524288,
-  max_sessions: 64,
+  max_sessions: 400,
   max_retained_exits: 256,
   max_retained_streams: 8,
   input_window: 1048576,

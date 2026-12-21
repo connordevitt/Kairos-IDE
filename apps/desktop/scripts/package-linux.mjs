@@ -13,14 +13,20 @@
 // A package runs as root and cannot stop a user's services, so before `apt remove kairos`
 // the user runs ~/.local/share/kairos/runtime/<version>/bin/kairos-services remove.
 //
-// Output: <out>/Kairos_<version>_<arch>.deb and <out>/build-record.json.
-// Usage: node apps/desktop/scripts/package-linux.mjs --version <v> [--out <dir>] [--host <file>] [--keep-target]
+// --appimage also builds an AppImage, best effort (package-appimage.mjs; x64 only).
+// The version comes from the Git tags (scripts/version.mjs).
+//
+// Output: <out>/Kairos_<version>_<arch>.deb, with --appimage <out>/Kairos_<version>_amd64.AppImage, and
+// <out>/build-record.json.
+// Usage: node apps/desktop/scripts/package-linux.mjs [--out <dir>] [--host <file>] [--appimage] [--keep-target]
 import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { repoVersion } from "../../../scripts/version.mjs";
 import { assembleRealRuntime } from "./assemble-daemon-payload.mjs";
+import { appImageToolsEnv, assertOnlyPinnedTools, restorePayload, verifyAppImage } from "./package-appimage.mjs";
 import { tauriBuildEnv, verifyPayload } from "./package-mac.mjs";
 
 const desktopDir = fileURLToPath(new URL("..", import.meta.url));
@@ -50,6 +56,18 @@ export function linuxBuildConfig({ version, cliWrapper }) {
   };
 }
 
+/** dpkg reads 0.1.0-dev.5 as newer than 0.1.0, and would refuse the release as a downgrade; "~" sorts before the end. */
+export const debianVersion = (version) => version.replace("-", "~");
+
+/** Gives a pre-release .deb its Debian version. Tauri writes the SemVer one, and has no setting for this. */
+function setDebianVersion(deb, version, scratch) {
+  if (debianVersion(version) === version) return;
+  const root = join(scratch, "deb"), control = join(root, "DEBIAN", "control");
+  execFileSync("dpkg-deb", ["-R", deb, root]);
+  writeFileSync(control, readFileSync(control, "utf8").replace(/^Version: .*$/m, `Version: ${debianVersion(version)}`));
+  execFileSync("dpkg-deb", ["--root-owner-group", "-b", root, deb], { stdio: "ignore" });
+}
+
 /** Splits a control file's Depends value into package names. */
 export const dependencyNames = (depends) => depends.split(",").map((part) => part.trim().split(/[\s(|]/)[0]).filter(Boolean);
 
@@ -75,15 +93,14 @@ export function verifyDeb(deb) {
 
 function parse(argv) {
   const value = (flag) => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : undefined);
-  const options = { version: value("--version"), out: value("--out"), host: value("--host"), keepTarget: argv.includes("--keep-target") };
-  if (!options.version || !/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(options.version)) throw new Error("usage: package-linux.mjs --version <semver> [--out <dir>] [--host <file>] [--keep-target]");
+  const options = { version: repoVersion(repoRoot).version, out: value("--out"), host: value("--host"), appimage: argv.includes("--appimage"), keepTarget: argv.includes("--keep-target") };
   options.out = resolve(options.out ?? join(desktopDir, "release", options.version));
   return options;
 }
 
 const run = (command, args, cwd, env = process.env) => execFileSync(command, args, { cwd, stdio: "inherit", env });
 
-export async function packageLinux({ version, out, host, keepTarget = false }) {
+export async function packageLinux({ version, out, host, appimage = false, keepTarget = false }) {
   if (process.platform !== "linux") throw new Error("package-linux.mjs builds on Linux only; use package-mac.mjs on macOS");
   const started = Date.now();
   run("pnpm", ["run", "build"], repoRoot);
@@ -98,13 +115,25 @@ export async function packageLinux({ version, out, host, keepTarget = false }) {
     const config = join(scratch, "tauri.package.json");
     writeFileSync(config, JSON.stringify(linuxBuildConfig({ version, cliWrapper: wrapper })));
     rmSync(bundle, { recursive: true, force: true });
-    run("pnpm", ["exec", "tauri", "build", "--bundles", "deb", "--config", config], desktopDir, tauriBuildEnv({ version, targetDir: target }));
+    const cache = join(scratch, "cache");
+    const env = { ...tauriBuildEnv({ version: manifest.version, targetDir: target }), ...(appimage ? await appImageToolsEnv(cache) : {}) };
+    run("pnpm", ["exec", "tauri", "build", "--bundles", appimage ? "deb,appimage" : "deb", "--config", config], desktopDir, env);
     const name = readdirSync(join(bundle, "deb")).find((file) => file.endsWith(".deb"));
     if (!name) throw new Error(`tauri build left no .deb in ${join(bundle, "deb")}`);
     mkdirSync(out, { recursive: true });
     const deb = join(out, name);
     copyFileSync(join(bundle, "deb", name), deb);
+    setDebianVersion(deb, version, scratch);
     const checked = verifyDeb(deb);
+    if (appimage) {
+      assertOnlyPinnedTools(cache);
+      const image = readdirSync(join(bundle, "appimage")).find((file) => file.endsWith(".AppImage"));
+      if (!image) throw new Error(`tauri build left no .AppImage in ${join(bundle, "appimage")}`);
+      const file = join(out, image);
+      restorePayload({ image: join(bundle, "appimage", image), appDir: join(bundle, "appimage", "Kairos.AppDir"), payload: join(desktopDir, "build", "daemon"), cache });
+      copyFileSync(join(bundle, "appimage", image), file);
+      checked.appimage = { file, bytes: statSync(file).size, ...verifyAppImage(file) };
+    }
     const record = { version, deb, bytes: statSync(deb).size, sourceCommit: manifest.source_commit, sourceDirty: manifest.source_dirty ?? false, ...checked, builtAt: new Date().toISOString(), buildSeconds: Math.round((Date.now() - started) / 1000) };
     writeFileSync(join(out, "build-record.json"), `${JSON.stringify(record, null, 2)}\n`);
     return record;

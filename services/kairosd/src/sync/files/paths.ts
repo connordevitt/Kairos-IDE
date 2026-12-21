@@ -75,15 +75,21 @@ export function classify(relative: string): ScopedPath | null {
   return isSafeRelative(scoped.path) ? scoped : null;
 }
 
-/** The manifest row ID: the same on every host for the same (scope, owner, path). */
 /**
- * A row's id: sha256(scope, owner, path), first 32 hex. The path is folded the way APFS compares
- * names (R3 m2): case-insensitive and normalization-insensitive, so `Plan.md` and `plan.md`, or a
- * name in NFC and in NFD, are one row, as they are one file on disk.
+ * A path folded the way APFS compares names (R3 m2): case-insensitive and normalization-insensitive,
+ * so `Plan.md` and `plan.md`, or a name in NFC and in NFD, are equal.
+ */
+export function foldPath(path: string): string {
+  return path.normalize("NFC").toLowerCase();
+}
+
+/**
+ * The manifest row ID: sha256(scope, owner, folded path), first 32 hex, the same on every host. Two
+ * spellings of one name are one row, as they are one file on a Mac. A Linux disk can hold both as
+ * two files; the service then keeps one at the path and saves the other as a conflict copy.
  */
 export function fileId(scope: FileScope, ownerId: string | null, path: string): string {
-  const folded = path.normalize("NFC").toLowerCase();
-  return createHash("sha256").update(`${scope}\0${ownerId ?? ""}\0${folded}`).digest("hex").slice(0, 32);
+  return createHash("sha256").update(`${scope}\0${ownerId ?? ""}\0${foldPath(path)}`).digest("hex").slice(0, 32);
 }
 
 export function isTextPath(path: string): boolean {

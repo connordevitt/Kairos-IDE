@@ -2,7 +2,7 @@
 // and ping/pong only; no extensions, no text. Each binary message carries whole KSP frames,
 // byte-identical to the local socket stream, so the KSP server sees exactly what ksp.sock gives
 // it. Node built-ins only: a WebSocket dependency would need the maintainer's approval.
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { Duplex } from "node:stream";
 import { FRAME_HEADER } from "@kairos/ksp/ksp";
 
@@ -73,7 +73,22 @@ export class KspFrameSplitter {
   }
 }
 
+/** One client frame: the same frame with a random mask (RFC 6455 section 5.3). */
+export function encodeMaskedFrame(opcode: number, payload: Buffer): Buffer {
+  const plain = encodeFrame(opcode, payload);
+  const headLength = plain.length - payload.length;
+  const mask = randomBytes(4);
+  const out = Buffer.allocUnsafe(plain.length + 4);
+  plain.copy(out, 0, 0, headLength);
+  out[1] = out[1]! | 0x80;
+  mask.copy(out, headLength);
+  for (let i = 0; i < payload.length; i += 1) out[headLength + 4 + i] = payload[i]! ^ mask[i & 3]!;
+  return out;
+}
+
 export type WebSocketOptions = {
+  /** KAI-191: this end dialed. It masks what it sends and takes unmasked frames only. */
+  client?: boolean;
   /** The largest message accepted or sent: one KSP frame at the binary limit. */
   maxMessage: number;
   /** Ping cadence; a peer silent for two intervals is dropped (a sleeping phone holds sockets open). */
@@ -104,6 +119,9 @@ export class WebSocketConnection {
     this.#options = options;
     socket.on("data", (chunk: Buffer) => this.#data(chunk));
     socket.on("error", () => socket.destroy());
+    // An upgraded socket stays half open after the peer ends its side: end ours too, so a phone that
+    // left counts as gone at once, not at the ping timeout.
+    socket.on("end", () => socket.end());
     socket.on("close", () => this.#finish(1006, "connection lost"));
     this.#ping = setInterval(() => {
       if (Date.now() - this.#lastHeard > 2 * options.pingMs) {
@@ -141,7 +159,7 @@ export class WebSocketConnection {
 
   #write(opcode: number, payload: Buffer): boolean {
     if (this.socket.destroyed || this.socket.writableEnded) return false;
-    return this.socket.write(encodeFrame(opcode, payload));
+    return this.socket.write((this.#options.client === true ? encodeMaskedFrame : encodeFrame)(opcode, payload));
   }
 
   #finish(code: number, reason: string): void {
@@ -171,8 +189,9 @@ export class WebSocketConnection {
     const masked = (b[1]! & 0x80) !== 0;
     let length = b[1]! & 0x7f;
     let offset = 2;
-    if (rsv !== 0 || !masked) {
-      this.close(CLOSE.protocolError, rsv !== 0 ? "no extension was negotiated" : "client frames must be masked");
+    const client = this.#options.client === true;
+    if (rsv !== 0 || masked === client) {
+      this.close(CLOSE.protocolError, rsv !== 0 ? "no extension was negotiated" : client ? "server frames must not be masked" : "client frames must be masked");
       return null;
     }
     if (length === 126) {
@@ -192,6 +211,12 @@ export class WebSocketConnection {
     if (length > this.#options.maxMessage) {
       this.close(CLOSE.tooBig, "message too big");
       return null;
+    }
+    if (client) {
+      if (b.length < offset + length) return null;
+      const plain = Buffer.from(b.subarray(offset, offset + length));
+      this.#buffer = b.subarray(offset + length);
+      return { fin, opcode, payload: plain };
     }
     if (b.length < offset + 4 + length) return null;
     const mask = b.subarray(offset, offset + 4);

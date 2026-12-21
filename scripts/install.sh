@@ -209,7 +209,7 @@ install_mac_app() {
 
 step_app() {
   local out="$REPO/apps/desktop/release/local" deb sudo="" host
-  set -- --version 0.0.0 --out "$out"
+  set -- --out "$out"
   # Reuse the terminal host that step built; without it, packaging builds one.
   host="$REPO/target/cli-install/$(rust_host)/release/kairos-pty"
   [ -f "$host" ] && set -- "$@" --host "$host"

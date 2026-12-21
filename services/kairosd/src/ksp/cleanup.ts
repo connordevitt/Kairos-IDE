@@ -1,6 +1,6 @@
 // KSP handlers for M9 section 7.3's cleanup.preview and cleanup.execute, section 6.4's
 // workspace.purge, and the closed-status trigger on M8's task.update (KAI-088 lane B; plan.md,
-// 2026-11-26: on task resolve or cancel, kairosd retires the task's worktrees). Registration is
+// 2026-11-26: on task resolve or cancel, and since KAI-317 on archive, kairosd retires the task's worktrees). Registration is
 // in cleanup-register.ts (pre-lock-safe); this half loads after the singleton lock.
 import { GitError } from "@kairos/git";
 import { kspError } from "@kairos/ksp/ksp";
@@ -55,9 +55,16 @@ export function cleanupKspSource(runtime: CleanupRuntime, newId: () => string): 
     async afterTaskUpdate(updated, body, role) {
       // task.update answers { task, receipt } (KAI-091 lane 1); the trigger reads the committed task.
       const task = (updated["task"] ?? {}) as Record<string, unknown>;
-      if (!CLOSED.has(String(task["status"])) || body["status"] === undefined) return updated;
-      // The receipt holds the task change only. Cleanup runs after it, on every resolve or cancel
-      // (a replay too: cleanup is idempotent, since trashed workspaces leave its scope).
+      if (body["status"] === undefined && body["archived"] === undefined) return updated;
+      // KAI-317: back in the queue (reopened or unarchived): unintegrated worktrees return.
+      if (!CLOSED.has(String(task["status"])) && task["archived"] !== true) {
+        await runtime.restoreTask(String(task["task_id"]));
+        return updated;
+      }
+      // A phone may archive but not run cleanup (M12): kairosd's own sweep clears that task's worktrees.
+      if (role === "remote") return updated;
+      // The receipt holds the task change only. Cleanup runs after it, on every resolve, cancel or archive
+      // (a replay too: cleanup is idempotent, since retired workspaces leave its scope).
       try {
         const cleanup = await runtime.cleanupTask(String(task["task_id"]), role, newId, UUID_V7);
         return { ...updated, cleanup: { plan_id: cleanup.plan_id, items: cleanup.items, error: null } };

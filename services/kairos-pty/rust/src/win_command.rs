@@ -38,6 +38,7 @@ pub fn path_folders(path: &str) -> Vec<String> {
     path.split(';').map(|d| d.trim().trim_matches('"')).filter(|d| !d.is_empty()).map(str::to_string).collect()
 }
 
+#[expect(clippy::case_sensitive_file_extension_comparisons, reason = "compared in lower case")]
 pub fn is_batch(file: &str) -> bool {
     let lower = file.to_ascii_lowercase();
     lower.ends_with(".cmd") || lower.ends_with(".bat")

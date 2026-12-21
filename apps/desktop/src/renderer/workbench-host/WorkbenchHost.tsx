@@ -6,7 +6,7 @@
 // kind uses onlyWhenVisible; previews would use always, and none exist yet.
 // In-window docking only (decision A): floating groups and popouts are off.
 import { useEffect, useMemo, useState, type ComponentType, type FunctionComponent } from "react";
-import { DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockviewPanelProps } from "dockview-react";
+import { DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockviewHeaderActionsProps, type IDockviewPanelProps } from "dockview-react";
 import type { WorkbenchSurface } from "../workbench/controller.js";
 import type { Position } from "../workbench/modes.js";
 import type { HostPanelProps } from "../workbench/panel-props.js";
@@ -124,12 +124,15 @@ export function dockviewSurface(api: DockviewApi): WorkbenchSurface {
     isMaximized: (id) => api.getPanel(id)?.api.isMaximized() === true,
     exitMaximized: () => { if (api.hasMaximizedGroup()) api.exitMaximizedGroup(); },
     fitBeside: (narrowId, wideId, width, share) => fitBeside(api, narrowId, wideId, width, share),
+    setGroupVisible: (id, visible) => { const group = api.getPanel(id)?.group; if (group !== undefined && group.api.isVisible !== visible) group.api.setVisible(visible); },
   };
 }
 
 export function WorkbenchHost(props: {
   components: Record<PanelKind, ComponentType<HostPanelProps>>;
   onReady: (surface: WorkbenchSurface) => void;
+  /** KAI-304: drawn before the tabs of every group, told which panels that group holds. Keep one component for the host's lifetime. */
+  header?: ComponentType<{ panelIds: readonly string[] }>;
   className?: string;
 }) {
   const { components, onReady } = props;
@@ -138,12 +141,18 @@ export function WorkbenchHost(props: {
     for (const [kind, component] of Object.entries(components)) out[kind] = wrap(kind as PanelKind, component);
     return out;
   }, [components]);
+  const { header: Header } = props;
+  const prefix = useMemo(() => {
+    if (Header === undefined) return undefined;
+    return function WorkbenchGroupHeader(group: IDockviewHeaderActionsProps) { return <Header panelIds={group.panels.map((p) => p.id)} />; };
+  }, [Header]);
   return (
     <DockviewReact
       className={props.className ?? "wb-dockview"}
       theme={WORKBENCH_THEME}
       components={wrapped}
       disableFloatingGroups
+      {...(prefix !== undefined ? { prefixHeaderActionsComponent: prefix } : {})}
       getTabContextMenuItems={() => ["close", "closeOthers", "separator", "maximize"]}
       onReady={(event: DockviewReadyEvent) => {
         // Probe builds only (compiled out elsewhere): the four-panel move test

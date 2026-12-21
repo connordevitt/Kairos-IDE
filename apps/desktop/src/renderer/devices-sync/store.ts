@@ -265,13 +265,21 @@ export class SyncStore {
     return result;
   }
 
-  /** Add all: every catalog project not on this Mac, one after another, with the proposed folders. */
+  /**
+   * Add all: every catalog project not on this Mac whose repositories are already cloned here, one
+   * after another. It never clones: that needs a person to confirm the repository and its folder, so a
+   * project with one to clone stays "Not on this device", where Add to this Mac asks.
+   */
   async addAll(projectIds: readonly string[]): Promise<number> {
     let added = 0;
     for (const projectId of projectIds) {
       const proposal = await this.propose(projectId);
       if (!("repos" in proposal)) {
         this.setAdd(projectId, { projectId, step: "Not added", done: 0, total: 0, finished: true, error: "missing" in proposal ? `Not available yet on this ${remoteHost()}` : proposal.error });
+        continue;
+      }
+      if (proposal.repos.some((repo) => !repo.existing)) {
+        this.setAdd(projectId, { projectId, step: "Not added", done: 0, total: 0, finished: true, error: `Choose its folders with Add to this ${remoteHost()}` });
         continue;
       }
       const result = await this.add(projectId, proposal.repos);

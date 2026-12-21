@@ -36,6 +36,9 @@ importers:
       '@kairos/ksp':
         specifier: workspace:*
         version: link:../../packages/ksp
+      '@kairos/remote':
+        specifier: workspace:*
+        version: link:../../packages/remote
       '@kairos/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -207,7 +210,11 @@ importers:
         specifier: workspace:*
         version: link:../ksp
 
-  packages/remote: {}
+  packages/remote:
+    dependencies:
+      '@kairos/domain':
+        specifier: workspace:*
+        version: link:../domain
 
   packages/reports:
     dependencies:

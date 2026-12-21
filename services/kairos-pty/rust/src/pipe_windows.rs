@@ -8,6 +8,8 @@
 // Self-contained on purpose. The desktop app's KSP relay compiles this same file
 // (`apps/desktop/src-tauri/src/ksp/mod.rs`, by `#[path]`), so it uses std only.
 #![allow(dead_code)]
+// It mirrors UnixStream, whose calls can fail, so net.rs uses either without a cfg.
+#![allow(clippy::unnecessary_wraps)]
 
 use std::ffi::{OsStr, c_void};
 use std::io::{self, Read, Write};
@@ -70,7 +72,16 @@ unsafe extern "system" {
 
 #[link(name = "advapi32")]
 unsafe extern "system" {
-    fn GetSecurityInfo(handle: RawHandle, object_type: u32, info: u32, owner: *mut *mut c_void, group: *mut *mut c_void, dacl: *mut *mut c_void, sacl: *mut *mut c_void, descriptor: *mut *mut c_void) -> u32;
+    fn GetSecurityInfo(
+        handle: RawHandle,
+        object_type: u32,
+        info: u32,
+        owner: *mut *mut c_void,
+        group: *mut *mut c_void,
+        dacl: *mut *mut c_void,
+        sacl: *mut *mut c_void,
+        descriptor: *mut *mut c_void,
+    ) -> u32;
     fn OpenProcessToken(process: RawHandle, access: u32, token: *mut RawHandle) -> i32;
     fn GetTokenInformation(token: RawHandle, class: u32, info: *mut c_void, length: u32, needed: *mut u32) -> i32;
     fn EqualSid(a: *const c_void, b: *const c_void) -> i32;
@@ -199,7 +210,7 @@ impl PipeStream {
             Transfer::Read(_) => (&inner.reading, &inner.read_timeout),
             Transfer::Write(_) => (&inner.writing, &inner.write_timeout),
         };
-        let event = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let event = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if inner.is_closed.load(Ordering::Acquire) {
             return Ok(None);
         }
@@ -210,8 +221,8 @@ impl PipeStream {
         // of this block after a started transfer goes through it.
         unsafe {
             let started = match &mut what {
-                Transfer::Read(buf) => ReadFile(pipe, buf.as_mut_ptr(), buf.len().min(1 << 30) as u32, null_mut(), &mut overlapped),
-                Transfer::Write(buf) => WriteFile(pipe, buf.as_ptr(), buf.len().min(1 << 30) as u32, null_mut(), &mut overlapped),
+                Transfer::Read(buf) => ReadFile(pipe, buf.as_mut_ptr(), buf.len().min(1 << 30) as u32, null_mut(), &raw mut overlapped),
+                Transfer::Write(buf) => WriteFile(pipe, buf.as_ptr(), buf.len().min(1 << 30) as u32, null_mut(), &raw mut overlapped),
             };
             if started == 0 {
                 let error = io::Error::last_os_error();
@@ -221,10 +232,10 @@ impl PipeStream {
             }
             let waited = WaitForMultipleObjects(2, [event.0.as_raw_handle(), inner.closed.0.as_raw_handle()].as_ptr(), 0, timeout.load(Ordering::Acquire));
             if waited != 0 {
-                CancelIoEx(pipe, &mut overlapped);
+                CancelIoEx(pipe, &raw mut overlapped);
             }
             let mut moved = 0u32;
-            if GetOverlappedResult(pipe, &mut overlapped, &mut moved, 1) != 0 {
+            if GetOverlappedResult(pipe, &raw mut overlapped, &raw mut moved, 1) != 0 {
                 // It may have finished just before the cancel; those bytes count.
                 return Ok(Some(moved as usize));
             }
@@ -287,14 +298,14 @@ impl UserSid {
         // The buffer is word-aligned and its byte length is passed with it.
         unsafe {
             let mut token: RawHandle = null_mut();
-            if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+            if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token) == 0 {
                 return Err(io::Error::last_os_error());
             }
             let token = OwnedHandle::from_raw_handle(token);
             let mut buffer = vec![0usize; 32];
             let mut needed = 0u32;
             let length = (buffer.len() * size_of::<usize>()) as u32;
-            if GetTokenInformation(token.as_raw_handle(), TOKEN_USER, buffer.as_mut_ptr().cast(), length, &mut needed) == 0 {
+            if GetTokenInformation(token.as_raw_handle(), TOKEN_USER, buffer.as_mut_ptr().cast(), length, &raw mut needed) == 0 {
                 return Err(io::Error::last_os_error());
             }
             Ok(UserSid(buffer))
@@ -315,7 +326,16 @@ fn owned_by_this_user(pipe: &OwnedHandle) -> io::Result<bool> {
     // freed only after the comparisons.
     unsafe {
         let (mut owner, mut descriptor): (*mut c_void, *mut c_void) = (null_mut(), null_mut());
-        let code = GetSecurityInfo(pipe.as_raw_handle(), SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION, &mut owner, null_mut(), null_mut(), null_mut(), &mut descriptor);
+        let code = GetSecurityInfo(
+            pipe.as_raw_handle(),
+            SE_KERNEL_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            &raw mut owner,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            &raw mut descriptor,
+        );
         if code != 0 {
             return Err(io::Error::from_raw_os_error(code as i32));
         }

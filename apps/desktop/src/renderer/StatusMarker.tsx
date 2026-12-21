@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { StatusView } from "@kairos/ksp/ksp";
 import type { KairosBridge } from "./bridge.js";
+import { useDismiss } from "./queue/Menu.js";
 
 export type MarkerSurface = "header" | "sidebar";
 
@@ -79,6 +80,8 @@ export function StatusMarkerPopover(props: {
   useEffect(() => {
     ref.current?.focus();
   }, []);
+  // KAI-296: a click outside closes it unsaved, like the menus (its own keys handle Escape).
+  useDismiss(true, ref, (reason) => { if (reason === "outside") props.onClose(false); });
 
   const save = async () => {
     const option = MARKER_OPTIONS.find((o) => o.id === selected);

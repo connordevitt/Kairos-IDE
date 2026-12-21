@@ -17,6 +17,7 @@
     "@kairos/domain": "workspace:*",
     "@kairos/kairosd": "workspace:*",
     "@kairos/ksp": "workspace:*",
+    "@kairos/remote": "workspace:*",
     "@kairos/storage": "workspace:*"
   }
 }

@@ -51,7 +51,8 @@ export interface PlacementInput {
   cwd: string;
   /**
    * KAI-099 (I3): the project the caller selected, or null. When set, placement stays inside it:
-   * a task or checkout that belongs to another project answers `blocked-conflict`.
+   * a task of another project, or a checkout only other projects use, answers `blocked-conflict`.
+   * KAI-323: a checkout the selected project uses places there, however many other projects share it.
    */
   project_id: string | null;
   /** KAI-099 (N2): the caller sent `cwd` itself; with `project_id`, the cwd must be that project's. */
@@ -70,6 +71,12 @@ export interface PlacementInput {
    * placement would create the task in; otherwise placement creates the task as before.
    */
   matched_task: string | null;
+  /**
+   * KAI-327 (M8 section 3.6 step 6): the launch names a plain folder (`cwd`) for a folder
+   * workspace. Placement stays in `project_id`, finds or creates the task as usual, and matches
+   * no repository. Requires `project_id`.
+   */
+  folder?: boolean;
 }
 
 export interface PlacementRepository {
@@ -88,7 +95,7 @@ export interface PlacementDecision {
   message: string;
   remediation: string | null;
   project: { project_id: string; name: string; task_prefix: string; inbox: boolean; created: boolean } | null;
-  /** Projects the working directory matched when the answer is `ambiguous`. */
+  /** Projects the working directory matched when the answer is `ambiguous` (no project was selected). */
   candidates: string[];
   task: (TaskView & { created: boolean }) | null;
   agent_id: string | null;
@@ -167,7 +174,7 @@ export interface PlacementPlan {
   candidates: string[];
   repository: PlacementRepository | null;
   create: { title: string } | null;
-  /** KAI-099 (I3): the other project that a project-scoped placement collided with. */
+  /** KAI-099 (I3): the other projects that a project-scoped placement collided with. */
   conflict?: { selected: string; others: string[]; via: "task" | "checkout" };
 }
 
@@ -204,32 +211,38 @@ export function decidePlacement(facts: PlacementFacts): PlacementPlan {
     if (scope !== null && project.project_id !== scope.project_id) {
       return { status: "blocked-conflict", reason: "conflicting", project: scope, candidates: [], repository: null, create: null, conflict: { selected: scope.name, others: [project.name], via: "task" } };
     }
+    // KAI-327: a folder launch joins the found task of its project without a repository.
+    if (input.folder === true) return { status: "placed", reason: facts.found.via, project, candidates: [], repository: null, create: null };
     if (project.repositories.length === 0) return { status: "project-inbox", reason: "no-repository", project, candidates: [], repository: null, create: null };
     const repo = matchingRepository(project, cwd);
     if (repo === null) return { status: "blocked-conflict", reason: "conflicting", project, candidates: [], repository: null, create: null };
     return { status: "placed", reason: facts.found.via, project, candidates: [], repository: repo, create: null };
   }
+  const prompt = input.prompt.trim();
+  const create = input.create && prompt.length > 0 ? { title: titleFromPrompt(prompt) } : null;
+  if (input.folder === true && scope !== null) {
+    // KAI-327: a folder launch needs no repository match; the task is the selected project's.
+    return create === null
+      ? { status: "project-inbox", reason: "no-task", project: scope, candidates: [], repository: null, create: null }
+      : { status: "placed", reason: "created-task", project: scope, candidates: [], repository: null, create };
+  }
   const hits = facts.projects.flatMap((p) => {
     const repo = matchingRepository(p, cwd);
     return repo === null ? [] : [{ project: p, repo }];
   });
-  if (hits.length > 1) {
-    const ambiguous: PlacementPlan = { status: "blocked-conflict", reason: "ambiguous", project: null, candidates: hits.map((h) => h.project.project_id).sort(), repository: null, create: null };
-    if (scope === null) return ambiguous;
-    const others = hits.filter((h) => h.project.project_id !== scope.project_id).map((h) => h.project.name).sort();
-    return { ...ambiguous, project: scope, conflict: { selected: scope.name, others, via: "checkout" } };
-  }
-  const prompt = input.prompt.trim();
-  const create = input.create && prompt.length > 0 ? { title: titleFromPrompt(prompt) } : null;
-  if (scope !== null) {
-    // The selected project's own checkout should match it; anything else never routes to Other.
+  // KAI-323: the selection settles which project a shared checkout means, so other matches don't count.
+  const own = scope === null ? undefined : hits.find((h) => h.project.project_id === scope.project_id);
+  if (scope !== null && own === undefined) {
+    // The selected project's own checkout should match it; anything else never routes to the inbox.
     if (hits.length === 0) return { status: "project-inbox", reason: noRepo, project: scope, candidates: [], repository: null, create: null };
-    if (hits[0]!.project.project_id !== scope.project_id) {
-      return { status: "blocked-conflict", reason: "conflicting", project: scope, candidates: [], repository: null, create: null, conflict: { selected: scope.name, others: [hits[0]!.project.name], via: "checkout" } };
-    }
+    const others = hits.map((h) => h.project.name).sort();
+    return { status: "blocked-conflict", reason: "conflicting", project: scope, candidates: [], repository: null, create: null, conflict: { selected: scope.name, others, via: "checkout" } };
+  }
+  if (own === undefined && hits.length > 1) {
+    return { status: "blocked-conflict", reason: "ambiguous", project: null, candidates: hits.map((h) => h.project.project_id).sort(), repository: null, create: null };
   }
   if (hits.length === 0) return { status: "project-inbox", reason: noRepo, project: "inbox", candidates: [], repository: null, create };
-  const hit = hits[0]!;
+  const hit = own ?? hits[0]!;
   if (create === null) return { status: "project-inbox", reason: "no-task", project: hit.project, candidates: [], repository: hit.repo, create: null };
   return { status: "placed", reason: "created-task", project: hit.project, candidates: [], repository: hit.repo, create };
 }
@@ -262,14 +275,13 @@ const MESSAGES: Record<PlacementReason, { message: string; remediation: string |
   },
 };
 
-/** KAI-099 (I3): a project-scoped conflict names the selected project and the other one. */
-function conflictText(conflict: NonNullable<PlacementPlan["conflict"]>, reason: PlacementReason): { message: string; remediation: string } {
-  const others = conflict.others.join(" and ");
-  if (reason === "ambiguous") {
-    return { message: `The working directory matches the selected project ${conflict.selected} and also ${others}.`, remediation: "Choose the task explicitly with --task <id>, or give each project its own repository, before writing." };
-  }
+/** KAI-099 (I3): a project-scoped conflict names the selected project and the others. */
+function conflictText(conflict: NonNullable<PlacementPlan["conflict"]>): { message: string; remediation: string } {
   const what = conflict.via === "task" ? "the named task belongs to" : "the working directory belongs to";
-  return { message: `The selected project is ${conflict.selected}, but ${what} ${others}.`, remediation: `Pick ${others} as the project, or name a task of ${conflict.selected}.` };
+  return {
+    message: `The selected project is ${conflict.selected}, but ${what} ${conflict.others.join(" and ")}.`,
+    remediation: `Pick ${conflict.others.join(" or ")} as the project, or name a task of ${conflict.selected}.`,
+  };
 }
 
 // ---------------------------------------------------------------- reads
@@ -380,7 +392,10 @@ function inputOf(raw: unknown): PlacementInput {
   if (args["cwd_given"] !== undefined && typeof args["cwd_given"] !== "boolean") refuse("E_INVALID_ARGUMENT", "cwd_given must be a boolean", { field: "cwd_given" });
   const matched = args["matched_task"] ?? null;
   if (matched !== null && !isId(matched)) refuse("E_INVALID_ARGUMENT", "matched_task must be a task ID", { field: "matched_task" });
+  if (args["folder"] !== undefined && typeof args["folder"] !== "boolean") refuse("E_INVALID_ARGUMENT", "folder must be a boolean", { field: "folder" });
+  if (args["folder"] === true && projectId === null) refuse("E_INVALID_ARGUMENT", "a folder placement needs project_id", { field: "project_id" });
   return {
+    ...(args["folder"] === true ? { folder: true } : {}),
     cwd,
     project_id: projectId as string | null,
     // A body without project_id always named its cwd; only a project-named placement derives one.
@@ -432,7 +447,7 @@ export function resolvePlacement(tx: DomainTx, raw: unknown): PlacementDecision 
   const selected = input.project_id === null ? null : projects.find((p) => p.project_id === input.project_id);
   if (selected === undefined) return refuse("E_NOT_FOUND", "no project with that project_id", { field: "project_id" });
   // KAI-099 (N2): a cwd sent beside project_id must be a checkout of that project's repository.
-  if (selected && input.cwd_given && matchingRepository(selected, input.cwd_repository) === null) {
+  if (selected && input.cwd_given && input.folder !== true && matchingRepository(selected, input.cwd_repository) === null) {
     refuse("E_INVALID_ARGUMENT", `cwd is not a checkout of a repository that project ${selected.name} uses`, { field: "cwd", project_id: selected.project_id });
   }
   let found = findTask(tx, input);
@@ -451,12 +466,12 @@ export function resolvePlacement(tx: DomainTx, raw: unknown): PlacementDecision 
     const inbox = ensureInbox(tx);
     project = { ...inbox, task_prefix: taskPrefixFor(inbox.name, inbox.task_prefix), inbox: true };
   } else if (plan.project !== null) {
-    project = { project_id: plan.project.project_id, name: plan.project.name, task_prefix: taskPrefixFor(plan.project.name, plan.project.task_prefix ?? null), inbox: plan.project.repositories.length === 0, created: false };
+    project = { project_id: plan.project.project_id, name: plan.project.name, task_prefix: taskPrefixFor(plan.project.name, plan.project.task_prefix ?? null), inbox: input.folder !== true && plan.project.repositories.length === 0, created: false };
   }
   let task: PlacementDecision["task"] = found === null ? null : { ...found.task, created: false };
   if (plan.create !== null && project !== null) task = { ...createPlacedTask(tx, project.project_id, project.task_prefix, plan.create.title), created: true };
-  const held = plan.status === "blocked-conflict" ? { workspace: null, agent_id: found?.agent_id ?? null } : workspaceFor(tx, found?.agent_id ?? null, input.cwd_repository, task?.task_id ?? null);
-  const text = plan.conflict === undefined ? MESSAGES[plan.reason] : conflictText(plan.conflict, plan.reason);
+  const held = plan.status === "blocked-conflict" ? { workspace: null, agent_id: found?.agent_id ?? null } : workspaceFor(tx, found?.agent_id ?? null, input.folder === true ? null : input.cwd_repository, task?.task_id ?? null);
+  const text = plan.conflict === undefined ? MESSAGES[plan.reason] : conflictText(plan.conflict);
   return {
     status: plan.status,
     cwd: input.cwd,
@@ -513,15 +528,17 @@ export function placementRepositories(db: DomainQueryDb): { repository_id: strin
 
 /**
  * KAI-099: one project's registered repositories, named by `project_id` or by a `task_id` in it,
- * so kairosd can choose the checkout a launch uses, or give a project without one a scratch repository.
+ * so kairosd can choose the checkout or the folder a launch uses (KAI-327: `folder`).
  * KAI-182: Kairos scratch repositories sort after real ones, so a first-usable reader skips them.
  */
-export function projectRepositories(db: DomainQueryDb, raw: unknown): { project_id: string; project_name: string; repositories: { repository_id: string; primary_path: string }[] } | null {
+export function projectRepositories(db: DomainQueryDb, raw: unknown): { project_id: string; project_name: string; repositories: { repository_id: string; primary_path: string }[]; folder: string | null } | null {
   const args = (raw ?? {}) as { project_id?: unknown; task_id?: unknown };
   const project = (typeof args.task_id === "string"
     ? db.get("SELECT p.id, p.name FROM tasks t JOIN projects p ON p.id = t.project_id WHERE t.id = ?", args.task_id)
     : typeof args.project_id === "string" ? db.get("SELECT id, name FROM projects WHERE id = ?", args.project_id) : undefined) as { id: string; name: string } | undefined;
   if (project === undefined) return null;
   const repositories = db.all("SELECT r.id, r.primary_path FROM project_repositories pr JOIN repositories r ON r.id = pr.repository_id WHERE pr.project_id = ? ORDER BY instr(r.primary_path, '/scratch-workspaces/') > 0, r.id", project.id) as { id: string; primary_path: string }[];
-  return { project_id: project.id, project_name: project.name, repositories: repositories.map((r) => ({ repository_id: r.id, primary_path: r.primary_path })) };
+  // KAI-327: the folder the project was set up in, when it had no repository.
+  const folder = (db.get("SELECT path FROM project_folders WHERE project_id = ?", project.id) as { path: string } | undefined)?.path ?? null;
+  return { project_id: project.id, project_name: project.name, folder, repositories: repositories.map((r) => ({ repository_id: r.id, primary_path: r.primary_path })) };
 }

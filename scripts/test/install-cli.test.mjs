@@ -172,7 +172,8 @@ test("an update from a checkout replaces a host with no open terminal, and refus
 
   const check = (terminals) => assertNoLiveHost(support, host, undefined, undefined, terminals);
   await assert.doesNotReject(check(() => 0));
-  await assert.rejects(check(() => 1), /1 terminal is still open in Kairos, and they keep running/);
+  await assert.rejects(check(() => 1), /1 terminal is still open in Kairos, and it keeps running\. Close your agents/);
+  await assert.rejects(assertNoLiveHost(support, host, undefined, undefined, () => 1, async () => ["KAI-7 Fix the menu"]), /\nIf it has already ended, /);
   await assert.rejects(assertNoLiveHost(support, host, undefined, undefined, () => 3, async (open) => [`KAI-7 Fix the menu (${open})`]),
     (error) => error instanceof InUse && error.exitCode === 4 && /^3 terminals are still open.*\n {2}KAI-7 Fix the menu \(3\)\nClose your agents.*\nIf one of them has already ended, .*`kairos session terminate <ID>` clears it\.$/.test(error.message));
   await assert.rejects(check(() => null), (error) => error instanceof InUse && /cannot tell whether agents are still open, so nothing was stopped/.test(error.message), "unknown counts as open");
@@ -212,10 +213,10 @@ test("a service that never answers is reported with the reason, so slow and brok
 
 test("a silent kairosd with a terminal open still refuses the update, with the number only (KAI-240)", async (t) => {
   const support = temp(t), silent = async () => { throw new Error("kairosd does not answer"); };
-  for (const [open, text] of [[1, "1 terminal is"], [3, "3 terminals are"]]) {
+  for (const [open, text] of [[1, "1 terminal is still open in Kairos, and it keeps running."], [3, "3 terminals are still open in Kairos, and they keep running."]]) {
     await assert.rejects(assertNoLiveHost(support, { pid: 700, loaded: true }, undefined, undefined, () => open, (count) => openTasks(count, silent)), (error) => {
       assert.ok(error instanceof InUse && error.exitCode === 4, String(error));
-      assert.ok(error.message.startsWith(`${text} still open in Kairos, and they keep running. Close your agents`), error.message);
+      assert.ok(error.message.startsWith(`${text} Close your agents`), error.message);
       return true;
     });
   }
@@ -256,4 +257,12 @@ test("a stop waits until launchd has dropped the job, and gives up loudly (KAI-1
   await waitUnloaded(() => ({ loaded: ++polls < 4 }), 1000, async () => {});
   assert.equal(polls, 4);
   await assert.rejects(waitUnloaded(() => ({ loaded: true }), 0, async () => {}), /still holds the job/);
+});
+
+test("KAI-191: agents on another Mac are not terminals in use here", async () => {
+  const theirs = { session_id: "m1", state: "running", host: { host_id: "01a267a3-0000-7000-8000-000000000001", label: "Laptop" } };
+  const kairos = (sessions) => async (args) => (args[0] === "task" ? { tasks: [{ task_id: "t1", key: "KAI-1", title: "One", status: "qa", updated_at: "2026-12-18T00:00:00Z" }] } : { sessions });
+  assert.equal(await terminalsInUse(700, kairos([theirs]), () => 0), 0);
+  assert.equal(await terminalsInUse(700, kairos([theirs, { session_id: "s1", state: "running" }]), () => 0), 1);
+  assert.deepEqual(await openTasks(1, kairos([theirs]), 200), []);
 });

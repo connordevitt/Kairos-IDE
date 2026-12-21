@@ -234,3 +234,19 @@ export function formatTimestamp(value: string | undefined | null): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
+
+/** A compact local date-time for expanded minimalist task cards, or null when absent/unparsable. */
+export function formatCreatedDate(value: string | undefined | null, now: number = Date.now()): string | null {
+  if (value == null || value === "") return null;
+  const ms = Date.parse(value);
+  if (Number.isNaN(ms)) return null;
+  const date = new Date(ms);
+  const ref = new Date(now);
+  if (date.getFullYear() === ref.getFullYear() && date.getMonth() === ref.getMonth() && date.getDate() === ref.getDate()) {
+    return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  }
+  if (date.getFullYear() === ref.getFullYear()) {
+    return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  }
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}

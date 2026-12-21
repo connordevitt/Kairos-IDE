@@ -600,6 +600,210 @@
     "remote.state.event": {
       "$ref": "#/$defs/RemoteStatus"
     },
+    "NodeName": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "$comment": "KAI-191: a Host alias from the user's ~/.ssh/config. It is the only name Kairos uses for a node, and it never starts with a dash, so it is safe as an ssh argument."
+    },
+    "ClusterNode": {
+      "type": "object",
+      "$comment": "KAI-191: a computer Kairos reaches only over SSH, behind a tailnet desktop (its gateway) or the desktop itself. It comes from the user's ~/.ssh/config: a Host whose ProxyJump (or HostName) is that desktop. Without a link it runs no Kairos: an agent launched with provider_options.node runs on this Mac and sends its heavy work to the node; a terminal (provider generic) runs on the node itself.",
+      "properties": {
+        "node": {
+          "$ref": "#/$defs/NodeName"
+        },
+        "gateway": {
+          "type": "boolean",
+          "$comment": "True when the node is reached through the desktop it is listed under; false when it is that desktop."
+        },
+        "host": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253,
+          "$comment": "The HostName ssh connects to."
+        },
+        "launchable": {
+          "type": "boolean",
+          "$comment": "ssh answered within the probe's time limit, without a password prompt."
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 300
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "$comment": "Why launchable is false, in a few words."
+        },
+        "link": {
+          "$ref": "#/$defs/NodeLink",
+          "$comment": "Present while this Mac keeps a link to the node's own Kairos. While it is connected, a launch for the node runs there."
+        }
+      },
+      "required": [
+        "node",
+        "gateway",
+        "host",
+        "launchable",
+        "reason"
+      ]
+    },
+    "NodeJob": {
+      "type": "object",
+      "$comment": "KAI-191: one job `kairos node run` started on a node.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "state": {
+          "enum": [
+            "waiting",
+            "running",
+            "finished"
+          ]
+        },
+        "exit_code": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ended_at": {
+          "anyOf": [
+            {
+              "$ref": "common.schema.json#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "state",
+        "exit_code",
+        "started_at",
+        "ended_at"
+      ]
+    },
+    "NodeScreen": {
+      "type": "object",
+      "$comment": "KAI-191: a screen that can be opened from this Mac: the node's own (Screen Sharing, port 5900) or a virtual machine's VNC port on the node's loopback.",
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "kind": {
+          "enum": [
+            "node",
+            "vm"
+          ]
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "available": {
+          "type": "boolean"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 300
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "label",
+        "kind",
+        "port",
+        "available",
+        "note"
+      ]
+    },
+    "NodeAccount": {
+      "type": "object",
+      "$comment": "KAI-306: one agent CLI on a node. It never carries an account, an email address, a token, a code or the CLI's own text.",
+      "properties": {
+        "provider": {
+          "enum": [
+            "codex",
+            "claude",
+            "kimi",
+            "copilot",
+            "antigravity"
+          ]
+        },
+        "state": {
+          "enum": [
+            "signed_in",
+            "signed_out",
+            "setup_unfinished",
+            "not_installed",
+            "unknown"
+          ],
+          "$comment": "setup_unfinished: signed in, but the CLI's first-run setup would stop every agent. unknown: it could not be checked; reason says why."
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 300
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "$comment": "One of Kairos's own sentences, for unknown only."
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 32,
+              "pattern": "^[0-9]+(\\.[0-9]+)+$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "provider",
+        "state",
+        "reason",
+        "version"
+      ]
+    },
     "LaunchDevice": {
       "type": "object",
       "$comment": "KAI-190: one desktop on the tailnet (macOS, Linux, Windows; phones and tablets are never listed). This Mac is first, self true, always online and launchable. KAI-193 L5: another Mac is launchable when it is online, in the peer set (host_id), and has the request's project installed; otherwise launchable is false with a reason.",
@@ -672,6 +876,14 @@
             }
           ],
           "$comment": "M21 section 8 (KAI-193 L5): the Kairos host behind this device when it is in the peer set; a launch there sends owner.request with this host_id. Absent or null otherwise."
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ClusterNode"
+          },
+          "maxItems": 64,
+          "$comment": "KAI-191: the SSH nodes behind (or at) this device. Absent when there are none. A device may have launchable nodes while it is not launchable itself."
         }
       },
       "required": [
@@ -751,6 +963,306 @@
         "tailscale",
         "devices",
         "observed_at"
+      ]
+    },
+    "node.status.request": {
+      "type": "object",
+      "$comment": "KAI-191. One SSH round trip on request, never on a timer.",
+      "properties": {
+        "node": {
+          "$ref": "#/$defs/NodeName"
+        }
+      },
+      "required": [
+        "node"
+      ]
+    },
+    "node.status.response": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "$ref": "#/$defs/NodeName"
+        },
+        "reachable": {
+          "type": "boolean"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 300
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "os": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "arch": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 32
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "disk_free_bytes": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "jobs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NodeJob"
+          },
+          "maxItems": 50
+        },
+        "screens": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NodeScreen"
+          },
+          "maxItems": 16
+        },
+        "observed_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "node",
+        "reachable",
+        "note",
+        "model",
+        "os",
+        "arch",
+        "disk_free_bytes",
+        "jobs",
+        "screens",
+        "observed_at"
+      ]
+    },
+    "node.accounts.request": {
+      "type": "object",
+      "$comment": "KAI-306. One SSH round trip on request, never on a timer. Without provider it checks them all. Signing in is no request: the user does it in a terminal window (kairos node sign-in).",
+      "properties": {
+        "node": {
+          "$ref": "#/$defs/NodeName"
+        },
+        "provider": {
+          "enum": [
+            "codex",
+            "claude",
+            "kimi",
+            "copilot",
+            "antigravity"
+          ]
+        }
+      },
+      "required": [
+        "node"
+      ]
+    },
+    "node.accounts.response": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "$ref": "#/$defs/NodeName"
+        },
+        "reachable": {
+          "type": "boolean"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 300
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "accounts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NodeAccount"
+          },
+          "maxItems": 8
+        },
+        "observed_at": {
+          "$ref": "common.schema.json#/$defs/Timestamp"
+        }
+      },
+      "required": [
+        "node",
+        "reachable",
+        "note",
+        "accounts",
+        "observed_at"
+      ]
+    },
+    "node.screen.open.request": {
+      "type": "object",
+      "$comment": "KAI-191. kairosd holds an SSH tunnel from a free port on this Mac's loopback to the port on the node's loopback. The same node and port answer the tunnel already open. It closes when nothing has used it for 10 minutes, and when kairosd stops.",
+      "properties": {
+        "command_id": {
+          "$ref": "common.schema.json#/$defs/Uuid"
+        },
+        "node": {
+          "$ref": "#/$defs/NodeName"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      },
+      "required": [
+        "command_id",
+        "node",
+        "port"
+      ]
+    },
+    "node.screen.open.response": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^vnc://127\\.0\\.0\\.1:[0-9]{1,5}$"
+        },
+        "local_port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "reused": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "url",
+        "local_port",
+        "reused"
+      ]
+    },
+    "NodeLink": {
+      "type": "object",
+      "$comment": "KAI-191 (M21 section 6.2): this Mac's link to a Kairos of the node's own, over SSH.",
+      "properties": {
+        "state": {
+          "enum": [
+            "off",
+            "connecting",
+            "waiting_for_approval",
+            "connected",
+            "failed"
+          ]
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 400
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "host_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "$comment": "The node's Kairos host, once it answered."
+        },
+        "launch_reason": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 300
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "$comment": "launch.devices only: why a launch for the node cannot run on its own Kairos, for the project asked about. Null: it runs there."
+        }
+      },
+      "required": [
+        "state",
+        "note",
+        "host_id"
+      ]
+    },
+    "node.link.request": {
+      "type": "object",
+      "$comment": "KAI-191: keeps (enabled true) or ends (false) a link to the Kairos installed on a node. Without enabled it only answers the state.",
+      "properties": {
+        "command_id": {
+          "$ref": "common.schema.json#/$defs/Uuid"
+        },
+        "node": {
+          "$ref": "#/$defs/NodeName"
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "command_id",
+        "node"
+      ]
+    },
+    "node.link.response": {
+      "type": "object",
+      "properties": {
+        "node": {
+          "$ref": "#/$defs/NodeName"
+        },
+        "link": {
+          "$ref": "#/$defs/NodeLink"
+        }
+      },
+      "required": [
+        "node",
+        "link"
       ]
     }
   }

@@ -13,12 +13,15 @@
 
 export type FirstPromptKey = { session_id: string; runtime_epoch: number };
 
-/** How long a queued prompt waits for the input box before the view reports it unsent. */
+/**
+ * How long a queued prompt waits for the input box, from the first view of the runtime (KAI-239: a
+ * launch placed in the background may be opened much later), before the view reports it unsent.
+ */
 export const FIRST_PROMPT_TIMEOUT_MS = 120_000;
 /** Pause between the paste and Enter, so the TUI has read the paste (Focus Queue waits 400 ms). */
 export const FIRST_PROMPT_ENTER_GAP_MS = 400;
 
-type Pending = { text: string; ready: (lines: readonly string[]) => boolean; deadline: number };
+type Pending = { text: string; ready: (lines: readonly string[]) => boolean; deadline: number | null };
 const pending = new Map<string, Pending>();
 const id = (key: FirstPromptKey) => `${key.session_id}\u0000${key.runtime_epoch}`;
 
@@ -39,11 +42,11 @@ export function pastesFirstPrompt(provider: string): boolean {
 }
 
 /** Queues `prompt` for the runtime `key`; a blank prompt or an argv provider queues nothing. */
-export function queueFirstPrompt(key: FirstPromptKey, provider: string, prompt: string, now = Date.now()): boolean {
+export function queueFirstPrompt(key: FirstPromptKey, provider: string, prompt: string): boolean {
   const ready = READY[provider];
   const text = prompt.trim();
   if (ready === undefined || text === "") return false;
-  pending.set(id(key), { text, ready, deadline: now + FIRST_PROMPT_TIMEOUT_MS });
+  pending.set(id(key), { text, ready, deadline: null });
   return true;
 }
 
@@ -70,6 +73,7 @@ export function checkFirstPrompt(key: FirstPromptKey, lines: readonly string[], 
     pending.delete(id(key));
     return { kind: "send", paste: bracketedPaste(entry.text) };
   }
+  entry.deadline ??= now + FIRST_PROMPT_TIMEOUT_MS;
   if (now >= entry.deadline) {
     pending.delete(id(key));
     return { kind: "expired", text: entry.text };
@@ -82,11 +86,13 @@ const ESC = "\u001b";
 /**
  * One message, line breaks kept: ESC[200~ … ESC[201~. ESC characters are dropped from the text so
  * a pasted ESC[201~ cannot end the paste early and turn the rest into keystrokes; CRLF and CR
- * become LF, which a TUI inside a paste reads as a newline, not Enter.
+ * become LF, which a TUI inside a paste reads as a newline, not Enter. A text that ends in an
+ * "@name" gets a space after it: Codex and Antigravity list files for the word at the cursor, even
+ * a pasted one, and the Enter then picks a file instead of sending (KAI-158).
  */
 export function bracketedPaste(text: string): string {
   const body = text.replace(/\r\n?/g, "\n").split(ESC).join("");
-  return `${ESC}[200~${body}${ESC}[201~`;
+  return `${ESC}[200~${body}${/@\S*$/.test(body) ? " " : ""}${ESC}[201~`;
 }
 
 /** Test seam: forget every queued prompt. */

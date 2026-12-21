@@ -69,6 +69,15 @@ test("output.structured (KAI-255) defaults off, round-trips, and refuses anythin
   rmSync(dir, { recursive: true, force: true });
 });
 
+test("backups.enabled (KAI-317) defaults off, round-trips, and refuses anything but true or false", () => {
+  const dir = mkdtempSync(join(tmpdir(), "kairos-backups-"));
+  assert.equal(readCoreSettings(dir)["backups.enabled"], false);
+  assert.equal(updateCoreSettings(dir, { "backups.enabled": true })["backups.enabled"], true);
+  assert.equal(readCoreSettings(dir)["backups.enabled"], true);
+  assert.throws(() => updateCoreSettings(dir, { "backups.enabled": 1 }), /true or false/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
 test("activity.enabled defaults on, round-trips, and a malformed file keeps it at its default", () => {
   const dir = support();
   assert.equal(readCoreSettings(dir)["activity.enabled"], true);

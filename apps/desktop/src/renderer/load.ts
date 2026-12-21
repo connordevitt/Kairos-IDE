@@ -1,5 +1,7 @@
 // One subscribe-before-read boundary for the sidebar and agent header. Every
 // asynchronous read is fenced by its load generation, including queued reads.
+import { memoryStrained } from "@kairos/domain/capacity";
+import { parseCapacity } from "./capacity/model.js";
 import type { AttentionRecord, ProjectView } from "@kairos/ksp/ksp";
 import type { KairosBridge, LoadMessage } from "./bridge.js";
 import type { QueueAgent, QueueTask } from "./api/tasks.js";
@@ -30,8 +32,13 @@ const OPEN_STATUSES = ["backlog", "in-progress", "qa"];
 const CLOSED_STATUSES = ["resolved", "cancelled"];
 const byOrderKey = (a: TaskView, b: TaskView): number => a.order_key < b.order_key ? -1 : a.order_key > b.order_key ? 1 : 0;
 export type ListPhase = "idle" | "loading" | "ready" | "failed";
-/** KAI-166: the PTY host's session slots (capacity.get `session_slots`): at used >= max no agent can start. */
-export type HostSlots = { used: number; max: number };
+/**
+ * KAI-166: the PTY host's session slots (capacity.get `session_slots`): at used >= max no agent can
+ * start. KAI-178: `max` is the cap in force, `auto` what Auto allows on that computer, and `hostMax`
+ * the running host's ceiling; both are absent from an older kairosd. `memoryStrained` is set when the
+ * same reading shows memory under pressure: a warning, never a refusal.
+ */
+export type HostSlots = { used: number; max: number; auto?: number; hostMax?: number; memoryStrained?: true };
 /**
  * Events after which the host's slot count may have changed: a generation began or ended, or its
  * spawn landed (starting to anything). Other session.state_changed rows are status changes.
@@ -46,7 +53,14 @@ export function parseHostSlots(body: unknown): HostSlots | null {
   const used = slots?.["used"];
   const max = slots?.["max"];
   if (typeof used !== "number" || typeof max !== "number" || !Number.isSafeInteger(used) || !Number.isSafeInteger(max) || used < 0 || max < 1) return null;
-  return { used, max };
+  const count = (value: unknown): number | undefined => (typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined);
+  const auto = count(slots?.["auto"]);
+  const hostMax = count(slots?.["host_max"]);
+  const memory = parseCapacity(body, 0);
+  return {
+    used, max, ...(auto === undefined ? {} : { auto }), ...(hostMax === undefined ? {} : { hostMax }),
+    ...(memory !== null && memoryStrained(memory.snapshot) ? { memoryStrained: true as const } : {}),
+  };
 }
 /** Codes that mean this connection never answers capacity.get (an older kairosd or app, or a phone): stop asking. */
 const SLOTS_UNSUPPORTED = new Set(["E_UNKNOWN_TYPE", "E_IPC_DENIED", "E_ROLE_FORBIDDEN", "E_ACCESS_LEVEL", "E_CAPABILITY_REQUIRED"]);
@@ -91,6 +105,8 @@ export class ListModel {
   };
   /** KAI-166: capacity.get answered a code that will not change on this connection. */
   private hostSlotsUnsupported = false;
+  /** The last `sessions.max_agents` a settings.changed event carried; undefined before the first. */
+  private maxAgents: unknown = undefined;
   private queue: LoadMessage[] = [];
   private overflow = false;
   private inFlight = 0;
@@ -209,7 +225,7 @@ export class ListModel {
     if (this.isCurrent(generation)) this.patch({ hostRecords: records });
   }
   /**
-   * KAI-166: the host's session slots for the "Agents N/64" count. capacity.get's machine sample is
+   * KAI-166: the host's session slots for the "Agents N/M" count. capacity.get's machine sample is
    * reused for up to a minute, so this spawns no extra sampling; the slot count is always fresh.
    * Never fails the load: a connection without capacity.get shows no count.
    */
@@ -245,13 +261,22 @@ export class ListModel {
     }
     this.route(msg);
   }
+  private changesMaxAgents(msg: LoadMessage & { kind: "event" }): boolean {
+    if (msg.event.type !== "settings.changed") return false;
+    const settings = (msg.event.body as { settings?: Record<string, unknown> } | null)?.settings;
+    const value = settings?.["sessions.max_agents"] ?? null;
+    if (settings === undefined || value === this.maxAgents) return false;
+    this.maxAgents = value;
+    return true;
+  }
   private route(msg: LoadMessage & { kind: "event" }): void {
     const { type, body, payload } = eventMeaning(msg);
     const taskId = payload["task_id"] as string | undefined;
     for (const listener of this.eventListeners) listener(msg);
     this.patch({ syncedAt: Date.now() });
     // KAI-166: any project's session start or end moves the host's slot count.
-    if (changesHostSlots(type, payload) && !this.hostSlotsUnsupported) this.coalesce("host-slots", () => this.loadHostSlots(this.generation));
+    // KAI-178: a changed Settings › Maximum agents moves the cap with no session starting or ending.
+    if ((changesHostSlots(type, payload) || this.changesMaxAgents(msg)) && !this.hostSlotsUnsupported) this.coalesce("host-slots", () => this.loadHostSlots(this.generation));
     if (body["aggregate_type"] === "project") {
       this.coalesce("projects", async () => {
         const generation = this.generation;

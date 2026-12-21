@@ -162,7 +162,9 @@ export async function drainInstall(options, io) {
     return EXIT.ok;
   }
 
+  // KAI-317: these copies are for a drain that fails. A good install deletes both.
   const backup = join(state, "kairos-before.db");
+  const stopped = join(state, "kairos-stopped.db");
   rmSync(backup, { force: true });
   if (!ok(io.sqlite(db, `.backup '${backup}'`, { readonly: false }))) { log("database backup failed"); return EXIT.backup; }
   log(`database backed up to ${backup}`);
@@ -209,7 +211,7 @@ export async function drainInstall(options, io) {
   log(`stopping services ${new Date(io.now()).toISOString()}`);
   if (!(await io.bootout(LABELS.coordinator))) { await restoreOld(); return finish(EXIT.restored); }
   await io.bootout(LABELS.host);
-  log(`stopped-db backup rc=${io.sqlite(db, `.backup '${join(state, "kairos-stopped.db")}'`, { readonly: false }).code}`);
+  log(`stopped-db backup rc=${io.sqlite(db, `.backup '${stopped}'`, { readonly: false }).code}`);
 
   async function restoreOld() {
     if (pointer !== null && existsSync(pointer.aside) && !existsSync(pointer.path)) {
@@ -291,6 +293,8 @@ export async function drainInstall(options, io) {
   io.git(repo, ["fetch", "-q", "origin"], 180);
   receipt.carried = readLog(cutoff, "origin/main").filter((c) => c.tier === "drain");
   receipt.status = "installed";
+  for (const copy of [backup, stopped]) rmSync(copy, { force: true });
+  log("deleted this drain's database copies");
   restartApp();
   return finish(EXIT.ok);
 

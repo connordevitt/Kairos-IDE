@@ -14,12 +14,13 @@ import { agentTitle } from "../queue/AgentRow.js";
 import { qchatFeedFor, type QChatView } from "../qchat/model.js";
 import { noticeWords, useAgentNotices } from "../agent-notices.js";
 import type { ListModel } from "../load.js";
-import { TerminalView } from "../TerminalView.js";
+import { AgentTerminal } from "../chat/AgentTerminal.js"; // KAI-158: tiles follow Settings › Appearance › Agent view
 import { MarkdownView } from "../viewers/MarkdownView.js";
 import { Empty } from "./common.js";
 import { isDemoBridge } from "./demo-bridge.js";
 import { gridTiles, pinchVerdict, taskContext, touchDistance, type GridTile } from "./review-model.js";
 import { terminalColorVars, useTerminalTheme } from "./terminal-theme.js";
+import { cliLabel } from "../queue/agent-labels.js";
 import { remoteHost } from "@kairos/domain/host";
 
 /**
@@ -146,11 +147,12 @@ function AgentTile(props: { bridge: KairosBridge; task: TaskView; tile: Extract<
   const live = props.tile.live && runtime != null && !props.demo;
   return (
     <Tile label={`Open ${agentTitle(agent, taskContext(props.task))}`} current={props.tile.current} tone={statusTone(status, records)} title={agentTitle(agent, taskContext(props.task))}
-      meta={joinDisplayParts([...noticeWords(notices), agent.provider, statusText])} onOpen={props.onOpen} testId={`grid-agent-${agent.agent_id}`}>
+      meta={joinDisplayParts([...noticeWords(notices), cliLabel(agent), statusText])} onOpen={props.onOpen} testId={`grid-agent-${agent.agent_id}`}>
       {live ? (
         <div className="m-terminal m-grid-term" style={terminalColorVars(termTheme)} aria-hidden="true">
           <div className="m-grid-scaled">
-            <TerminalView key={`${runtime.session_id}/${runtime.runtime_epoch}`} bridge={props.bridge} viewKey={runtime}
+            <AgentTerminal key={`${runtime.session_id}/${runtime.runtime_epoch}`} bridge={props.bridge} viewKey={runtime}
+              provider={agent.provider} busy={statusTone(status, records) === "working"} compact composer={false}
               leaseOnOpen={false} readOnly follow reflow={{ fontSize: 10 }} />
           </div>
         </div>

@@ -74,12 +74,14 @@ export function TaskMatchingRows(props: { ctx: SettingsContext; disabled: boolea
     }
   }, [ctx.bridge]);
 
+  const mobile = ctx.mobile === true || ctx.otherDevice !== undefined;
   useEffect(() => {
+    if (mobile) return;
     // A previous strategy's answer is ignored below (its id differs), so no reset is needed here.
     const run = { live: true };
     void load(id).then((next) => { if (run.live) setLoaded(next); });
     return () => { run.live = false; };
-  }, [id, load]);
+  }, [id, load, mobile]);
 
   const current = loaded !== null && loaded.id === id ? loaded : null;
   // Until the file loads, the built-in rule and prompt show.
@@ -125,21 +127,23 @@ export function TaskMatchingRows(props: { ctx: SettingsContext; disabled: boolea
         </select>
       </SettingRow>
       {id !== "off" ? <JoinAtRow value={confidence} disabled={props.disabled} onChange={(next) => ctx.change({ "placement.match_confidence": next })} /> : null}
-      {fallback !== null ? (
+      {fallback !== null && ctx.otherDevice === undefined ? (
         <div className="settings-matching" role="region" aria-label={`${strategy.label} prompt`}>
           <div className="settings-matching-head">
             <span className="settings-mono">All › {path}</span>
-            <span className={`settings-matching-state${edited ? " edited" : ""}`}>{current === null ? "Loading…" : current.error !== null ? "Unreadable" : current.missing ? "Default (not written yet)" : edited ? "Edited" : "Default"}</span>
+            <span className={`settings-matching-state${edited ? " edited" : ""}`}>{mobile ? "Built-in" : current === null ? "Loading…" : current.error !== null ? "Unreadable" : current.missing ? "Default (not written yet)" : edited ? "Edited" : "Default"}</span>
           </div>
           {parsed !== null ? <p className="settings-matching-rule">{ruleSentence(parsed.rule, confidence)}</p> : null}
           {parsed !== null && parsed.problems.length > 0 ? <SettingCaption tone="warning">Ignored in the front matter: {parsed.problems.join("; ")}.</SettingCaption> : null}
           {current?.error != null ? <SettingCaption tone="warning">The file did not load ({current.error}); the built-in prompt is shown.</SettingCaption> : null}
           <pre className="settings-matching-prompt">{parsed?.instructions ?? strategy.instructions}</pre>
-          <div className="settings-actions">
-            <button type="button" disabled={busy === "Opening…"} onClick={() => void editInReview()} title="Open this strategy's prompt in Review's editor">Edit in Review</button>
-            <button type="button" onClick={() => void reload()} title="Read the file again after editing it">Reload</button>
-            {edited ? <button type="button" disabled={busy === "Resetting…"} onClick={() => void reset()} title="Save the built-in prompt and rule over your edits">Reset to default</button> : null}
-          </div>
+          {mobile ? null : (
+            <div className="settings-actions">
+              <button type="button" disabled={busy === "Opening…"} onClick={() => void editInReview()} title="Open this strategy's prompt in Review's editor">Edit in Review</button>
+              <button type="button" onClick={() => void reload()} title="Read the file again after editing it">Reload</button>
+              {edited ? <button type="button" disabled={busy === "Resetting…"} onClick={() => void reset()} title="Save the built-in prompt and rule over your edits">Reset to default</button> : null}
+            </div>
+          )}
           {busy !== null && !busy.endsWith("…") ? <SettingCaption tone="warning">{busy}</SettingCaption> : null}
           <SettingCaption>The front matter between the --- lines sets the rule (samples, join_on, min_votes); the rest is the prompt. Kairos adds the project, its 10 open tasks most like the prompt, and the prompt itself below it. Each decision is logged, without the prompt, to placement-matches.jsonl in Kairos&apos;s support folder.</SettingCaption>
         </div>

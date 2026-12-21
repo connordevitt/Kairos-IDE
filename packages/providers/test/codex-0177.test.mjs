@@ -41,7 +41,7 @@ test("the trust hash reproduces all 14 of 0.177.4's hooks/list hashes, which it 
   const { hooks } = JSON.parse(readFileSync(new URL("./fixtures/codex-0177-hooks-list.json", import.meta.url), "utf8"));
   assert.equal(hooks.length, 14);
   for (const [event] of Object.entries(CODEX_EVENT_LABELS)) {
-    const listed = hooks.find((h) => h.key === trustKey(event));
+    const listed = hooks.find((h) => h.key === trustKey(event, "darwin"));
     assert.equal(listed?.trustStatus, "trusted", event);
     assert.equal(codexHookHash(event, { type: "command", command: listed.command, timeout: listed.timeout }), listed.currentHash, event);
   }

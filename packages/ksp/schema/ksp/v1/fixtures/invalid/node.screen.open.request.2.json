@@ -1,0 +1,13 @@
+{
+  "type": "node.screen.open",
+  "direction": "request",
+  "body": {
+    "node": "build-2",
+    "port": 5901
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/command_id",
+    "keyword": "required"
+  }
+}

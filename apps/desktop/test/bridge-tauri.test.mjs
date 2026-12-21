@@ -119,6 +119,14 @@ test("KAI-102: provider_status and provider_sign_in send only the provider name"
   assert.deepEqual(seen, [{ cmd: "provider_status", args: { provider: "claude" } }, { cmd: "provider_sign_in", args: { provider: "kimi" } }]);
 });
 
+test("KAI-306: node_sign_in sends only the node and the provider", async () => {
+  const seen = [];
+  const f = fakes();
+  f.core.invoke = async (cmd, args) => { seen.push({ cmd, args }); };
+  await tauriHost(f.core, f.web).accounts.nodeSignIn("build-2", "antigravity");
+  assert.deepEqual(seen, [{ cmd: "node_sign_in", args: { node: "build-2", provider: "antigravity" } }]);
+});
+
 test("KAI-240: failure_reports reads the saved choice, or sends one to save", async () => {
   const seen = [];
   const f = fakes();

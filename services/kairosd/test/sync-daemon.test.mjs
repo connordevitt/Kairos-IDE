@@ -73,10 +73,9 @@ test("sync.* over the wire: status, catalog, capture of M8 commands, remove and 
     const after = ok(await c.request("sync.status", {}));
     assert.ok(after.host.subscriptions.includes(project.project_id));
     assert.equal((await c.request("task.get", { task_id: task.task_id })).ok, true, "the task is still here");
-    // A preview needs L2's installer, which this daemon does not have yet.
-    const preview = await c.request("sync.project.add", cmd({ project_id: project.project_id, preview: true }));
-    assert.equal(preview.ok, false);
-    assert.equal(preview.error.code, "E_NOT_READY");
+    // A preview answers from the installer; this project has no repository to propose.
+    const preview = ok(await c.request("sync.project.add", cmd({ project_id: project.project_id, preview: true })));
+    assert.deepEqual(preview.repositories, []);
     const removeAll = await c.request("sync.project.remove", cmd({ project_id: "00000000-0000-7000-8000-000000000000" }));
     assert.equal(removeAll.ok, false);
     assert.equal(removeAll.error.code, "E_REFUSED");

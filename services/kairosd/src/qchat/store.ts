@@ -10,7 +10,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  conversationKey, parseConversationKey, QCHAT_ESCALATION_REASONS, QCHAT_ID_PATTERN, QCHAT_LIMITS, QCHAT_MAIN_TAB, QCHAT_ORCHESTRATOR_TAB, QCHAT_ORCHESTRATOR_TAB_ID, QCHAT_WATCH,
+  conversationKey, isQChatProvider, parseConversationKey, QCHAT_ESCALATION_REASONS, QCHAT_ID_PATTERN, QCHAT_LIMITS, QCHAT_MAIN_TAB, QCHAT_ORCHESTRATOR_TAB, QCHAT_ORCHESTRATOR_TAB_ID, QCHAT_WATCH,
   type QChatEscalation, type QChatMessage, type QChatMode, type QChatProvider, type QChatScope, type QChatTab, type QChatWatchReason,
 } from "@kairos/domain/qchat";
 
@@ -92,7 +92,7 @@ function validMessage(value: unknown): value is QChatMessage {
 
 function validTurn(value: unknown): value is QChatTurnRecord {
   return isRecord(value) && typeof value["turn_id"] === "string" && QCHAT_ID_PATTERN.test(value["turn_id"])
-    && (value["provider"] === "claude" || value["provider"] === "codex" || value["provider"] === "copilot") && typeof value["started_at"] === "string"
+    && isQChatProvider(value["provider"]) && typeof value["started_at"] === "string"
     && (value["pid"] === null || Number.isInteger(value["pid"])) && (value["executable"] === null || typeof value["executable"] === "string");
 }
 

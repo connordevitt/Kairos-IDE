@@ -81,6 +81,8 @@ type SnapshotMeta = {
 | `--model-entry <path>` | Path to the `kairos-term` entry script |
 | `--node-path <path>` | Node binary that runs `--model-entry`. Required with `--model process`, so a Rust host needs no lookup |
 | `--log-file <path>` | Bounded log; rotation at 10 MiB, 3 files |
+| `--max-sessions <n>` | KAI-178: lowers `max_sessions` (section 4.4) to `n`, 1 to 400. It never raises it; any other value exits `12`. The installed service does not pass it. Tests use it to reach the cap cheaply |
+| `--max-rows <n>` | KAI-178: lowers the row budget (section 4.4) to `n`, 1 to 512, in the same way and for the same use |
 
 **Exit codes.** `0` drained normally. `10` endpoint already served. `11` token file unreadable. `12` invalid configuration. `70` internal error.
 
@@ -170,8 +172,8 @@ The host returns these in `host.welcome`. A coordinator must honor them.
 | `ring_bytes` | 2,097,152 B | Per session; see section 8 |
 | `ring_high` | 1,572,864 B | Pause reads at 75% |
 | `ring_low` | 524,288 B | Resume reads at 25% |
-| `max_sessions` | 64 | Counts `spawning` to `exiting` only. Twice the 30-session workload. |
-| `max_retained_exits` | 256 | Exit records only; about 400 B each |
+| `max_sessions` | 400 | Counts `spawning` to `exiting` only. The hard ceiling (KAI-178; it was 64). kairosd applies a lower working cap, below |
+| `max_retained_exits` | 256 | Exit records only; about 400 B each. Fewer above 256 live sessions, below |
 | `max_retained_streams` | 8 | Exited sessions that keep a ring and model |
 | `input_window` | 1,048,576 B | Unacknowledged input per session |
 | `max_requests_in_flight` | 32 | Per connection |
@@ -183,6 +185,10 @@ The host returns these in `host.welcome`. A coordinator must honor them.
 | `ping_interval_ms` | 1,000 | Coordinator liveness probe |
 | `cols` | 1 to 500 | Validation range |
 | `rows` | 1 to 200 | Validation range |
+
+**Session ceiling and working cap (KAI-178; the maintainer, 2026-12-09).** `max_sessions` is what the host can hold, not what a computer should run. 400 stays under macOS's 511 terminals for the whole system (`kern.tty.ptmx_max`), which every terminal app shares. kairosd refuses a launch at its own working cap, the lower of `host.welcome`'s `max_sessions` and either Settings › General › Maximum agents or Auto, which scales with memory ([M8](m8-task-agent.md) section 7.1, "Maximum agents"). The host therefore needs no new protocol field, and a kairosd newer than its host keeps to the host's old 64 until the host restarts. The reverse is not safe to leave running: a kairosd from before KAI-178 knows no working cap, so beside this host it would let 400 agents start whatever the memory. Roll both back together.
+
+**`session.list` fits one frame.** The host keeps at most 512 rows. Up to 256 live sessions it keeps 256 exit records; above that it keeps 512 minus the live count, so 112 at the ceiling. 400 live sessions with 256 exit records would be about 275 KB, over `max_control_body`. The host trims on a spawn as well as on an exit, so the list fits at every moment. `limits.rs` and `packages/ksp/src/pty/limits.ts` hold the same numbers.
 
 **Open-file limit (KAI-166; the maintainer, 2026-12-09).** launchd starts the host with a soft `RLIMIT_NOFILE` of 256, and a live session holds about 3.4 descriptors (its PTY master, its keeper's control socket, and a writer clone of that socket). Measured on 2026-12-09, the host held 218 descriptors at 59 sessions, so a full host at 64 sat near 235 of 256, and a host kept at the inherited limit could not run more than about 70. Before it opens anything, the Rust host raises its own soft limit to `min(hard, 8192)` (`fdlimit.rs`; 8,192 is below macOS's `OPEN_MAX` of 10,240) and logs `open_file_limit` `{before, after, hard}`. Each keeper gets the starting soft limit back before exec, so sessions start with the limit they had before. Conformance SP-07b starts a host at a soft limit of 64 and runs 40 sessions; the host installed before this change fails the 17th with `EMFILE`. The Node candidate passes too: Node raises its own soft limit at startup, so its sessions inherit the raised one.
 
@@ -248,7 +254,7 @@ The host accepts one controller at a time.
 
 **Table key.** A row's key is `(session_id, runtime_epoch)`. An exited row stays addressable at its own epoch while a newer epoch runs, so `session.release` on E is legal beside a live E+1. The host remembers the highest epoch per `session_id` for its lifetime, even after release, and a `pty.spawn` naming a released key spawns a fresh runtime. A request naming a known `session_id` at an epoch with no row returns `E_STALE_EPOCH`. Eviction of the exit record forgets the session entirely: a later request for it gets `E_SESSION_UNKNOWN`, not `E_STALE_EPOCH`.
 
-An exited session stays in the table so a coordinator that was down can still learn the outcome. When more than `max_retained_exits` exist, the host evicts the oldest record and logs it.
+An exited session stays in the table so a coordinator that was down can still learn the outcome. When more than `max_retained_exits` exist, or fewer above 256 live sessions (section 4.4), the host evicts the oldest record and logs it.
 
 Only the newest `max_retained_streams` exited sessions keep their ring and model, so retention cannot breach the memory bound. For older ones, `stream.subscribe` returns `E_SEQ_EXPIRED` and `stream.snapshot` returns `E_MODEL_UNAVAILABLE`. The exit record survives either way.
 

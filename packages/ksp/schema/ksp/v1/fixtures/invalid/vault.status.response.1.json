@@ -1,0 +1,10 @@
+{
+  "type": "vault.status",
+  "direction": "response",
+  "body": {},
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/status",
+    "keyword": "required"
+  }
+}

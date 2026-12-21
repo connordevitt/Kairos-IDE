@@ -10,6 +10,7 @@ import type { KairosBridge } from "../bridge.js";
 import type { ListModel, ListState } from "../load.js";
 import { NewTaskSheet } from "../queue/Sheets.js";
 import type { WorkbenchController } from "../workbench/controller.js";
+import type { TaskMapView } from "../taskmap/model.js";
 import type { WorkbenchIntents } from "../workbench/intents.js";
 import { defaultTitle } from "../workbench/panels.js";
 import { appRegistry, commandTitle, type AppActions, type FocusContext } from "./app-commands.js";
@@ -29,7 +30,7 @@ export type CommandHostProps = {
   /** KAI-127: opens the Settings page (⌘, and "Settings…" in the palette). Without it the command does nothing. */
   openSettings?: () => void;
   /** KAI-130: opens a task map view over the workbench. Without it the palette offers no task map commands. */
-  openTaskMap?: (view: "tree" | "board" | "grid") => void;
+  openTaskMap?: (view: TaskMapView) => void;
   /** KAI-128: the Schedule page is open; the palette then offers Close schedule. */
   scheduleOpen?: boolean;
   /** KAI-128: opens or closes the Schedule page. Without it the palette offers no schedule commands. */

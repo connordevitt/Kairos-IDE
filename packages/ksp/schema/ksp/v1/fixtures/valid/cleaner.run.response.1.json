@@ -1,0 +1,14 @@
+{
+  "type": "cleaner.run",
+  "direction": "response",
+  "body": {
+    "running": true,
+    "started_at": "2026-12-17T21:40:00.000Z",
+    "finished_at": null,
+    "model": null,
+    "checked": 0,
+    "held_back": 0,
+    "error": null,
+    "items": []
+  }
+}

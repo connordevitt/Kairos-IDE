@@ -57,7 +57,7 @@ test("advice always carries a recommendation and detail tips", () => {
   ]);
   const strained = launchAdvice(snapshot({ cpu: 0.97, memory: 0.95, swapGB: 2, agents: 1, tokens: 0 }), "rising");
   assert.deepEqual(strained.tips, [
-    "Saturated right now. Wait, or schedule the launch for later.",
+    "Saturated. Wait, or schedule for later.",
     "CPU 97% of 12 cores and climbing.",
     "Memory 23 of 24 GB used; swap 2.0 GB.",
     `1 agent is live on this ${THIS_HOST}.`,

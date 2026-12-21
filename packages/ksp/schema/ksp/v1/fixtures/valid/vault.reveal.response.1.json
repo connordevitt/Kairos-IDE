@@ -1,0 +1,10 @@
+{
+  "type": "vault.reveal",
+  "direction": "response",
+  "body": {
+    "key": "SERVICE_API_KEY",
+    "kind": "secret",
+    "value": "demo-placeholder-value",
+    "reveal_seconds": 30
+  }
+}

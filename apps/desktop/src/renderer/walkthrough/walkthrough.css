@@ -48,14 +48,23 @@
 .tour-card {
   width: min(430px, 100%);
   max-height: 100%;
-  overflow: auto;
-  padding: 18px;
+  overflow: hidden;
   border-radius: 20px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
   animation: tour-pop 180ms ease-out;
 }
+/* KAI-240: the buttons below stay in view, so focusing Next never scrolls the title and first rows away. */
+.tour-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 18px 18px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.tour-card > .tour-controls { flex: none; margin: 0 18px; padding-bottom: 18px; }
 
 .tour-callout {
   position: absolute;

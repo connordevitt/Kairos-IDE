@@ -163,6 +163,11 @@ test("KAI-203: agy runs without a shell's API key, with no terminal, and reports
   chmodSync(bin, 0o700);
   const r = await agyRunner({ HOME: home, PATH: "/usr/bin:/bin", GEMINI_API_KEY: "k", AGY_ADC_AUTH: "true" }, [])(["usage", "--json"]);
   assert.deepEqual(r, { code: 3, stdout: "usage --json key= adc= update=true\n", stderr: "", timedOut: false });
+  // KAI-191: without a desktop login agy reads its sign-in file, and only in an SSH session.
+  writeFileSync(bin, "#!/bin/sh\necho \"ssh=$SSH_CONNECTION\"\n");
+  const ssh = async (extra) => (await agyRunner({ HOME: home, PATH: "/usr/bin:/bin", ...extra }, [])(["usage"])).stdout;
+  assert.equal(await ssh({}), "ssh=\n");
+  assert.equal(await ssh({ KAIROS_PTY_LAUNCHD_DOMAIN: "user" }), "ssh=127.0.0.1 1 127.0.0.1 22\n");
 });
 
 test("the last Codex rate_limits in a rollout wins; other limit ids and junk lines are skipped", () => {

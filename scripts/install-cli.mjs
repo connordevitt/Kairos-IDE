@@ -15,11 +15,14 @@ import { promisify } from "node:util";
 import { executableName, fileManifest, LABELS, NODE_VERSION, placeKairosServices, placeReportFailure, shellQuote, signRuntime, stageBenchmarkResults, stageRuntime, syncStableExec, verifyManifest } from "./cli-runtime.mjs";
 import { selectManager } from "./service-manager/index.mjs";
 import * as launchd from "./service-manager/launchd.mjs";
+import { waitUnloaded } from "./service-manager/launchd.mjs";
 import { defaultSupportFor, socketDirectory } from "./service-units.mjs";
 
 const run = (command, args, options = {}) => execFileSync(command, args, { encoding: "utf8", timeout: 30_000, ...options });
 // On Windows pnpm is often a .cmd file, which only a shell starts; every argument here is a fixed word.
 const pnpm = (args, options) => (process.platform === "win32" ? run(["pnpm", ...args].join(" "), [], { ...options, shell: true }) : run("pnpm", args, options));
+export { waitUnloaded };
+
 const REPO = fileURLToPath(new URL("..", import.meta.url));
 export const USAGE = "Usage: pnpm --config.verify-deps-before-run=false run heavy --no-wait -- node scripts/install-cli.mjs --commit <reviewed-main-sha> [--bin-dir <directory>]\nRequires macOS, pinned Node, clean canonical main matching origin/main, and no running product PTY host.\n\nUsage: node scripts/install-cli.mjs --from-checkout [--bin-dir <directory>]\nInstalls the current commit of this clone on macOS, Linux or Windows. Requires pinned Node, pnpm and Rust, installed packages (pnpm install), and no uncommitted changes to tracked files.\n";
 
@@ -154,15 +157,6 @@ export async function activateUnits({ previous, wasLoaded, state, stop, start, w
 
 const loadedService = (label) => launchd.status("host", { labels: { host: label } });
 
-// `launchctl bootout` returns before launchd has removed the job; a bootstrap of the
-// same label meanwhile fails with error 5 (KAI-104, KAI-113). Wait until it is gone.
-export async function waitUnloaded(state, timeoutMs = 30_000, pause = (ms) => new Promise((resolveWait) => setTimeout(resolveWait, ms))) {
-  for (const until = Date.now() + timeoutMs; state().loaded;) {
-    if (Date.now() >= until) throw new Error(`launchd still holds the job ${timeoutMs} ms after bootout`);
-    await pause(100);
-  }
-}
-
 export function probeHostEndpoint(endpoint) {
   return new Promise((resolveProbe, reject) => {
     const connection = createConnection(endpoint);
@@ -197,9 +191,12 @@ export function openTerminals(hostPid, list = () => run("/bin/ps", ["-axww", "-o
 export async function terminalsInUse(hostPid, kairos = null, count = openTerminals) {
   const processes = count(hostPid);
   if (processes === null || kairos === null) return processes;
-  const listed = await kairos(["session", "list", "--state", "running", "--all"]).then((answer) => answer.sessions.length).catch(() => 0);
+  const listed = await kairos(["session", "list", "--state", "running", "--all"]).then((answer) => answer.sessions.filter(here).length).catch(() => 0);
   return Math.max(processes, listed);
 }
+
+/** Another Mac's session, which the list of a linked Mac also has, carries its `host`. */
+const here = (session) => !session?.host;
 
 /**
  * Kairos is in use, so nothing was changed. Not a failure: install.sh and install.ps1 give it their own
@@ -221,7 +218,7 @@ export async function openTasks(count, kairos, waitMs = 10_000) {
     const tasks = (await kairos(["task", "list", "--all"])).tasks.sort((a, b) => done(a) - done(b) || String(b.updated_at).localeCompare(String(a.updated_at)));
     const look = async () => {
       for (let task = tasks.shift(); task && found < count && Date.now() < until; task = tasks.shift()) {
-        const open = (await kairos(["session", "list", "--task", task.task_id, "--state", "running", "--all"])).sessions.length;
+        const open = (await kairos(["session", "list", "--task", task.task_id, "--state", "running", "--all"])).sessions.filter(here).length;
         if (open > 0) names.push(`${task.key} ${task.title}${open > 1 ? ` (${open})` : ""}`);
         found += open;
       }
@@ -232,7 +229,7 @@ export async function openTasks(count, kairos, waitMs = 10_000) {
 }
 
 // Kairos before 86f38b5b can keep listing a command that ended at once, and then there is nothing to close.
-const ENDED = "\nIf one of them has already ended, `kairos session list --state running --all` shows its ID and `kairos session terminate <ID>` clears it.";
+const ended = (open) => `\nIf ${open === 1 ? "it" : "one of them"} has already ended, \`kairos session list --state running --all\` shows its ID and \`kairos session terminate <ID>\` clears it.`;
 
 /**
  * Refuses while a host runs. The host starts with the first agent and stays, so an install from a
@@ -243,7 +240,7 @@ export async function assertNoLiveHost(support, host = loadedService(LABELS.host
   if (open === 0) return;
   if (open) {
     const tasks = await names(open);
-    throw new InUse(`${open} ${open === 1 ? "terminal is" : "terminals are"} still open in Kairos, and they keep running.${tasks.length ? `\n${tasks.map((task) => `  ${task}`).join("\n")}\n` : " "}Close your agents and terminals there, then run this again.${tasks.length ? ENDED : ""}`);
+    throw new InUse(`${open} ${open === 1 ? "terminal is still open in Kairos, and it keeps" : "terminals are still open in Kairos, and they keep"} running.${tasks.length ? `\n${tasks.map((task) => `  ${task}`).join("\n")}\n` : " "}Close your agents and terminals there, then run this again.${tasks.length ? ended(open) : ""}`);
   }
   if (host.pid && terminals) throw new InUse("Kairos cannot tell whether agents are still open, so nothing was stopped. Close them, restart this computer, then run this again.");
   if (host.pid) throw new Error(`PTY host ${host.pid} is running. Installation must wait for an approved drain; no live session was stopped.`);

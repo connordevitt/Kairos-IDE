@@ -89,10 +89,14 @@ fn the_drain_timer_is_one_budget_and_skips_held_time() {
     assert!(!s.never_held(), "a credit hold counts as held");
     let left = timer.remaining(&s);
     let budget = Duration::from_millis(crate::limits::EXIT_DRAIN_MS);
-    assert!(left > budget - Duration::from_millis(30), "held time is not charged ({left:?})");
+    assert!(left > budget.checked_sub(Duration::from_millis(30)).unwrap(), "held time is not charged ({left:?})");
     // The wait after the release spends the same budget: a timer with 20 ms
     // left returns long before a fresh exit_drain_ms would.
-    let spent = DrainTimer { start: Instant::now() - (budget - Duration::from_millis(20)), held_at_start: s.paused_total(), budget };
+    let spent = DrainTimer {
+        start: Instant::now().checked_sub(budget.checked_sub(Duration::from_millis(20)).unwrap()).unwrap(),
+        held_at_start: s.paused_total(),
+        budget,
+    };
     let t0 = Instant::now();
     assert!(!wait_eof(&s, &spent), "no EOF, so the timer expires");
     assert!(t0.elapsed() < budget / 2, "wait_eof used the remaining budget, not a fresh one ({:?})", t0.elapsed());

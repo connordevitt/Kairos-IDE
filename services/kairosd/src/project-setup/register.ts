@@ -10,6 +10,7 @@ export function registerProjectSetup(handlers: HandlerRegistry, source: () => Pr
   handlers.register("project.github_check", async (_request, body) => (await source()).githubCheck(body));
   handlers.register("project.choose_path", async (_request, body) => (await source()).choosePath(body));
   handlers.register("project.validate", async (_request, body) => (await source()).validate(body));
+  handlers.register("project.repositories", async (_request, body) => (await source()).repositories(body)); // KAI-327
   handlers.register("project.setup", async (request, body) => {
     if (request.readonly) return failWith(kspError("E_PROTOCOL_MAJOR", "project.setup requires a compatible writable connection"));
     return (await source()).setup(body, request.role);

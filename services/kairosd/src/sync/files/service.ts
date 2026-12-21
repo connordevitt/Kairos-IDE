@@ -11,6 +11,12 @@
 //   `sync.keep_all_evidence` is on. Writes go temp file, fsync, rename; then the manifest.
 // - Merges never drop a version: append merge for appended text, otherwise a conflict copy and an
 //   attention item (merge.ts mergeVersions; store.ts sync_files.conflict).
+// - Starter files (KAI-193 L7): a file that is still exactly what Kairos created (an empty data.md, the
+//   blank plan) says nothing, so it loses to any other version whatever its HLC, with no conflict
+//   copy (starters.ts). Files of a project this host does not keep are never read, recorded or written.
+// - One name, two spellings: `Plan.md` and `plan.md` are one manifest row, as they are one file on a
+//   Mac. A disk that tells case apart (Linux) can hold both, or hold the other one (#onDisk): the
+//   manifest's spelling stays at the path, and a second file becomes a conflict copy (#setAside).
 // - Task key renames (section 5.3) move tasks/<OLD> to tasks/<NEW>. Manifest rows name the task ID,
 //   so no row changes and every file keeps its history.
 //
@@ -18,11 +24,11 @@
 // service does no I/O at all. Work runs one file at a time and yields between files, so it never
 // holds the storage writer for long and stays out of the way of interactive work.
 import { createHash, randomUUID } from "node:crypto";
-import { watch, type FSWatcher } from "node:fs";
+import { watch, type Dirent, type FSWatcher } from "node:fs";
 import { lstat, mkdir, readdir, readFile, rename, rm } from "node:fs/promises";
 import { moveRekeyedFolders } from "../../project-setup/rekey-folders.js";
 import { hostname } from "node:os";
-import { join, resolve, sep } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { APP_PROJECT_ID } from "@kairos/domain";
 import { BlobStore } from "@kairos/library";
 import type { PeerHandle, PeerLinks } from "../../remote/peer/contract.js";
@@ -36,6 +42,7 @@ import {
   classify,
   conflictCopyPath,
   fileId,
+  foldPath,
   isSafeRelative,
   isSkippedName,
   isTextPath,
@@ -44,7 +51,8 @@ import {
   UUID,
   type FileScope,
 } from "./paths.js";
-import type { ConflictEntry, ConflictView, FileRow, RecordEntry, StatusRow, SyncedEntry } from "./store.js";
+import { isStarterPath, isUntouchedStarter } from "./starters.js";
+import type { ConflictEntry, ConflictView, FileRow, OwnerRows, RecordEntry, StatusRow, SyncedEntry } from "./store.js";
 import { THIS_HOST } from "@kairos/domain/host";
 
 /** Watcher hints wait this long for the burst to end, and never longer than HINT_MAX_WAIT_MS in total. */
@@ -80,6 +88,7 @@ export const SYNC_FILES_TABLES: (SyncTableSpec & { projectSql?: string })[] = [
     table: "sync_file_conflicts",
     class: "shared",
     primaryKey: ["id"],
+    fields: ["file_id", "project_id", "scope", "owner_id", "path", "copy_path", "kept_sha256", "kept_hlc", "kept_origin", "copy_sha256", "copy_hlc", "copy_origin", "created_at", "created_by", "resolved_at"],
     projectSql: "R.project_id",
     projectOf: (row) => (typeof row["project_id"] === "string" ? row["project_id"] : APP_PROJECT_ID),
   },
@@ -137,7 +146,10 @@ export interface FetchOutcome {
 }
 
 interface Owners {
-  projects: Set<string>;
+  /** Every project in the catalog, with whether this host keeps it. */
+  projects: Map<string, boolean>;
+  /** The host that made each project and task, by ID. */
+  origins: Map<string, string>;
   taskById: Map<string, { key: string; project_id: string }>;
   taskByKey: Map<string, string>;
 }
@@ -158,6 +170,9 @@ interface DiskState {
   size: number;
   mtimeMs: number;
 }
+
+/** Folder listings read during one pass: <support>-relative folder, then folded name, then its entries. */
+type Listings = Map<string, Map<string, Dirent[]>>;
 
 const errText = (error: unknown): string => String((error as Error)?.message ?? error).slice(0, 300);
 
@@ -180,6 +195,8 @@ export class SyncFilesService {
   #chain: Promise<unknown> = Promise.resolve();
   #owners: Owners | null = null;
   #labels = new Map<string, string>();
+  /** Whether this disk keeps `Plan.md` and `plan.md` apart; null until there is a folder to ask. */
+  #caseMatters: boolean | null = null;
   #closed = false;
   /** Local versions a scan found, written RECORD_BATCH at a time. */
   #batch: RecordEntry[] | null = null;
@@ -346,8 +363,9 @@ export class SyncFilesService {
 
   async #loadOwners(): Promise<Owners> {
     if (this.#owners !== null) return this.#owners;
-    const raw = await this.#o.storage.query<{ projects: { id: string }[]; tasks: { id: string; key: string; project_id: string }[] }>("sync_files.owners");
-    const owners: Owners = { projects: new Set(raw.projects.map((p) => p.id)), taskById: new Map(), taskByKey: new Map() };
+    const raw = await this.#o.storage.query<OwnerRows>("sync_files.owners");
+    const owners: Owners = { projects: new Map(raw.projects.map((p) => [p.id, p.kept === 1])), origins: new Map(), taskById: new Map(), taskByKey: new Map() };
+    for (const r of [...raw.projects, ...raw.tasks]) owners.origins.set(r.id, r.origin ?? this.#o.engine.hostId());
     for (const t of raw.tasks) {
       owners.taskById.set(t.id, { key: t.key, project_id: t.project_id });
       owners.taskByKey.set(t.key, t.id);
@@ -356,8 +374,11 @@ export class SyncFilesService {
     return owners;
   }
 
-  /** Where a manifest row lives on this host, or null when its owner is not here (yet). */
-  #locateRow(owners: Owners, row: { id: string; scope: FileScope; owner_id: string | null; project_id: string; path: string }): Located | null {
+  /**
+   * Where a manifest row lives on this host, or null when its owner is not here (yet) or this host
+   * does not keep the project. `serving`: content this host still holds may be served either way.
+   */
+  #locateRow(owners: Owners, row: { id: string; scope: FileScope; owner_id: string | null; project_id: string; path: string }, serving = false): Located | null {
     // R3 M1: every part of a row may come from a peer, so each is checked before it names a path.
     if (!isSafeRelative(row.path)) return null;
     if (row.id !== fileId(row.scope, row.owner_id, row.path)) return null;
@@ -365,9 +386,11 @@ export class SyncFilesService {
     if (row.scope === "task") {
       const task = row.owner_id === null ? undefined : owners.taskById.get(row.owner_id);
       if (task === undefined || !TASK_KEY.test(task.key)) return null;
+      if (!serving && owners.projects.get(task.project_id) !== true) return null;
       folder = task.key;
     } else if (row.scope === "project") {
       if (row.owner_id === null || !UUID.test(row.owner_id) || !owners.projects.has(row.owner_id)) return null;
+      if (!serving && owners.projects.get(row.owner_id) !== true) return null;
       folder = row.owner_id;
     } else if (row.owner_id !== null) {
       return null;
@@ -386,7 +409,7 @@ export class SyncFilesService {
     let ownerId: string | null = null;
     let projectId = APP_PROJECT_ID;
     if (c.scope === "project") {
-      if (!owners.projects.has(c.folder!)) return null;
+      if (owners.projects.get(c.folder!) !== true) return null;
       ownerId = c.folder;
       projectId = c.folder!;
     } else if (c.scope === "task") {
@@ -394,6 +417,7 @@ export class SyncFilesService {
       if (taskId === undefined) return null;
       ownerId = taskId;
       projectId = owners.taskById.get(taskId)!.project_id;
+      if (owners.projects.get(projectId) !== true) return null;
     }
     const rel = `${scopeFolder(c.scope, c.folder)}/${c.path}`;
     return { id: fileId(c.scope, ownerId, c.path), scope: c.scope, ownerId, projectId, path: c.path, relative: rel, absolute: join(this.#o.support, rel) };
@@ -402,7 +426,129 @@ export class SyncFilesService {
   async #diskCandidates(sha256: string): Promise<string[]> {
     const rows = await this.#o.storage.query<FileRow[]>("sync_files.by_sha", { sha256 });
     const owners = await this.#loadOwners();
-    return rows.map((r) => this.#locateRow(owners, r)?.absolute).filter((p): p is string => p !== undefined);
+    const listings: Listings = new Map();
+    const paths: string[] = [];
+    for (const row of rows) {
+      const located = this.#locateRow(owners, row, true);
+      if (located !== null) paths.push((await this.#onDisk(located, row, owners, listings)).file.absolute);
+    }
+    return paths;
+  }
+
+  // ---- names that differ only in case --------------------------------------------------------
+
+  /** Asks a scope folder for its name in capitals: the same folder answers on a Mac, none on Linux. */
+  async #tellsCaseApart(): Promise<boolean> {
+    if (this.#caseMatters !== null) return this.#caseMatters;
+    for (const root of SCOPE_ROOTS) {
+      const own = await lstat(join(this.#o.support, root)).catch(() => null);
+      if (own === null) continue;
+      const capitals = await lstat(join(this.#o.support, root.toUpperCase())).catch(() => null);
+      this.#caseMatters = capitals === null || capitals.ino !== own.ino || capitals.dev !== own.dev;
+      return this.#caseMatters;
+    }
+    return false; // No scope folder yet, so no file either.
+  }
+
+  /** Every file on this disk that shares `located`'s manifest row, whatever its spelling. */
+  async #spellings(located: Located, owners: Owners, listings: Listings): Promise<Located[]> {
+    const parts = foldPath(located.path).split("/");
+    let folders = [located.relative.slice(0, located.relative.length - located.path.length - 1)];
+    for (const [i, part] of parts.entries()) {
+      const next: string[] = [];
+      for (const folder of folders) {
+        let names = listings.get(folder);
+        if (names === undefined) {
+          names = new Map();
+          for (const entry of await readdir(join(this.#o.support, folder), { withFileTypes: true }).catch(() => [])) {
+            const folded = foldPath(entry.name);
+            names.set(folded, [...(names.get(folded) ?? []), entry]);
+          }
+          listings.set(folder, names);
+        }
+        for (const entry of names.get(part) ?? []) {
+          if (i < parts.length - 1 ? entry.isDirectory() : entry.isFile()) next.push(`${folder}/${entry.name}`);
+        }
+      }
+      folders = next;
+    }
+    // A folder that never syncs can differ from one that does only in case (scratch/ and Scratch/).
+    return folders.map((relative) => this.#locatePath(owners, relative)).filter((l): l is Located => l !== null && l.id === located.id);
+  }
+
+  /**
+   * Where a row's file really is on this disk, and any other file that shares the row. The manifest's
+   * spelling comes first; without it the all-lowercase one, then the first in sort order.
+   */
+  async #onDisk(located: Located, row: FileRow | null, owners: Owners, listings: Listings): Promise<{ file: Located; others: Located[] }> {
+    if (!(await this.#tellsCaseApart())) return { file: located, others: [] };
+    const found = (await this.#spellings(located, owners, listings)).sort((a, b) => (a.path < b.path ? -1 : 1));
+    if (found.length === 0) return { file: (row === null ? null : this.#locateRow(owners, row)) ?? located, others: [] };
+    const file = found.find((f) => f.path === row?.path) ?? found.find((f) => f.path === foldPath(f.path)) ?? found[0]!;
+    return { file, others: found.filter((f) => f !== file) };
+  }
+
+  /** Before another host's version is written: gives the local file the manifest's spelling. */
+  async #respell(located: Located, row: FileRow, owners: Owners): Promise<Located> {
+    const target = this.#locateRow(owners, row);
+    if (target === null || target.path === located.path || !(await this.#tellsCaseApart())) return located;
+    const free = await lstat(target.absolute).then(() => false, () => true);
+    if (!free || !(await lstat(located.absolute).then((i) => i.isFile(), () => false))) return located;
+    await mkdir(dirname(target.absolute), { recursive: true, mode: 0o700 });
+    await rename(located.absolute, target.absolute);
+    this.#o.reindex?.(located.relative);
+    this.#o.reindex?.(target.relative);
+    return target;
+  }
+
+  /** Files that share `kept`'s row under another spelling: each becomes a conflict copy, which syncs. */
+  async #setAside(kept: Located, others: Located[], owners: Owners): Promise<void> {
+    if (this.#batch !== null) await this.#record(this.#batch.splice(0)); // `kept` may still wait there.
+    await this.#loadLabels();
+    const me = this.#o.engine.hostId();
+    for (const other of others) {
+      const row = await this.#o.storage.query<FileRow | null>("sync_files.get", { id: other.id });
+      const disk = await hashFile(other.absolute);
+      if (disk === null) continue;
+      if (row === null || row.sha256 === null) {
+        this.#requeue(other.id); // The file at the path was deleted: this one takes its place.
+        return;
+      }
+      if (disk.sha256 === row.sha256 || disk.sha256 === row.synced_sha256) continue; // The same text twice.
+      const copy = await this.#freeCopyPath(other, this.#label(me), owners);
+      if (!(await this.#stillIs(other.absolute, disk)())) {
+        this.#requeue(other.id);
+        continue;
+      }
+      // A rename, not a copy: a program that still has the file open goes on writing to the copy.
+      await rename(other.absolute, copy.absolute);
+      await this.#keepBase(copy, disk);
+      this.#o.reindex?.(other.relative);
+      this.#o.reindex?.(copy.relative);
+      const entry = this.#entry(copy, await this.#o.storage.query<FileRow | null>("sync_files.get", { id: copy.id }), disk, null);
+      await this.#record([entry]);
+      const conflict: ConflictEntry = {
+        id: randomUUID(),
+        file_id: row.id,
+        project_id: kept.projectId,
+        scope: kept.scope,
+        owner_id: kept.ownerId,
+        path: kept.path,
+        copy_path: copy.path,
+        kept_sha256: row.sha256,
+        kept_hlc: row.hlc,
+        kept_origin: row.origin_host_id,
+        copy_sha256: disk.sha256,
+        copy_hlc: entry.hlc,
+        copy_origin: me,
+        created_by: me,
+        kept_label: this.#label(row.origin_host_id),
+        copy_label: this.#label(me),
+        copy_was: other.path,
+      };
+      await this.#o.storage.apply("sync_files.conflict", conflict);
+      this.#trace("sync.files.conflict", { id: row.id, path: kept.relative, copy: copy.relative, kept: conflict.kept_origin, two_names: true });
+    }
   }
 
   // ---- scanning ------------------------------------------------------------------------------
@@ -448,8 +594,8 @@ export class SyncFilesService {
       }
     };
     await walk("user");
-    for (const projectId of owners.projects) await walk(`projects/${projectId}`);
-    for (const key of owners.taskByKey.keys()) await walk(`tasks/${key}`);
+    for (const [projectId, kept] of owners.projects) if (kept) await walk(`projects/${projectId}`);
+    for (const [key, id] of owners.taskByKey) if (owners.projects.get(owners.taskById.get(id)!.project_id) === true) await walk(`tasks/${key}`);
     const work: Located[] = [...seen.values()];
     for (const row of rows.values()) {
       if (seen.has(row.id)) continue;
@@ -458,11 +604,12 @@ export class SyncFilesService {
     }
     report.files = seen.size;
     let n = 0;
+    const listings: Listings = new Map();
     this.#batch = [];
     try {
       for (const located of work) {
         if (this.#closed || !this.#o.enabled()) break;
-        const outcome = await this.#reconcileOne(located, rows.get(located.id) ?? null, owners, report);
+        const outcome = await this.#reconcileOne(located, rows.get(located.id) ?? null, owners, report, false, listings);
         if (outcome !== "in_step") report.reconciled += 1;
         if (this.#batch.length >= RECORD_BATCH) await this.#record(this.#batch.splice(0));
         if (++n % YIELD_EVERY === 0) await new Promise((resolve) => setImmediate(resolve));
@@ -527,9 +674,10 @@ export class SyncFilesService {
       if (paths.includes(located.relative) || prefixes.some((p) => located.relative.startsWith(p))) targets.set(row.id, located);
     }
     let n = 0;
+    const listings: Listings = new Map();
     for (const located of targets.values()) {
       if (this.#closed) break;
-      await this.#reconcileOne(located, byId.get(located.id) ?? null, owners, null);
+      await this.#reconcileOne(located, byId.get(located.id) ?? null, owners, null, false, listings);
       if (++n % YIELD_EVERY === 0) await new Promise((resolve) => setImmediate(resolve));
     }
     await this.refreshConflictCounts();
@@ -550,14 +698,15 @@ export class SyncFilesService {
       if (!this.#o.enabled() || ids.length === 0) return;
       const owners = await this.#loadOwners();
       const rows = await this.#o.storage.query<FileRow[]>("sync_files.state", { ids });
+      const listings: Listings = new Map();
       for (const row of rows) {
         let located = this.#locateRow(owners, row);
-        if (located === null && row.scope === "task") {
-          this.#owners = null; // The task may have arrived after this host last read the owners.
+        if (located === null && row.scope !== "user") {
+          this.#owners = null; // The task may have arrived, or the project been added here, since the owners were read.
           located = this.#locateRow(await this.#loadOwners(), row);
         }
         if (located === null) continue; // Its task is not here yet: the next scan picks it up.
-        await this.#reconcileOne(located, row, await this.#loadOwners(), null);
+        await this.#reconcileOne(located, row, await this.#loadOwners(), null, false, listings);
       }
       await this.refreshConflictCounts();
     });
@@ -587,7 +736,9 @@ export class SyncFilesService {
   }
 
   /** Reconciles one file from state. Answers what it did. */
-  async #reconcileOne(located: Located, row: FileRow | null, _owners: Owners, report: ScanReport | null, force = false): Promise<Decision["action"] | "deferred"> {
+  async #reconcileOne(wanted: Located, row: FileRow | null, owners: Owners, report: ScanReport | null, force = false, listings: Listings = new Map()): Promise<Decision["action"] | "deferred"> {
+    const { file, others } = await this.#onDisk(wanted, row, owners, listings);
+    let located = file;
     // R3 M2: never read, write or delete through a symlinked folder: it may point outside <support>.
     if (await this.#symlinkedParent(located)) {
       this.#trace("sync.files.symlink_refused", { id: located.id, path: located.relative });
@@ -614,6 +765,9 @@ export class SyncFilesService {
           break;
         case "record_local":
           if (disk === null && row === null) break;
+          // A starter file never brings a deleted file back, and the one every Mac makes for itself
+          // (user/data.md and the matching defaults, made before it joins anything) is not worth telling the others about.
+          if (disk !== null && (row === null ? located.scope === "user" : row.deleted === 1 && row.synced_sha256 === null) && (await this.#diskUntouched(located, row, disk))) break;
           if (disk !== null) await this.#keepBase(located, disk);
           {
             const entry = this.#entry(located, row, disk, row?.has_local === 1 ? row.synced_sha256 : null);
@@ -623,6 +777,11 @@ export class SyncFilesService {
           if (report !== null) report.recorded += 1;
           break;
         case "take_remote":
+          located = await this.#respell(located, row!, owners);
+          if (await this.#blankOverReal(located, row!, disk)) {
+            await this.#keepOurs(located, row!, disk!);
+            break;
+          }
           await this.#takeRemote(located, row!, force, disk);
           break;
         case "delete_local":
@@ -636,13 +795,51 @@ export class SyncFilesService {
           await this.#markSynced(row!, null);
           break;
         case "merge":
+          located = await this.#respell(located, row!, owners);
           await this.#merge(located, row!, disk, decision.localUnrecorded);
           break;
       }
+      if (others.length > 0) await this.#setAside(located, others, owners);
     } catch (error) {
       this.#trace("sync.files.reconcile_failed", { id: located.id, path: located.relative, action: decision.action, message: errText(error) });
     }
     return decision.action;
+  }
+
+  // ---- starter files (KAI-193 L7) --------------------------------------------------------------
+
+  /** True when this host's file is a starter nobody has written to (starters.ts). */
+  async #diskUntouched(located: Located, row: FileRow | null, disk: DiskState): Promise<boolean> {
+    if (!isStarterPath(located.scope, located.path) || disk.size > BASE_KEEP_MAX_BYTES) return false;
+    const bytes = await readFile(located.absolute).catch(() => null);
+    return bytes !== null && isUntouchedStarter(located.scope, located.path, bytes, this.#localParent(row, disk));
+  }
+
+  /** The version this host's file was made on: the one last synced, or for that one its own parent. */
+  #localParent(row: FileRow | null, disk: DiskState): string | null {
+    if (row === null || row.has_local !== 1) return null;
+    return row.synced_sha256 === disk.sha256 ? row.synced_base_sha256 : row.synced_sha256;
+  }
+
+  /** True when the manifest's version is a starter file and this host holds a real one. */
+  async #blankOverReal(located: Located, row: FileRow, disk: DiskState | null): Promise<boolean> {
+    if (disk === null || !isStarterPath(located.scope, located.path) || row.size > BASE_KEEP_MAX_BYTES) return false;
+    if (await this.#diskUntouched(located, row, disk)) return false;
+    let bytes: Buffer;
+    try {
+      bytes = await this.#content(row.sha256!, row.size, row.origin_host_id);
+    } catch (error) {
+      if (error instanceof BlobUnavailable) return false; // #takeRemote reports it and writes nothing.
+      throw error;
+    }
+    return isUntouchedStarter(located.scope, located.path, bytes, row.base_sha256);
+  }
+
+  /** Records this host's version on top of the manifest's, which then follows on every other host. */
+  async #keepOurs(located: Located, row: FileRow, disk: DiskState): Promise<void> {
+    await this.#keepBase(located, disk);
+    await this.#record([this.#entry(located, row, disk, row.sha256)]);
+    this.#trace("sync.files.starter_lost", { id: row.id, path: located.relative, from: row.origin_host_id });
   }
 
   /** True when a folder between <support> and the file (scope root included) is a symlink. */
@@ -835,6 +1032,18 @@ export class SyncFilesService {
       return;
     }
     const remoteBytes = await this.#content(row.sha256!, row.size, row.origin_host_id);
+    // A starter file loses to any other version, without a conflict copy. Between two starter files
+    // the one of the host that made the project or task stays.
+    if (isStarterPath(located.scope, located.path)) {
+      const ours = isUntouchedStarter(located.scope, located.path, localBytes, this.#localParent(row, disk));
+      const theirs = isUntouchedStarter(located.scope, located.path, remoteBytes, row.base_sha256);
+      if (ours || theirs) {
+        const mine = located.ownerId !== null && owners.origins.get(located.ownerId) === this.#o.engine.hostId();
+        if (ours && (!theirs || !mine)) await this.#takeRemote(located, row, true, disk);
+        else await this.#keepOurs(located, row, disk);
+        return;
+      }
+    }
     const localHlc = localUnrecorded || row.synced_hlc === null ? this.#o.engine.now() : row.synced_hlc;
     const baseIds = [...new Set([row.base_sha256, row.synced_sha256, row.synced_base_sha256].filter((s): s is string => s !== null && s !== disk.sha256 && s !== row.sha256))];
     const bases: (Buffer | null)[] = [];

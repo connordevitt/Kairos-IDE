@@ -292,6 +292,21 @@ test("auto-resume at the PTY host's session cap: resumes until it is full, then 
   assert.deepEqual(queued, [["idle-new", 1, HOST_MAX_SESSIONS, HOST_MAX_SESSIONS], ["idle-old", 2, HOST_MAX_SESSIONS, HOST_MAX_SESSIONS]]);
 });
 
+test("KAI-178: auto-resume follows the cap in force, read once a pass; a cap it cannot read falls back to 64", async () => {
+  let reads = 0;
+  const rows = [candidate({ session_id: "a", updated_at: NOW + 2 }), candidate({ session_id: "b", updated_at: NOW + 1 }), candidate({ session_id: "c", updated_at: NOW })];
+  let live = 94;
+  const { ports } = resumePorts(rows, { liveCount: async () => live, capacity: async () => { reads += 1; return 96; } });
+  const resume = ports.resume;
+  ports.resume = async (c) => { live += 1; return resume(c); };
+  const summary = await runAutoResume(ports, ctx(), "startup", { since: 0 });
+  assert.equal(summary.resumed.length, 2, "94 live of 96: two fit, past the old 64");
+  assert.equal(summary.queued.length, 1);
+  assert.equal(reads, 1);
+  const lost = resumePorts([candidate({ session_id: "a" })], { liveCount: async () => 64, capacity: async () => { throw new Error("no host"); } });
+  assert.equal((await runAutoResume(lost.ports, ctx(), "startup", { since: 0 })).queued.length, 1);
+});
+
 test("auto-resume: a resume the host refuses with E_LIMIT_SESSIONS (another launch took the slot) queues it and the rest", async () => {
   const { ports } = resumePorts([candidate({ session_id: "busy" }), candidate({ session_id: "idle" })], {
     liveCount: async () => 10,
@@ -519,6 +534,18 @@ test("suspend: interrupt, wait for the prompt, quit, and the CLI ends on its own
   assert.deepEqual(log.find((e) => e[0] === "record" && e[1] === "busy"), ["record", "busy", "restart", "mid_turn"], "the turn is read before the interrupt");
   assert.deepEqual(log.at(-1), ["flush"]);
   assert.equal(QUIT_KEYS.claude.text, "/exit");
+});
+
+test("suspend: Antigravity at an edit approval is terminated, never typed at: Esc does not close it and Enter would accept the edit (KAI-305)", async () => {
+  const targets = ["edit", "idle"].map((session_id) => ({ session_id, runtime_epoch: 1, provider: "antigravity" }));
+  const { ports, log, clock } = suspendPorts(targets, { edit: "stays", idle: "quits" });
+  const { atPrompt } = ports;
+  ports.atPrompt = async (t) => t.session_id !== "edit" && atPrompt(t);
+  assert.deepEqual(await suspendAll(ports, "pause", 10_000), { suspended: 1, forced: 1, already_ended: 0 });
+  assert.ok(clock() < 10_000, `answered at ${clock()} ms`);
+  const of = (id) => log.filter((e) => e[1] === id).map((e) => e[0]);
+  assert.deepEqual(of("edit"), ["record", "keys", "terminate"]);
+  assert.deepEqual(of("idle"), ["record", "keys", "type"]);
 });
 
 test("suspend: closures still running at the deadline count as forced and the answer still comes in time", async () => {

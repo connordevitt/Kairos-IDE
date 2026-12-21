@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject};
-use objc2::{class, define_class, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class, msg_send};
 use objc2_foundation::{NSArray, NSPoint, NSRect, NSString};
 use tauri::{DragDropEvent, PhysicalPosition, Runtime, Window};
 
@@ -92,10 +92,8 @@ thread_local! {
 }
 
 fn pasteboard(paths: &[PathBuf]) -> Retained<AnyObject> {
-    let urls: Vec<Retained<AnyObject>> = paths
-        .iter()
-        .map(|path| unsafe { msg_send![class!(NSURL), fileURLWithPath: &*NSString::from_str(&path.to_string_lossy())] })
-        .collect();
+    let urls: Vec<Retained<AnyObject>> =
+        paths.iter().map(|path| unsafe { msg_send![class!(NSURL), fileURLWithPath: &*NSString::from_str(&path.to_string_lossy())] }).collect();
     let urls = NSArray::from_retained_slice(&urls);
     unsafe {
         let board: Retained<AnyObject> = msg_send![class!(NSPasteboard), pasteboardWithUniqueName];
@@ -143,9 +141,7 @@ fn hover(drag: &mut Drag, at: NSPoint) -> serde_json::Value {
     let Some(view) = next else {
         return serde_json::json!({ "view": null });
     };
-    let operation: usize = unsafe {
-        if same { msg_send![&*view, draggingUpdated: &*drag.info] } else { msg_send![&*view, draggingEntered: &*drag.info] }
-    };
+    let operation: usize = unsafe { if same { msg_send![&*view, draggingUpdated: &*drag.info] } else { msg_send![&*view, draggingEntered: &*drag.info] } };
     let answer = serde_json::json!({ "view": class_name(&view), "operation": operation });
     drag.over = Some((view, operation));
     answer

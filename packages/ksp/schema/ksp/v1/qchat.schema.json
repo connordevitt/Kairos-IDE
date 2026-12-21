@@ -18,7 +18,7 @@
       "pattern": "^[A-Za-z0-9_-]{1,40}$"
     },
     "QChatProvider": {
-      "enum": ["claude", "codex", "copilot"]
+      "enum": ["claude", "codex", "copilot", "antigravity", "kimi"]
     },
     "QChatMode": {
       "enum": ["orchestrator", "assistant"],
@@ -103,7 +103,7 @@
         "conversation": { "$ref": "#/$defs/QChatConversationKey" },
         "mode": { "$ref": "#/$defs/QChatMode" },
         "responding": { "type": "boolean" },
-        "turn_provider": { "enum": ["claude", "codex", "copilot", null], "$comment": "The running turn's provider, null when none runs." },
+        "turn_provider": { "enum": ["claude", "codex", "copilot", "antigravity", "kimi", null], "$comment": "The running turn's provider, null when none runs." },
         "turn_started_at": { "type": ["string", "null"], "maxLength": 64 },
         "turn_kind": { "enum": ["user", "watch", null], "$comment": "KAI-154: a watch turn answers the watcher, not a message." },
         "analyzing": { "type": "array", "maxItems": 8, "items": { "type": "object", "properties": { "task_key": { "type": "string", "maxLength": 40 }, "agent_id": { "type": "string", "maxLength": 64 }, "label": { "type": "string", "maxLength": 120 }, "reason": { "type": "string", "maxLength": 32 } }, "required": ["task_key", "agent_id", "label", "reason"] }, "$comment": "KAI-154: the agents a running watch turn handles." },

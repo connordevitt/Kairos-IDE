@@ -1,0 +1,12 @@
+{
+  "type": "settings.changed",
+  "direction": "event",
+  "body": {
+    "malformed": false
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/settings",
+    "keyword": "required"
+  }
+}

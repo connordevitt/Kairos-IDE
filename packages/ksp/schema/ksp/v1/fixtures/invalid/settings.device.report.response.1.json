@@ -1,0 +1,12 @@
+{
+  "type": "settings.device.report",
+  "direction": "response",
+  "body": {
+    "revision": 1
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/changes",
+    "keyword": "required"
+  }
+}

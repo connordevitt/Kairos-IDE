@@ -9,9 +9,8 @@ export { DEFAULT_MIGRATIONS_DIR, loadMigrations, type Migration, type BackupResu
 export type { BackupReason, ScheduledBackupReason } from "./protocol.js"; // KAI-110 lane 5; KAI-058 outline 2.4
 export {
   MANAGED_KINDS,
-  RETENTION_DEFAULTS,
   backupTakenAt,
-  defaultPolicy,
+  retentionPolicy,
   listBackups,
   newestBackup,
   planRetention,

@@ -27,7 +27,7 @@ export type BackgroundChoice = {
   glassOpacity?: number;
 };
 
-export const DEFAULT_BACKGROUND: BackgroundChoice = { preset: "sage", custom: { dark: null, light: null } };
+export const DEFAULT_BACKGROUND: BackgroundChoice = { preset: "neutral", custom: { dark: null, light: null } };
 export const BACKGROUND_KEY = "kairos.appearance.background";
 
 // ---------------------------------------------------------------- OKLCH
@@ -189,20 +189,13 @@ export type BackgroundPreset = {
 
 const tint = (L: number, C: number, h: number) => oklchToHex({ L, C, h });
 
-/** The presets, in the picker's order: Kairos's own first, then neutral, cool, and warm. */
+/** The presets, in the picker's order: Neutral (default), Sage, Slate, Midnight, and Black and white. */
 export const BACKGROUND_PRESETS: readonly BackgroundPreset[] = [
-  { id: "sage", label: "Sage", detail: "Kairos's default, a faint green", dark: "#141816", light: "#eef2f0" },
-  { id: "neutral", label: "Neutral", detail: "Pure gray, no tint", dark: tint(L_DARK, 0, 0), light: tint(L_LIGHT, 0, 0) },
-  { id: "glass", label: "Liquid Glass", detail: "Neutral gray, see-through to the apps behind", dark: tint(L_DARK, 0, 0), light: tint(L_LIGHT, 0, 0), glass: true },
-  { id: "graphite", label: "Graphite", detail: "Gray with a trace of blue", dark: tint(L_DARK, 0.005, 260), light: tint(L_LIGHT, 0.004, 260) },
+  { id: "neutral", label: "Neutral", detail: "Default pure gray, no tint", dark: tint(L_DARK, 0, 0), light: tint(L_LIGHT, 0, 0) },
+  { id: "sage", label: "Sage", detail: "Faint green tint", dark: "#141816", light: "#eef2f0" },
   { id: "slate", label: "Slate", detail: "Blue-gray", dark: tint(L_DARK, 0.014, 255), light: tint(L_LIGHT, 0.009, 255) },
-  { id: "zinc", label: "Zinc", detail: "Cool violet-gray", dark: tint(L_DARK, 0.008, 285), light: tint(L_LIGHT, 0.006, 285) },
-  { id: "steel", label: "Steel", detail: "Cool cyan-gray", dark: tint(L_DARK, 0.01, 225), light: tint(L_LIGHT, 0.007, 225) },
-  { id: "midnight", label: "Midnight", detail: "Deep navy; pale blue in light", dark: tint(0.19, 0.035, 265), light: tint(0.965, 0.012, 255) },
-  { id: "mauve", label: "Mauve", detail: "Gray with a hint of violet", dark: tint(L_DARK, 0.01, 315), light: tint(L_LIGHT, 0.007, 315) },
-  { id: "stone", label: "Stone", detail: "Warm gray", dark: tint(L_DARK, 0.007, 60), light: tint(L_LIGHT, 0.006, 70) },
-  { id: "sand", label: "Sand", detail: "Warmer; cream in light", dark: tint(L_DARK, 0.012, 75), light: tint(0.968, 0.014, 88) },
-  { id: "black", label: "Black and white", detail: "Black in dark, white in light", dark: "#000000", light: "#ffffff" },
+  { id: "midnight", label: "Midnight", detail: "Muted deep midnight; soft cool white in light", dark: tint(0.192, 0.018, 258), light: tint(0.96, 0.006, 255) },
+  { id: "black", label: "Black and white", detail: "Almost-black dark gray in dark, white in light", dark: "#0d0d0d", light: "#ffffff" },
 ];
 
 export const presetById = (id: string): BackgroundPreset | undefined => BACKGROUND_PRESETS.find((p) => p.id === id);
@@ -290,12 +283,12 @@ const declarations = (t: NeutralTokens) =>
  * forced one. :root is doubled so they outrank tokens.css's rules whatever the load order.
  * Opaque backgrounds get the same chrome, solid; for glass, every translucent fill turns solid.
  */
-export function backgroundCss(choice: BackgroundChoice): string {
+export function backgroundCss(choice: BackgroundChoice, styleGlass = false): string {
   const rules: string[] = [];
-  const glass = isGlass(choice);
+  const glass = styleGlass || isGlass(choice);
   for (const mode of ["dark", "light"] as const) {
-    const background = backgroundFor(choice, mode);
-    if (background === null) continue;
+    const background = backgroundFor(choice, mode) ?? SAGE_TOKENS[mode].bg;
+    if (!glass && backgroundFor(choice, mode) === null) continue;
     const t = neutralTokens(background);
     const other = mode === "dark" ? "light" : "dark";
     let body = declarations(t);
@@ -334,7 +327,8 @@ export function parseBackground(raw: string | null | undefined): BackgroundChoic
   try {
     const value = JSON.parse(raw) as { preset?: unknown; custom?: { dark?: unknown; light?: unknown }; glassOpacity?: unknown };
     const preset = value.preset === "custom" || (typeof value.preset === "string" && presetById(value.preset) !== undefined)
-      ? value.preset as BackgroundChoice["preset"] : "sage";
+      ? value.preset as BackgroundChoice["preset"]
+      : value.preset === "glass" ? "neutral" : "neutral";
     const custom = {
       dark: isHex(value.custom?.dark) ? value.custom.dark.toLowerCase() : null,
       light: isHex(value.custom?.light) ? value.custom.light.toLowerCase() : null,
@@ -348,7 +342,7 @@ export function parseBackground(raw: string | null | undefined): BackgroundChoic
 }
 
 const isDefault = (c: BackgroundChoice) =>
-  c.preset === "sage" && c.custom.dark === null && c.custom.light === null && glassOpacityOf(c) === GLASS_OPACITY_DEFAULT;
+  c.preset === "neutral" && c.custom.dark === null && c.custom.light === null && glassOpacityOf(c) === GLASS_OPACITY_DEFAULT;
 export const sameBackground = (a: BackgroundChoice, b: BackgroundChoice) =>
   a.preset === b.preset && a.custom.dark === b.custom.dark && a.custom.light === b.custom.light && glassOpacityOf(a) === glassOpacityOf(b);
 
@@ -361,9 +355,21 @@ export function readBackground(storage: Pick<Storage, "getItem"> | null): Backgr
   try { return parseBackground(storage?.getItem(BACKGROUND_KEY)); } catch { return DEFAULT_BACKGROUND; }
 }
 
+export type BackgroundPatch = { preset?: BackgroundChoice["preset"]; custom?: Partial<Record<Mode, string | null>>; glassOpacity?: number };
+
+/** `current` with the patch's parts changed, checked like a stored choice. */
+export function mergeBackground(current: BackgroundChoice, patch: BackgroundPatch): BackgroundChoice {
+  return parseBackground(JSON.stringify({
+    preset: patch.preset ?? current.preset,
+    custom: { ...current.custom, ...patch.custom },
+    glassOpacity: patch.glassOpacity ?? glassOpacityOf(current),
+  }));
+}
+
 /** One observable store per window, like AppearanceStore (appearance-prefs.ts). */
 export class BackgroundStore {
   #current: BackgroundChoice;
+  #glassStyle = false;
   readonly #listeners = new Set<() => void>();
   readonly #storage: Storage | null;
   readonly #root: Root | null;
@@ -375,28 +381,32 @@ export class BackgroundStore {
     this.#current = readBackground(storage);
   }
   get current(): BackgroundChoice { return this.#current; }
+  get glassStyle(): boolean { return this.#glassStyle; }
   subscribe(listener: () => void): () => void {
     this.#listeners.add(listener);
     return () => { this.#listeners.delete(listener); };
   }
+  /** Enables or disables the translucent Liquid Glass layer from the Style picker. */
+  setGlassStyle(on: boolean): void {
+    if (this.#glassStyle === on) return;
+    this.#glassStyle = on;
+    this.apply();
+    this.#notify();
+  }
   /** Writes the stylesheet, then the attribute, so the terminal's observer reads the new colors. */
   apply(): void {
-    try { this.#sink?.(backgroundCss(this.#current)); } catch { /* No document. */ }
+    try { this.#sink?.(backgroundCss(this.#current, this.#glassStyle)); } catch { /* No document. */ }
     try {
       const attribute = backgroundAttribute(this.#current);
       if (attribute === null) this.#root?.removeAttribute("data-background");
       else this.#root?.setAttribute("data-background", attribute);
-      const opacity = glassOpacityAttribute(this.#current);
+      const opacity = this.#glassStyle ? String(Math.round(glassOpacityOf(this.#current) * 100)) : glassOpacityAttribute(this.#current);
       if (opacity === null) this.#root?.removeAttribute("data-glass-opacity");
       else this.#root?.setAttribute("data-glass-opacity", opacity);
     } catch { /* No document. */ }
   }
-  update(patch: { preset?: BackgroundChoice["preset"]; custom?: Partial<Record<Mode, string | null>>; glassOpacity?: number }): void {
-    const next = parseBackground(JSON.stringify({
-      preset: patch.preset ?? this.#current.preset,
-      custom: { ...this.#current.custom, ...patch.custom },
-      glassOpacity: patch.glassOpacity ?? glassOpacityOf(this.#current),
-    }));
+  update(patch: BackgroundPatch): void {
+    const next = mergeBackground(this.#current, patch);
     if (sameBackground(next, this.#current)) return;
     this.#current = next;
     try {

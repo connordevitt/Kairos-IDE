@@ -1,0 +1,27 @@
+{
+  "type": "agent.get",
+  "direction": "response",
+  "body": {
+    "agent": {
+      "agent_id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708194",
+      "task_id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708193",
+      "provider": "generic",
+      "provider_session_id": "thread-1",
+      "runtime": null,
+      "title": "Pipeline filter",
+      "description": "Builds the filtering stage of the data pipeline.",
+      "revision": 3,
+      "cli": "claude",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "activity": "creating pipeline filter\u2026",
+      "activity_at": "2026-11-30T15:00:00.000Z",
+      "resolution": null,
+      "resolved_at": null,
+      "role": "engineering",
+      "role_source": "default",
+      "role_notice": null,
+      "node": "build-2"
+    }
+  }
+}

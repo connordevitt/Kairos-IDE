@@ -20,6 +20,7 @@ import { SupervisePanel } from "../supervise/SupervisePanel.js";
 import { DevelopmentPanel } from "../development/ProcessView.js"; // KAI-110 lane 4
 import { GuidelinePanel, ProjectMapPanel } from "../development/panels.js";
 import { CanvasAgentColumn, CanvasPanel, type CanvasAgentColumnArgs } from "../canvas/index.js";
+import { VaultManagerPanel, VaultPanel, vaultStoreFor } from "../vault/index.js"; // KAI-298
 
 type Props<K extends PanelParams["kind"]> = HostPanelProps<Extract<PanelParams, { kind: K }>>;
 
@@ -134,6 +135,36 @@ function DocsView(props: Props<"docs">) {
   return <div className="wb-fill"><DocsPanel bridge={bridge} projectId={props.params.projectId} intents={intents} visible={props.visible} /></div>;
 }
 
+// KAI-298: the project's vault: Review's Vault tab, and the full Vault Manager in the center column.
+/** An agent's vault request raises attention: the open vault refreshes its pending requests. */
+function useVaultEvents(projectId: string): void {
+  const bridge = useBridge();
+  const { model } = useWorkbenchServices();
+  useEffect(() => {
+    const store = vaultStoreFor(bridge, projectId);
+    return model.onEvent((msg) => store.onEvent(msg.event.type));
+  }, [bridge, model, projectId]);
+}
+
+function VaultView(props: Props<"vault">) {
+  const bridge = useBridge();
+  const intents = useWorkbenchIntents();
+  const { projectId } = props.params;
+  useVaultEvents(projectId);
+  const openManager = intents.openProjectVault !== undefined ? () => intents.openProjectVault?.(projectId) : undefined;
+  return <div className="wb-fill"><VaultPanel key={projectId} bridge={bridge} projectId={projectId} visible={props.visible} onOpenManager={openManager} /></div>;
+}
+
+function VaultManagerView(props: Props<"vaultview">) {
+  const bridge = useBridge();
+  const { model } = useWorkbenchServices();
+  const { projectId } = props.params;
+  useVaultEvents(projectId);
+  const projects = useSyncExternalStore(useCallback((notify: () => void) => model.subscribe(() => notify()), [model]), () => model.current.projects, () => model.current.projects);
+  const name = projects.find((p) => p.project_id === projectId)?.name ?? null;
+  return <div className="wb-fill"><VaultManagerPanel key={projectId} bridge={bridge} projectId={projectId} projectName={name} visible={props.visible} /></div>;
+}
+
 export function WelcomePanel() {
   const { controller } = useWorkbenchServices();
   return (
@@ -142,7 +173,7 @@ export function WelcomePanel() {
       <p>Pick an agent in the queue to watch and type into its terminal. Its task plan opens beside it.</p>
       <ul>
         <li><strong>{MODE_LABELS.supervise}</strong>: every task's agents side by side; open a task to see all of its agents.</li>
-        <li><strong>{MODE_LABELS.review}</strong>: the agent's changes, worktree, and evidence as tabs, files beside them, and the terminal. With no task picked, the project's main branch, worktree, and docs.</li>
+        <li><strong>{MODE_LABELS.review}</strong>: the agent's changes, worktree, and evidence as tabs, files beside them, and the terminal. With no task picked, the project's main branch, worktree, docs, and vault.</li>
         <li><strong>{MODE_LABELS.prototype}</strong>: the agent's mockup canvas beside its workspace files; the canvas's side column is the agent's terminal.</li>
       </ul>
       <p className="muted">Drag tabs to rearrange. The layout is kept until you reset it or switch modes.</p>
@@ -197,4 +228,6 @@ export const PANEL_COMPONENTS: Record<PanelKind, ComponentType<HostPanelProps>> 
   projectmap: ProjectMapPanel as ComponentType<HostPanelProps>,
   branch: BranchView as ComponentType<HostPanelProps>, // KAI-241
   docs: DocsView as ComponentType<HostPanelProps>,
+  vault: VaultView as ComponentType<HostPanelProps>, // KAI-298
+  vaultview: VaultManagerView as ComponentType<HostPanelProps>,
 };

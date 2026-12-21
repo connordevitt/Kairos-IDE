@@ -9,7 +9,8 @@
 // worktree that keeps M9's immutable assignment (same agent, same worktree). Step 11b drives the
 // desktop's New task and New agent (KAI-099) through the renderer's own bridge and body builders:
 // a project-named placement that creates a task, one that routes to the task its prompt names,
-// a New agent on that task, and the two refusals. It then stops everything and deletes the root.
+// a New agent on that task, a selected project whose checkout another project shares (KAI-323), and
+// the refusal of another project's task. It then stops everything and deletes the root.
 //
 // It never touches real Kairos or Focus Queue data: the root must be under a temp or scratchpad
 // folder, and the script refuses the real support folder (scoped-data-e2e.mjs's rootProblem).
@@ -166,9 +167,9 @@ async function main() {
 
     heading("7. project-inbox: no repository, unregistered repository, no task");
     const noRepo = place(plain, "Write the quarterly notes");
-    check("plain folder: project-inbox/no-repository in Other, task OTH-001", noRepo.code === 0 && noRepo.p?.status === "project-inbox" && noRepo.p.reason === "no-repository" && noRepo.p.project_name === "Other" && noRepo.p.project_inbox === true && noRepo.p.task_key === "OTH-001");
+    check("plain folder: project-inbox/no-repository in All (KAI-187), task ALL-001", noRepo.code === 0 && noRepo.p?.status === "project-inbox" && noRepo.p.reason === "no-repository" && noRepo.p.project_name === "All" && noRepo.p.project_inbox === true && noRepo.p.task_key === "ALL-001");
     const loose = place(unregistered, "Tidy the loose repo", ["--no-create"]);
-    check("unregistered repository: project-inbox/unregistered-repository, Other, no task", loose.p?.status === "project-inbox" && loose.p.reason === "unregistered-repository" && loose.p.project_id === noRepo.p?.project_id && loose.p.task_id === null);
+    check("unregistered repository: project-inbox/unregistered-repository, All, no task", loose.p?.status === "project-inbox" && loose.p.reason === "unregistered-repository" && loose.p.project_id === noRepo.p?.project_id && loose.p.task_id === null);
     const noTask = place(repoA, "", []);
     check("Alpha checkout, empty prompt: project-inbox/no-task, project Alpha", noTask.p?.status === "project-inbox" && noTask.p.reason === "no-task" && noTask.p.project_id === alpha);
 
@@ -200,7 +201,7 @@ async function main() {
     check("launch from the ambiguous clone refuses E_WORKSPACE_CONFLICT (blocked-conflict), exit 3", blocked.code === 3 && blocked.error?.code === "E_WORKSPACE_CONFLICT", blocked.error?.message ?? blocked.err);
     const sessionsAfter = kairos(["session", "list", "--all"], { show: false }).out.match(/"session_id"/g)?.length ?? 0;
     check("no session started by either refusal", sessionsAfter === sessionsBefore, `${sessionsBefore} -> ${sessionsAfter}`);
-    check("only the inbox refusal created a task (Other), the blocked one none", taskCount() === tasksBeforeLaunch + 2, `${tasksBeforeLaunch} -> ${taskCount()}`);
+    check("only the inbox refusal created a task (in All), the blocked one none", taskCount() === tasksBeforeLaunch + 2, `${tasksBeforeLaunch} -> ${taskCount()}`);
 
     heading("11. Relaunch from inside the agent's worktree keeps the M9 assignment");
     if (lb?.session_id) kairos(["session", "terminate", lb.session_id, "--grace-ms", "500"]);
@@ -220,7 +221,7 @@ async function main() {
     const { createBridge } = await import(pathToFileURL(join(REPO, "apps", "desktop", "dist", "renderer", "bridge", "create.js")).href);
     const { runCommand } = await import(pathToFileURL(join(REPO, "apps", "desktop", "dist", "renderer", "commands.js")).href);
     const { profilePlan, placedLaunchBody, placementNote } = await import(pathToFileURL(join(REPO, "apps", "desktop", "dist", "renderer", "launch-options.js")).href);
-    const { sessionCreateBody } = await import(pathToFileURL(join(REPO, "apps", "desktop", "dist", "renderer", "queue", "NewAgentButton.js")).href);
+    const { sessionCreateBody } = await import(pathToFileURL(join(REPO, "apps", "desktop", "dist", "renderer", "queue", "placements.js")).href);
     const DIMS = { cols: 80, rows: 24 };
     // The rail's New Task and New Agent bodies: profilePlan, then placedLaunchBody or sessionCreateBody.
     const newTaskBody = (draft, projectId) => {
@@ -278,8 +279,13 @@ async function main() {
       const deadAgent = deadTask ? await app(newAgentBody({ ...shell, prompt: "" }, deadTask)) : { phase: "failed", message: "no task" };
       if (deadAgent.body?.session_id) sessions.push(deadAgent.body.session_id);
       check("New agent on that task launches too (no 'several repositories' refusal)", deadAgent.phase === "done", deadAgent.message ?? `agent ${deadAgent.body?.agent_id}`);
-      const clash = await app(newTaskBody({ ...shell, prompt: "Who owns this?" }, beta));
-      check("New task in Beta, whose checkout Gamma also claims, refuses E_WORKSPACE_CONFLICT", clash.phase === "failed" && clash.message.startsWith("E_WORKSPACE_CONFLICT"), clash.message);
+      // KAI-323: Gamma matches Beta's checkout too, but Beta is selected, so the launch is Beta's.
+      const shared = await app(newTaskBody({ ...shell, prompt: "Fix the shared checkout" }, beta));
+      if (shared.body?.session_id) sessions.push(shared.body.session_id);
+      const sp = shared.body?.placement;
+      check("New task in Beta, whose checkout Gamma also claims, is placed in Beta with Beta's repository", shared.phase === "done" && sp?.reason === "created-task" && sp.project_id === beta && sp.repository_path === repoB, placementNote(sp) ?? shared.message);
+      const clash = await app({ ok: true, build: (id) => ({ ...newTaskBody({ ...shell, prompt: "" }, beta).build(id), placement: { project_id: beta, prompt: "", task_id: "ALP-001" } }) });
+      check("New task in Beta naming Alpha's task refuses E_WORKSPACE_CONFLICT", clash.phase === "failed" && clash.message.startsWith("E_WORKSPACE_CONFLICT"), clash.message);
     } finally {
       bridge.dispose();
     }

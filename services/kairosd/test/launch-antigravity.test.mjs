@@ -97,4 +97,9 @@ test("the binding finds `agy`, names its data folder, installs the status client
   assert.equal(existsSync(join(files.dir, ".gemini")), false);
   assert.equal(providerBinary("antigravity", binary, env), binary);
   assert.match(providerBinary("antigravity", undefined, env), /\/agy$/);
+  // KAI-191: with a desktop login agy reads its sign-in from the Keychain, so nothing is set.
+  assert.equal(prepared.env?.SSH_CONNECTION, undefined);
+  const headless = await antigravityBinding({ supportDir, socketPath: join(supportDir, "ksp.sock"), env: { ...env, KAIROS_PTY_LAUNCHD_DOMAIN: "user" }, resolveBinary: () => binary })
+    .prepare({ session_id: uuidv7(), runtime_epoch: 1, cwd: files.dir, options: {} });
+  assert.deepEqual(headless.env, { SSH_CONNECTION: { literal: "127.0.0.1 1 127.0.0.1 22" } }, "without one, agy reads its sign-in file only in an SSH session");
 });

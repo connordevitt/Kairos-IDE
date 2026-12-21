@@ -344,7 +344,7 @@ export const newTaskFiles = (task, project) => ({
 });
 export const newProjectFiles = (name) => ({ "plan.md": `# ${name} plan\n`, "prd.md": `# ${name} requirements\n`, "data.md": `# ${name} data\n` });
 
-export function createFixtures({ now, empty = false, hostAttention = false, sessions = 0, tones = false, providers = false, allProject = false }) {
+export function createFixtures({ now, empty = false, hostAttention = false, sessions = 0, tones = false, providers = false, allProject = false, nodes = false }) {
   const t = now();
   const iso = (ago) => new Date(t - ago).toISOString();
   if (empty) return { projects: [], repositories: [], tasks: [], agents: [], attention: [], roots: [] };
@@ -429,6 +429,13 @@ export function createFixtures({ now, empty = false, hostAttention = false, sess
     agent("quiet", "network", "generic", 6, status("running", { age: 3 * MIN, since: 50 * MIN, source: "heuristic", activity: "quiet", stale: true })),
     agent("sleeping", "network", "codex", 7, status("sleeping", { age: 9 * HOUR, source: "process", ended: "host_drain" }), { live: false }),
   ];
+  // KAI-307 `?nodes=1`: work on a cluster node and on another Mac, for the board by device.
+  if (nodes) {
+    const place = (alias, fields) => Object.assign(agents.find((row) => row.alias === alias), fields);
+    place("approval", { node: "build-2" });
+    place("done", { node: "build-2" });
+    place("idle", { host: { host_id: id("0193aa00", 1), label: "Mac mini", online: false, last_seen: iso(2 * HOUR), state: "running", state_at: iso(2 * HOUR), disabled_reason: "Mac mini offline" } });
+  }
   // KAI-119 (F3, outline 3.4): `?sessions=N` adds running agents until the first project (the
   // one the app selects) has N live sessions, spread over its open tasks, for the 30-session
   // no-polling check.

@@ -1,6 +1,8 @@
 // Where the Git program is, for every caller in kairosd and the packages. macOS
-// always has /usr/bin/git (Apple's shim), so nothing is searched there. Linux and
-// Windows take KAIROS_GIT first, then the usual places.
+// always has /usr/bin/git (Apple's shim), so nothing is searched there. The shim needs
+// Apple's developer tools; a Mac without them, such as a cluster node, names its own Git
+// in KAIROS_MACOS_GIT, which only its service units set (KAI-191). Linux and Windows take
+// KAIROS_GIT first, then the usual places.
 import { statSync } from "node:fs";
 import { posix, win32 } from "node:path";
 
@@ -39,7 +41,10 @@ export function windowsGitCandidates(env: Record<string, string | undefined>): s
  * caller's own "Git is not installed at …" names a place to look.
  */
 export function locateGit({ platform = process.platform, env = process.env, isFile = regularFile }: LocateGitOptions = {}): string {
-  if (platform === "darwin") return MACOS_GIT;
+  if (platform === "darwin") {
+    const own = env["KAIROS_MACOS_GIT"];
+    return own !== undefined && posix.isAbsolute(own) ? own : MACOS_GIT;
+  }
   const named = variable(env, "KAIROS_GIT");
   if (named) return named;
   if (platform === "win32") return windowsGitCandidates(env).find(isFile) ?? "C:\\Program Files\\Git\\cmd\\git.exe";

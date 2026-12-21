@@ -19,11 +19,17 @@
 //   shows KAI-122's grid scaled to the Mac's columns. Neither resizes the PTY
 //   while reading; only Match the Mac with the lease held does, as before.
 // - KAI-122: the terminal follows the newest line unless scrolled up, and a
-//   scroll expands it over the task info until the person taps the strip.
+//   scroll expands it over the task info until the person taps the strip. KAI-158: the up arrow
+//   in the first line, or a swipe up on the task info, does the same; a swipe down on the strip undoes it.
+// - KAI-158: the first line is the screen's own top bar: back, the task's name and the agent's name
+//   on one line, and the up arrow. MobileShell draws no bar over this tab.
 // - A control the device cannot use is hidden, leaving one line that says why.
-// - KAI-186: a two-finger pinch in (zoom out), or the grid button beside ‹ Tasks, shows every
+// - KAI-158: the Chat | Terminal switch shows the desktop's Chat view (KAI-299, chat/AgentTerminal.tsx)
+//   over the terminal; Settings › Appearance › Agent view sets this phone's default. Chat has its own
+//   composer in place of the prompt line, needs Operate to send, and never resizes the PTY.
+// - KAI-186: a two-finger pinch in (zoom out), or the Sessions button, shows every
 //   session of the task, Orchestrator included, as a grid of previews (SessionGrid.tsx).
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type TouchEvent as ReactTouchEvent } from "react";
 import type { AttentionRecord } from "@kairos/ksp/ksp";
 import { attentionRecordWord, attentionTone, attentionUnread, formatAge, formatStateAge, joinDisplayParts, statusTone } from "@kairos/domain/format-status";
 import { agentSummary } from "@kairos/domain/notifications";
@@ -34,13 +40,17 @@ import { AgentModel, type AgentState } from "../agent-state.js";
 import { useNow } from "../hooks.js";
 import type { ListModel } from "../load.js";
 import { AgentNoticeLines } from "../agent-notices.js";
-import { TerminalView, type TerminalViewHandle } from "../TerminalView.js";
+import type { TerminalViewHandle } from "../TerminalView.js";
+import { AgentTerminal, AgentViewSwitch, chatSupported } from "../chat/AgentTerminal.js";
+import { useChatPrefs, type AgentView } from "../chat/chat-prefs.js";
 import { Empty } from "./common.js";
 import { accessReason, allows, controlOf, useDeviceAccess, type DeviceAccess } from "./device-access.js";
 import { TEXT_SIZE_DEFAULT, onTerminalPrefs, terminalPrefsSnapshot, type TerminalPrefs } from "./preferences.js";
 import { terminalColorVars, useTerminalTheme } from "./terminal-theme.js";
+import { cliLabel } from "../queue/agent-labels.js";
 import { useMarkViewed } from "../viewed.js";
 import { GridIcon, usePinch } from "./SessionGrid.js";
+import { swipeVerdict } from "./review-model.js";
 import { hostBadge, hostStateText, hostTagOf, ownerBlocked } from "../peer-host.js"; // KAI-193 L5
 import { remoteHost } from "@kairos/domain/host";
 
@@ -114,9 +124,9 @@ const IOS_NO_ZOOM_PX = 16;
  * row (Claude Code's ❯), so it scrolls with the terminal and the lines below that row (the
  * permission mode, status) stay visible; with no such row it is the terminal's last line. It
  * stays a native text field so autocorrect, dictation, and paste work. A draft typed on the Mac
- * shows as the placeholder. Sending types the message and then Enter as a separate write (KAI-122).
+ * shows as the placeholder. Sending writes the message and then Enter on its own (agent-message.ts).
  */
-function PromptLine(props: { handle: TerminalViewHandle | null; ended: boolean; size: number; macDraft?: string | null; onSent: (message: string | null) => void }) {
+function PromptLine(props: { handle: TerminalViewHandle | null; provider: string; ended: boolean; size: number; macDraft?: string | null; onSent: (note: SendNote | null) => void }) {
   const [text, setText] = useState("");
   const boxRef = useRef<HTMLSpanElement>(null);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
@@ -136,13 +146,9 @@ function PromptLine(props: { handle: TerminalViewHandle | null; ended: boolean; 
     event.preventDefault();
     const message = text.trim();
     if (message === "" || props.handle === null || props.ended) return;
-    // The agent's prompt reads a line: the text, then Enter (a carriage return,
-    // as a keyboard sends) as its own write, so the TUI does not take the pair
-    // for a paste and keep the Enter as a newline (KAI-122).
-    props.handle.sendText(message);
-    props.handle.sendText("\r");
-    setText("");
-    props.onSent(message);
+    const refused = props.handle.sendMessage(message, props.provider);
+    props.onSent({ sent: refused === null, text: refused ?? message });
+    if (refused === null) setText("");
   };
   return (
     <form className="m-send" onSubmit={send} style={{ fontSize: `${props.size}px` }}>
@@ -159,12 +165,17 @@ function PromptLine(props: { handle: TerminalViewHandle | null; ended: boolean; 
   );
 }
 
-/** Below the terminal: what was last sent, and Take control or Release. */
-function OperateBar(props: { handle: TerminalViewHandle | null; leaseHeld: boolean; ended: boolean; sent: string | null }) {
-  const { sent } = props;
+/** What became of the last message: its text once sent, else why it was not. */
+export type SendNote = { sent: boolean; text: string };
+
+/** Below the terminal: what was last sent, and Take control or Release. The Chat view shows both itself and takes no raw keys, so only Release is left. */
+function OperateBar(props: { handle: TerminalViewHandle | null; leaseHeld: boolean; ended: boolean; note: SendNote | null; chat: boolean }) {
+  const { note } = props;
+  if (props.chat && !props.leaseHeld) return null;
   return (
     <div className="m-operate">
-      {sent !== null ? <p className="m-dim" role="status">Sent: {sent.length > 60 ? `${sent.slice(0, 60)}…` : sent}</p> : null}
+      {note === null || props.chat ? null : note.sent ? <p className="m-dim" role="status">Sent: {note.text.length > 60 ? `${note.text.slice(0, 60)}…` : note.text}</p>
+        : <p className="m-native-error" role="alert">{note.text}</p>}
       <div className="m-control-row">
         {props.leaseHeld ? (
           <>
@@ -241,6 +252,41 @@ function AgentDetail(props: {
   );
 }
 
+/** Calls `act` once when one finger swipes `wanted` on the element. A list that scrolls keeps its own swipes. */
+function useSwipe(wanted: "up" | "down", act: () => void) {
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const end = () => { start.current = null; };
+  return {
+    onTouchStart: (e: ReactTouchEvent<HTMLElement>) => {
+      const touch = e.touches[0], el = e.currentTarget;
+      const scrolls = getComputedStyle(el).overflowY === "auto" && el.scrollHeight > el.clientHeight + 1;
+      start.current = touch === undefined || e.touches.length !== 1 || scrolls ? null : { x: touch.clientX, y: touch.clientY };
+    },
+    onTouchMove: (e: ReactTouchEvent<HTMLElement>) => {
+      const from = start.current, touch = e.touches[0];
+      if (from === null || touch === undefined) return;
+      if (e.touches.length !== 1) return end(); // a pinch
+      if (swipeVerdict(touch.clientX - from.x, touch.clientY - from.y) !== wanted) return;
+      end();
+      act();
+    },
+    onTouchEnd: end,
+    onTouchCancel: end,
+  };
+}
+
+const CHEVRON = { up: "M5 15l7-7 7 7", down: "M5 9l7 7 7-7", left: "M15 5l-7 7 7 7" } as const;
+
+function Chevron(props: { to: keyof typeof CHEVRON }) {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={CHEVRON[props.to]} />
+    </svg>
+  );
+}
+
+const SLIDE_MS = 180;
+
 export type TerminalSlot = {
   handle: TerminalViewHandle | null;
   leaseHeld: boolean;
@@ -269,16 +315,39 @@ export function AgentBody(props: {
   // KAI-122: a scroll in the terminal expands it over the task info; a new
   // AgentBody (leaving the Agent tab, or another agent) starts collapsed.
   const [expanded, setExpanded] = useState(false);
+  // KAI-158: folding by the arrow or a swipe slides the terminal to its new place. A scroll does
+  // not: the finger is on the text, which must not move under it.
+  const terminalRef = useRef<HTMLElement>(null);
+  const slideFrom = useRef<number | null>(null);
+  const fold = (next: boolean) => {
+    slideFrom.current = terminalRef.current?.getBoundingClientRect().top ?? null;
+    setExpanded(next);
+  };
+  useLayoutEffect(() => {
+    const el = terminalRef.current, from = slideFrom.current;
+    slideFrom.current = null;
+    if (el === null || from === null || typeof el.animate !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    el.animate([{ transform: `translateY(${from - el.getBoundingClientRect().top}px)` }, { transform: "none" }], { duration: SLIDE_MS, easing: "ease-out" });
+  }, [expanded]);
+  const swipeUp = useSwipe("up", () => fold(true));
+  const swipeDown = useSwipe("down", () => fold(false));
   // Round 4: Settings › Terminal line breaks and text size, followed live.
   const termPrefs = useSyncExternalStore(onTerminalPrefs, terminalPrefsSnapshot, terminalPrefsSnapshot);
-  const [sent, setSent] = useState<string | null>(null);
+  const [note, setNote] = useState<SendNote | null>(null);
   // KAI-176: text typed on the Mac sits in the agent's input row, which the prompt line covers.
   const [macDraft, setMacDraft] = useState<string | null>(null);
   // KAI-176: the terminal and its prompt line take their colors from Settings › Appearance.
   const termTheme = useTerminalTheme();
-  const nav = (
-    <div className="m-agent-nav">
-      <button className="m-back" onClick={props.onBack}>‹ Tasks</button>
+  // KAI-158: this agent's Chat or Terminal view; null follows Settings › Appearance › Agent view.
+  const chatDefault = useChatPrefs().view;
+  const [ownView, setOwnView] = useState<AgentView | null>(null);
+  const view = ownView ?? chatDefault;
+  const switchable = vm !== null && vm.agent.runtime !== null && chatSupported(vm.agent.provider);
+  const chat = switchable && view === "chat";
+  const back = <button className="m-back" onClick={props.onBack} aria-label="Back to Tasks"><Chevron to="left" /></button>;
+  const tools = !switchable && props.onZoomOut === undefined ? null : (
+    <div className="m-agent-nav" {...(vm === null ? {} : swipeUp)}>
+      {switchable ? <AgentViewSwitch view={view} onChange={setOwnView} /> : null}
       {props.onZoomOut !== undefined ? (
         <button className="m-grid-open" onClick={props.onZoomOut} aria-label="All sessions of this task" title="All sessions (pinch to zoom out)"><GridIcon /><span>Sessions</span></button>
       ) : null}
@@ -287,7 +356,8 @@ export function AgentBody(props: {
   if (vm === null) {
     return (
       <div ref={screenRef} className="m-screen m-agent-screen">
-        {nav}
+        <div className="m-agent-line">{back}</div>
+        {tools}
         {error !== null ? (
           <div className="banner bad" role="alert">Could not load this agent: {error} <button onClick={props.onRetry}>Retry</button></div>
         ) : <Empty>Loading…</Empty>}
@@ -297,7 +367,8 @@ export function AgentBody(props: {
 
   const { agent, task } = vm;
   const status = agent.status == null ? null : state.stale ? { ...agent.status, stale: true } : agent.status;
-  const title = agent.title ?? task.title;
+  const cli = cliLabel(agent);
+  const agentName = agent.title ?? cli;
   const allRecords = agent.attention ?? task.attention?.filter((r) => r["agent_id"] === agentId) ?? [];
   const records = allRecords.filter((r) => r["resolved_at"] == null);
   // KAI-127: the records decide ready for review (unread) or idle (viewed) for a finished turn.
@@ -318,17 +389,24 @@ export function AgentBody(props: {
   return (
     <div ref={screenRef} className={`m-screen m-agent-screen${state.stale ? " stale" : ""}${expanded ? " expanded" : ""}`}>
       {expanded ? (
-        <button className="m-agent-strip" onClick={() => setExpanded(false)} aria-label="Show task info">
-          <span className="m-strip-title">{title}</span>
+        <button className="m-agent-strip" onClick={() => fold(false)} aria-label="Show task info" aria-expanded={false} {...swipeDown}>
+          <span className="m-strip-title">{task.title}</span>
           <span className={`m-dim tone-${statusTone(status, allRecords)}`}>{statusText ?? ""}</span>
-          <span aria-hidden="true">⌄</span>
+          <Chevron to="down" />
         </button>
-      ) : nav}
-      <header className="m-agent-head">
-        <h2>{title}</h2>
-        <p className="m-dim">{joinDisplayParts([agent.provider, ...(agent.title != null ? [task.title] : [])])}</p>
+      ) : (
+        <>
+          <div className="m-agent-line" {...swipeUp}>
+            {back}
+            <h2><span className="m-line-task">{task.title}</span><span className="m-line-agent">{joinDisplayParts(["", agentName])}</span></h2>
+            <button type="button" className="m-fold" onClick={() => fold(true)} aria-label="Hide task info" title="Hide task info (or swipe up)" aria-expanded={true}><Chevron to="up" /></button>
+          </div>
+          {tools}
+        </>
+      )}
+      <header className="m-agent-head" {...swipeUp}>
         {badge !== null ? <p><span className={`m-host-badge${badge.offline ? " offline" : ""}`} title={badge.title} data-testid="agent-host">{badge.text}</span></p> : null}
-        <p className={`m-status tone-${statusTone(status, allRecords)}`} data-testid="agent-status">{statusText ?? (host === null ? "status unknown" : `last reported: ${hostStateText(host, now) ?? "nothing yet"}`)}</p>
+        <p className={`m-status tone-${statusTone(status, allRecords)}`}>{agent.title != null ? <span className="m-dim">{joinDisplayParts([cli, ""])}</span> : null}<span data-testid="agent-status">{statusText ?? (host === null ? "status unknown" : `last reported: ${hostStateText(host, now) ?? "nothing yet"}`)}</span></p>
         {latest !== null ? (
           <p className="m-latest"><span>{latest.text}</span> <span className="m-dim">{latest.meta}</span></p>
         ) : null}
@@ -336,7 +414,7 @@ export function AgentBody(props: {
       </header>
 
       {records.length > 0 ? (
-        <section className="m-att" aria-label="Needs attention">
+        <section className="m-att" aria-label="Needs attention" {...swipeUp}>
           <h3>Needs attention</h3>
           <ul>
             {records.map((r) => <AttentionItem key={String(r["attention_id"])} bridge={bridge} record={r} canDismiss={canDismiss} now={now} onDone={props.onRetry} />)}
@@ -345,22 +423,24 @@ export function AgentBody(props: {
         </section>
       ) : null}
 
-      <section className="m-terminal" aria-label="Terminal" style={terminalColorVars(termTheme)}>
+      <section ref={terminalRef} className="m-terminal" aria-label="Terminal" style={terminalColorVars(termTheme)}>
         {runtime === null && host !== null ? <p className="m-host-note">{blocked ?? `This agent runs on ${host.label}. Its terminal opens on ${host.label}, or on this phone once it is paired with ${host.label}.`}</p>
           : runtime === null ? <Empty>No terminal: this agent is not running.</Empty> : (
-          <TerminalView key={`${runtime.session_id}/${runtime.runtime_epoch}`} bridge={bridge} viewKey={runtime}
+          <AgentTerminal key={`${runtime.session_id}/${runtime.runtime_epoch}`} bridge={bridge} viewKey={runtime}
+            provider={agent.provider} view={view} busy={status !== null && statusTone(status, allRecords) === "working"} ended={terminal.ended}
+            composer={canOperate} placeholder={macDraft === null ? undefined : `On the ${remoteHost()}: ${macDraft}`}
             leaseOnOpen={device.kind === "local"} readOnly={!(canOperate && (terminal.leaseHeld || device.kind === "local"))}
-            follow onUserScroll={() => setExpanded(true)}
-            reflow={termPrefs.lineBreaks === "wrap" ? { fontSize: termPrefs.textSize } : null}
+            earlierOutput={canOperate} follow onUserScroll={() => setExpanded(true)}
+            reflow={chat || termPrefs.lineBreaks === "wrap" ? { fontSize: termPrefs.textSize } : null}
             handleRef={terminal.handleRef} onLeaseChange={terminal.onLeaseChange} onExit={terminal.onExit}
             inputSlot={promptAllowed(device)
-              ? <PromptLine handle={terminal.handle} ended={terminal.ended} size={promptTextSize(termPrefs)} macDraft={macDraft} onSent={setSent} />
+              ? <PromptLine handle={terminal.handle} provider={agent.provider} ended={terminal.ended} size={promptTextSize(termPrefs)} macDraft={macDraft} onSent={setNote} />
               : undefined}
             onInputDraft={setMacDraft} over={<AgentNoticeLines agent={agent} />} />
         )}
       </section>
 
-      {runtime !== null ? <OperateSection device={device} handle={terminal.handle} leaseHeld={terminal.leaseHeld} ended={terminal.ended} sent={sent} /> : null}
+      {runtime !== null ? <OperateSection device={device} handle={terminal.handle} leaseHeld={terminal.leaseHeld} ended={terminal.ended} note={note} chat={chat} /> : null}
     </div>
   );
 }
@@ -370,9 +450,9 @@ function promptAllowed(device: DeviceAccess): boolean {
   return device.kind !== "local" && accessReason(device, "operate") === null;
 }
 
-function OperateSection(props: { device: DeviceAccess; handle: TerminalViewHandle | null; leaseHeld: boolean; ended: boolean; sent: string | null }) {
+function OperateSection(props: { device: DeviceAccess; handle: TerminalViewHandle | null; leaseHeld: boolean; ended: boolean; note: SendNote | null; chat: boolean }) {
   if (props.device.kind === "local") return null; // The desktop's own terminal already holds the keyboard.
   const reason = accessReason(props.device, "operate");
   if (reason !== null) return <p className="m-access-note">Read-only. {reason}</p>;
-  return <OperateBar handle={props.handle} leaseHeld={props.leaseHeld} ended={props.ended} sent={props.sent} />;
+  return <OperateBar handle={props.handle} leaseHeld={props.leaseHeld} ended={props.ended} note={props.note} chat={props.chat} />;
 }

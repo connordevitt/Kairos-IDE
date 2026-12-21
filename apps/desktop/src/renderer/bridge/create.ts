@@ -2,6 +2,7 @@
 // transport: an OpenConnection for KSP and the Rust core's daemon and
 // security commands. The client-side allowlist is a convenience; the relay's
 // check in Rust is the gate (relay rule 2).
+import { orderedPreview } from "./ordered-preview.js";
 import { BridgeError, type DaemonStatus, type KairosBridge, type LoadMessage } from "../bridge.js";
 import { ControlConnection } from "./control.js";
 import type { OpenConnection } from "./link.js";
@@ -33,8 +34,12 @@ export const CALLABLE_TYPES: ReadonlySet<string> = new Set([
   "agent.activity",
   // KAI-103: core agent settings and the sheets' launch prompt.
   "settings.get", "settings.update", "prompt.record",
+  // KAI-306: a paired phone's own settings (Settings › the device menu).
+  "settings.device.get", "settings.device.update",
+  // KAI-295: Settings › Task cleaner.
+  "cleaner.run", "cleaner.report", "cleaner.decide",
   // KAI-110 lane 3: the project wizard.
-  "project.discover", "project.github_check", "project.setup", "project.choose_path", "project.validate",
+  "project.discover", "project.github_check", "project.setup", "project.choose_path", "project.validate", "project.repositories",
   // KAI-110 lane 1: the development process (Process view).
   "development.get", "development.mutate",
   // KAI-110 lane 5: Import from Focus Queue.
@@ -62,6 +67,8 @@ export const CALLABLE_TYPES: ReadonlySet<string> = new Set([
   "models.list",
   // KAI-190: New Task's Device box.
   "launch.devices",
+  // KAI-191: the chosen cluster node's screens, and the tunnel Open screen uses.
+  "node.status", "node.screen.open", "node.link", "node.accounts",
   // KAI-195: Settings › Updates and its title-bar pill.
   "install.status", "install.drain",
   // KAI-193 L4: Settings › Devices and the title-bar sync pill (M21 section 10).
@@ -79,6 +86,9 @@ export const CALLABLE_TYPES: ReadonlySet<string> = new Set([
   "file.compile_latex",
   // KAI-156 lane D: the task outputs view (list, read, reveal or open).
   "file.outputs.list", "file.outputs.read", "file.outputs.open",
+  // KAI-298: the Project Vault (Review's Vault tab and Vault Manager); mirrors policy.rs.
+  "vault.status", "vault.list", "vault.set", "vault.delete", "vault.reveal", "vault.import_env", "vault.configure",
+  "vault.unlock", "vault.lock", "vault.exec", "vault.request", "vault.dismiss_request", "vault.audit",
 ]);
 
 export type BridgeHost = {
@@ -128,7 +138,7 @@ export function createBridge(host: BridgeHost): HostedBridge {
     ...(host.accounts === undefined ? {} : { accounts: host.accounts }),
     ...(host.notifications === undefined ? {} : { notifications: host.notifications }),
     ...(host.windows === undefined ? {} : { windows: host.windows }),
-    ...(host.preview === undefined ? {} : { preview: host.preview }),
+    ...(host.preview === undefined ? {} : { preview: orderedPreview(host.preview) }),
     ...(host.drops === undefined ? {} : { drops: host.drops }),
     dispose: () => { terminals.stop(); control.close(); listeners.clear(); },
   };

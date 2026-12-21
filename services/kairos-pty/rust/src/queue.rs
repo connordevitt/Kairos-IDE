@@ -91,10 +91,10 @@ impl OutQueue {
             drop(sink);
             done();
         });
-        if spawned.is_err() {
-            if let Ok(mut state) = shared.state.lock() {
-                state.aborted = true;
-            }
+        if spawned.is_err()
+            && let Ok(mut state) = shared.state.lock()
+        {
+            state.aborted = true;
         }
         OutQueue { shared }
     }

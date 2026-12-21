@@ -23,12 +23,13 @@ M12 lets the user reach Kairos from their own phone or laptop over their tailnet
 | `remote_settings` (one row: enabled, HTTPS port, owner-only, keep-awake, CT notice acknowledged) | `kairos.db`, migration `0012-remote-access` | 4.7 |
 | `devices` (label, public JWK, RFC 7638 thumbprint, access, project scope, Tailscale login, last seen, revoked) | Same | 4.7 |
 | `pairing_offers` (SHA-256 of the code, access, scope, expiry, failed tries, state) | Same | 4.7 |
+| `device_settings` (one row per device: its last reported settings, the changes waiting for it, a revision; section 14) | Same, migration `0031-device-settings` | KAI-306 |
 | Challenges (60 s) and tickets (30 s, single use) | `kairosd` memory only; a restart drops them, and the phone asks again | 4.7 |
 | `environment_id` | Derived: a version-8 UUID from SHA-256 of `kairos-remote-environment:` plus the install ID. Stable per install, reveals nothing of the install ID | 4.7 |
 
 No secret is stored. A code exists only in the `device.pair_begin` answer; the database holds its hash. A device row holds only a public key. Event payloads carry neither a key, a code, nor a hash.
 
-**Semantic events** (one per mutation, M5 conventions): `remote.configured` (aggregate `remote`, id `environment_id`), `pairing.opened` and `pairing.closed` (aggregate `pairing_offer`), `device.paired`, `device.updated`, `device.revoked` (aggregate `device`).
+**Semantic events** (one per mutation, M5 conventions): `remote.configured` (aggregate `remote`, id `environment_id`), `pairing.opened` and `pairing.closed` (aggregate `pairing_offer`), `device.paired`, `device.updated`, `device.revoked` (aggregate `device`), and `device.settings_updated` (aggregate `device`; the names of the changed settings, never a value).
 
 ## 3. Code layout
 
@@ -100,9 +101,9 @@ Each request then passes, in order: the device grant is live (else `connection.e
 
 | Level | Rows |
 |---|---|
-| `observe` | `hello`, `remote.whoami`, `project.list`, `task.list`, `task.get`, `agent.get`, `attention.list`, `session.list`, `session.attach`, `terminal.snapshot`, `terminal.ack`, `event.subscribe`, `usage.query`, `library.list` ([M7](m7-library.md) section 5, KAI-115), `file.outputs.list` and `file.outputs.read` (a task's `outputs/` folder, read-only, [M17](m17-files.md) section 8.3, KAI-156 lane D), `settings.get` (a narrowed view: the required core keys plus `sessions.resume_after_restart`; KAI-159), `file.diff` (an agent's changed files and one file's base and work texts, read-only Git; the phone's Review tab, KAI-186), `qchat.get` (a task's Orchestrator chat; the Agent tab's session grid, KAI-186), `models.list` (the provider CLIs' model names and efforts, for New Task's menus; no project data, KAI-242) |
+| `observe` | `hello`, `remote.whoami`, `project.list`, `task.list`, `task.get`, `agent.get`, `attention.list`, `session.list`, `session.attach`, `terminal.snapshot`, `terminal.ack`, `event.subscribe`, `usage.query`, `library.list` ([M7](m7-library.md) section 5, KAI-115), `file.outputs.list` and `file.outputs.read` (a task's `outputs/` folder, read-only, [M17](m17-files.md) section 8.3, KAI-156 lane D), `settings.get` (every setting since KAI-161), `settings.device.report` (the phone's own settings, always for its own record; section 14), `file.diff` (an agent's changed files and one file's base and work texts, read-only Git; the phone's Review tab, KAI-186), `qchat.get` (a task's Orchestrator chat; the Agent tab's session grid, KAI-186), `models.list` (the provider CLIs' model names and efforts, for New Task's menus; no project data, KAI-242) |
 | `respond` | `attention.set` op `acknowledge`, `status.feedback`, `task.create` in a project of the device's scope (KAI-094 lead, 2026-12-02), `prompt.record` for a task in scope (New Task's naming and extraction, KAI-094 round 2) |
-| `operate` | `lease.acquire`, `terminal.input`, `terminal.resize`, `session.create`, `session.resume`, `session.terminate`, `task.update` except a close to `resolved` or `cancelled`, which runs cleanup and stays desktop-only (`E_ACCESS_LEVEL`; KAI-094 lead, 2026-11-30), `settings.update` with `sessions.resume_after_restart` only (any other key is `E_ACCESS_LEVEL`; the maintainer, 2026-12-07, KAI-159) |
+| `operate` | `lease.acquire`, `terminal.input`, `terminal.resize`, `session.create`, `session.resume`, `session.terminate`, `task.update` except a close to `resolved` or `cancelled`, which runs cleanup and stays desktop-only (`E_ACCESS_LEVEL`; KAI-094 lead, 2026-11-30), `settings.update` (any setting; the maintainer, 2026-12-17, KAI-161), `settings.device.get` and `settings.device.update` (any paired device's settings; section 14) |
 | null | Everything else, including every `remote.*` and `device.*` row but `remote.whoami`, `cleanup.*`, `workspace.*`, `repository.configure`, `project.create`, `project.add_repository`, the project wizard's `project.setup`, `project.discover`, `project.github_check`, `project.validate`, `project.choose_path`, `data.*`, `context.read`, `placement.resolve`, `usage.record`, `agent.report` |
 
 Client-bound events a remote reader may receive are `observe`; `remote.state` is null. The registry's parity check refuses a non-null level on any `remote.*` or `device.*` row but `remote.whoami`, and refuses `remote` in a row's `roles`.
@@ -110,7 +111,7 @@ Client-bound events a remote reader may receive are `observe`; `remote.state` is
 **Approve, deny, answer (KAI-094 lead, 2026-11-27).** There is no remote answer operation (`approval.answer`, ECX-030, is for the local CLI only). The `respond` level acknowledges (`attention.set` op `acknowledge`, M20 section 4) and sends status feedback; an approval or question is answered in the agent's terminal by an `operate` device under a writer lease. `attention.set` op `raise` stays hook only and unregistered. A structured approval answer is a follow-up outside KAI-094.
 
 **The phone's screens (KAI-094 lane D round 2, 2026-12-02).** The native app and the PWA read the device's level from `remote.whoami` and hide what it cannot do, leaving one line such as "Needs Operate access: change it under Devices on your Mac." kairosd stays the gate.
-- **Agent view.** Status and the latest summary (activity or completion) with source and age; the agent's open attention with Dismiss (`respond`); the terminal, which opens read-only and never asks for the writer lease by itself. With `operate`: "Send to agent" types the message plus Enter under the writer lease (`lease.acquire` with `takeover: false`, then `terminal.input`; a lease held elsewhere offers Take over), and Take control gives the terminal the keyboard for raw keys.
+- **Agent view.** Status and the latest summary (activity or completion) with source and age; the agent's open attention with Dismiss (`respond`); the terminal, which opens read-only and never asks for the writer lease by itself. With `operate`: "Send to agent" types the message plus Enter under the writer lease (`lease.acquire` with `takeover: false`, then `terminal.input`; a lease held elsewhere offers Take over), and Take control gives the terminal the keyboard for raw keys. The Chat | Terminal switch (KAI-158) shows the desktop's Chat view instead: read-only below `operate`, and it never resizes the PTY; Settings › Appearance › Agent view sets this phone's default. The first line is the screen's own top bar: back, the task's name and the agent's name, and an up arrow. The arrow, or a swipe up on the status block, folds it into a one-line strip, as scrolling the text does; a tap or a swipe down on the strip shows it again.
 - **New task.** The desktop's own New Task sheet (`NewTaskSheet`) for the selected project, the same fields and flow (the maintainer, 2026-12-02). Without a launch it sends `task.create` and `prompt.record` (`respond`); with "Launch an agent now" (`operate`) it sends the placed `session.create` (`placement { project_id, prompt }`, which a scoped device may send for a project in its scope) and saves the typed fields with `task.update`. Below `operate` the launch toggle is replaced by the line saying why.
 - **New agent** (round 3). Each task card offers the desktop's New Agent sheet (`NewAgentSheet`, the same launch form: provider, binary or command, model, effort, "Start the agent with this prompt") to an `operate` device; below it, a card with no agents says why. On the phone the sheets fill the visible area above the keyboard, their pickers stack in one column, and Cancel and Create stay pinned at the bottom.
 - **Access changes** (round 3). A changed grant on the Mac reaches the phone within a second through the 4409 close (section 6, WebSocket); a foreground probe and Settings › Check connection also apply a `remote.whoami` that differs. The check runs on its own short socket (hello `client` name `kairos-ios-check`: three `remote.whoami`, then close, no subscription), so kairosd's log does not show it as a dropped control connection.
@@ -178,6 +179,7 @@ kairos remote rename <device-id> <label>
 |---|---|
 | Registry rows, levels, parity rules, error codes | `packages/ksp/test/remote-contract.test.mjs` |
 | Store: receipts, events, code burn, expiry, revoke, sweep, no code at rest | `services/kairosd/test/remote-store.test.mjs` |
+| A phone's settings record: reports, waiting changes, the later-change rule, access, validation, revoke and sweep (section 14) | `services/kairosd/test/device-settings.test.mjs`; the phone's side in `apps/desktop/test/device-settings-reporter.test.mjs` |
 | Gateway end to end in one kairosd with a fake adapter | `services/kairosd/test/remote-gateway.test.mjs` |
 | Signature vectors and key validation | `services/kairosd/test/remote-signature-vectors.test.mjs` |
 | CLI, including that the code never reaches the journal | `apps/cli/test/remote-commands.test.mjs` |
@@ -190,3 +192,91 @@ Not tested here: a real `tailscale serve` (lane A1's opt-in live test and the le
 - **Real adapter binding.** `loadTailscaleAdapter` imports `@kairos/remote` by name; the lead adds the workspace dependency when lane A1 lands.
 - **Payload.** The `remote-web/` packaging step is the lead's.
 - **Default access** for new pairings is `operate` (the maintainer, 2026-12-07, KAI-159; it was `respond`): the desktop's Pair a device window starts on Operate and `kairos remote pair` defaults to it. Existing devices keep their level. Starting agents from a phone is decided (KAI-094 lead, 2026-12-02): `session.create` stays `operate`, and the phone's New task offers it to `operate` devices.
+
+## 13. Cluster nodes over SSH (KAI-191)
+
+A **node** is a computer Kairos reaches only over SSH. It usually sits behind a tailnet desktop, its **gateway**, and has no internet of its own. Unless the user installs Kairos on it and links it (**A Kairos on the node**, below), it is neither a remote device (sections 3 to 5) nor a peer (M21). The maintainer, 2026-12-17.
+
+**Finding nodes.** Kairos reads the `Host` aliases in `~/.ssh/config` and asks `ssh -G <alias>` what each one means. An alias whose `ProxyJump` leads to a tailnet desktop is a node behind it. An alias whose `HostName` is that desktop is the desktop itself, unless another alias only uses it as a jump. Patterns (`*`, `?`, `!`) are skipped. Nothing is written to the SSH config, so adding a node means adding a `Host` there. `launch.devices` lists them as `nodes` under their desktop.
+
+**SSH.** Every call is `/usr/bin/ssh` with `BatchMode=yes` (it never asks for a password), the alias as one argument that cannot start with a dash, and one shared connection per node (`ControlMaster`), so a reading costs no new handshake. Kairos stores no key and no password. It does exactly what the user's own `ssh <alias>` may do. Every request that reaches a node (`node.status`, `node.screen.open`, `capacity.get { node }`, a launch) names a `Host` from the SSH config, so no request can make this Mac dial any other address. Each call leads its own process group, so killing it also ends the `ssh` it started for the gateway, and nothing outlives kairosd's stop.
+
+**Launching.** `provider_options.node` names the node. It is kept with the launch, so a resume or a Relaunch uses it again; a relaunch that names another node replaces it, and `node: null` launches with none. The node must be a `Host` in the SSH config when the launch starts, or it is refused before anything runs. New Task and New Agent list the nodes indented under their gateway, and one line under the box says where the work runs. `kairos session create` and `kairos schedule add` take `--node`.
+
+| Launch | Runs on | How it uses the node |
+|---|---|---|
+| An agent (Claude, Codex and others) | This Mac: it needs the internet and the user's sign-ins | `KAIROS_NODE` is set, and its brief says to run builds, test suites and VMs with `kairos node run` |
+| A terminal (provider `generic`) | The node, through `ssh -tt` | The shell or command itself runs there |
+
+**A Kairos on the node.** A node can run a Kairos of its own, which keeps its sessions when the connection or the user's Mac goes away. `kairos node link <n>` joins it to the user's Macs over SSH ([M21](m21-multi-host-sync.md) section 6.2). `launch.devices` then gives the node a `link` with its state, and `launch_reason` when a launch cannot run there. While it is null, New Task and New Agent send the launch to the node's Kairos (`owner.request`, M21 section 8), and the sheet says that the agent runs there. Otherwise the table above applies, and the sheet adds why. Agents there need that computer's internet, its web proxy if it uses one (M13 section 6.1), and their own sign-ins there (below).
+
+**Jobs.** `kairos node run [--node <n>] [--name <job>] -- <command>` starts a job, follows its output and exits with its exit code. The job survives a lost connection. `node jobs`, `log`, `cancel`, `push` and `pull` complete it. If the node has a job folder that its owner set up, `kairos node configure <n> --queue <dir>` makes Kairos use it, so that owner's limits hold. Otherwise jobs run from `~/.kairos-node/jobs/`. A job is handed to the queue under a temporary name and then renamed, so the owner's runner never reads half a job. `cancel` only removes a waiting job or ends a job Kairos started.
+
+**Load.** `capacity.get { node }` answers the node's CPU, memory and swap in the same shape as this Mac's. The capacity panel shows the node chosen in the sheet, with its name. One SSH session streams samples while the panel shows, and ends 10 seconds after the last request, so the default app still sends nothing. A node that does not finish the SSH handshake in 5 seconds reads as unreachable (`E_NODE_UNREACHABLE`), and that answer is reused for 10 seconds, so a polling panel does not reconnect every 2 seconds. `live_agent_count` is the number of Kairos jobs running there. macOS samples come from `iostat`, `vm_stat` and `sysctl`, Linux ones from `/proc`.
+
+**Screens.** `node.status` lists what can be shown: the node's Screen Sharing, and any virtual machine whose VNC port listens on the node's loopback. A port counts only when it greets as VNC, and only this account's servers are listed. A VM desktop that `node-desktop.sh` set up counts while its port listens, and Kairos never connects to it to check: TigerVNC counts every connection that does not log in toward blocking the address (5 by default), and every tunnel connection arrives from the same loopback address, so checks would lock the user out. `node.screen.open` listens on a free loopback port here and pipes each connection through `ssh -W` to that port on the node's loopback, so nothing listens on the node or the network and an unused screen closes after 10 minutes. The app opens `vnc://127.0.0.1:<port>` in Screen Sharing; the desktop shell opens no other `vnc://` address. A VM's VNC server listens on loopback only and has a password, because other people may use the node. The password stays in `~/.kairos-node/screens/<port>.password` on the node; the screen's note names the command that shows it, and Screen Sharing can remember it after the first time. `scripts/node-vm/node-desktop.sh start <vm>`, run on the node as a job, starts a Lima VM and gives it such a desktop (`guest-desktop.sh`). Kairos never changes the node's sharing settings. When Screen Sharing refuses the account, the node's owner has to allow it.
+
+**In the app.** New Task and New Agent list each desktop's nodes under it in the Device box, say under the box where the work runs, show the chosen node's load in the capacity panel under its name, and list its screens with an **Open screen** button each ([M16](m16-sidebar-tracker.md) New task row and section 13.1a).
+
+**Agent CLI sign-ins (KAI-306).** Kairos shows which agent CLIs a node has and whether each is signed in, and starts a sign-in there that the user completes. The list is closed: Codex, Claude Code, Kimi Code, GitHub Copilot and Antigravity.
+
+`node.accounts { node, provider? }` runs one SSH command, on request only, and answers per CLI:
+
+| State | Meaning |
+|---|---|
+| `signed_in`, `signed_out` | The CLI's own status check says so |
+| `setup_unfinished` | Antigravity is signed in, but its first-run questions are open |
+| `not_installed` | The CLI is not on the node's PATH or in the folders its installer uses |
+| `unknown` | Could not check. `reason` is one of Kairos's own sentences: the keychain is locked, no internet, too slow, or a failed check |
+
+- **One set of scripts.** `packages/domain/src/provider-scripts.json` holds the status and login scripts and `provider-accounts.ts` holds the rules that read them. The Mac's own sign-in (`accounts.rs`, the walkthrough and Settings) and the node use the same files.
+- **Only markers leave the node.** The script there cuts each CLI's output down to fixed fragments such as `"loggedIn": true`, and kairosd checks them again. No account, email, token, code or raw output crosses SSH, so none can reach a response or a log.
+- **Environment.** A plain SSH command may lack what the node's owner set up for jobs. The check starts the login shell, adds the installers' folders (`~/.local/bin`, `~/.kimi-code/bin`, Homebrew) to the end of PATH, and uses the node's proxy only when the profile sets none. `kairos node configure <n> --proxy http://<host>:<port>` stores that proxy in `nodes.json` on this Mac. A proxy with a user name or password is refused.
+- **Who may use it.** `node.accounts` is for this Mac's own app and CLI (`remote_access: null`, no hook or report token). Starting a sign-in is not a KSP request at all, so a phone or a peer has nothing to call. `kairos node sign-in` also refuses an agent's shell and anything that is not a terminal.
+- **The login.** It runs in an interactive SSH connection of its own (`ssh -tt`, not the shared one) in the user's terminal window. Kairos never reads or records that screen, because it can show codes. The window first says that the sign-in is stored on the node, where its administrator could use it, and stops to say so if the node cannot reach the login's site. Afterwards Kairos runs only the status check again.
+
+No login needs a browser or a forwarded port on the node (from each CLI's own help, documentation and changelog, 2026-12-18):
+
+| CLI | Command on the node | What the user does | Where the CLI keeps it |
+|---|---|---|---|
+| Antigravity | `agy login --no-browser` | Opens the link on any computer, pastes the code back | The keychain, or a 0600 file under `~/.gemini/antigravity-cli/` when there is no usable keychain or over SSH |
+| Claude Code | `claude auth login` | Opens the link, pastes the code back | The keychain, or `~/.claude/.credentials.json` (0600) when the keychain refuses |
+| Codex | `codex login --device-auth` | Opens the link, types the code there. Device codes must be on in ChatGPT's security settings | The keychain or `~/.codex/auth.json` |
+| GitHub Copilot | `copilot login --device-code` | Opens the link, types the code there | The keychain; without one it asks before it writes `~/.copilot/config.json` |
+| Kimi Code | `kimi login` | Opens the link, confirms the code | Not documented |
+
+A locked login keychain is the known limit. SSH cannot unlock it, so a CLI that stored its sign-in there in a desktop session can read as `unknown` over SSH, and an SSH session and a desktop session on one node can give different answers.
+
+**Tasks by device (KAI-307).** The task map's **Devices** view, beside Tree, Board and Grid, has one column for this Mac, each other Mac in the peer set, and each launchable node, with the tasks whose agents work there. `AgentView.node` names the node of the agent's latest launch, so a node's agent counts as the node's although it runs on this Mac. Another Mac's agent counts as that Mac's: its node is not mirrored.
+
+**Why not a Tailscale route.** A machine shared from another tailnet does not pass on its subnets, so a route needs an invitation into that tailnet. A Tailscale client inside a VM would join an isolated network to the user's tailnet, which is its owner's decision.
+
+## 14. A device's own settings (KAI-306)
+
+The menu at the top of Settings on the desktop chooses whose settings are on screen: this Mac, a paired phone, another Mac in the peer set ([M21](m21-multi-host-sync.md) section 8), or a cluster node. The maintainer, 2026-12-18.
+
+**What is the phone's own.** Most of the phone's Settings screen changes the Mac's settings through `settings.update`. These are the phone's own, kept in its storage:
+
+| Setting | Value |
+|---|---|
+| `terminal.line_breaks` | `wrap` or `mac` |
+| `terminal.text_size` | 11 to 17 |
+| `terminal.gpu` | on or off |
+| `appearance.separate` | on: the phone keeps its own look. Off: it follows the Mac's |
+| `appearance.*` (12 settings) | The same values as the Mac's settings of those names. The phone's own only while `appearance.separate` is on |
+
+This is a closed list with one validator per setting (`packages/domain/src/device-settings.ts`), used by `kairosd`, the phone and the desktop. Nothing else in the phone's storage is read or sent.
+
+**The record.** `kairosd` keeps one row per device, created by the phone's first report. Revoking the device, or the idle sweep, deletes it.
+
+1. The phone sends `settings.device.report` on every connection and after each change made on it: its values, and how long ago it changed each setting it has not reported yet. A change made offline stays marked until a report succeeds. Nothing is sent while the link is down: a report held until the link returns would carry ages that are too short.
+2. `settings.device.update` from the desktop stores the change as waiting. `settings.device.changed` with cause `update` tells that phone, which reports again.
+3. The report's answer carries every change still waiting. The phone checks each one, applies it, and reports once more with `applied_revision`, which ends the wait.
+
+An offline phone takes the same path: step 3 happens on its next connection. Until then `settings.device.get` answers the last reported `values` and the `pending` changes side by side, so the desktop never shows a change as applied when it is not.
+
+**When both sides changed a setting while apart,** the later change wins, one setting at a time. The phone sends an age, not a time, so its clock setting does not matter. A tie goes to the Mac. A waiting `appearance.*` change is dropped when the phone reports that it follows the Mac again.
+
+**Access.** A phone reports only its own record, at `observe` and up; the row takes no device ID. Reading or changing another device's record needs `operate`, as `settings.update` does. The event goes to that phone, the desktop and the CLI, never to another phone. Receipts and events hold setting names, never values.
+
+**In the app.** `apps/desktop/src/renderer/settings/device/`. A phone's page has its own settings as controls and names what it shares with the Mac. A phone whose app has not reported gets "Update the Kairos app", with no controls. The line under the header always says whose settings are shown, and Settings always opens on this Mac. "Saved" shows only when nothing is still being saved. A save that fails after you choose another device or leave Settings is reported over whatever page is open, with the device's name. A cluster node has no settings of its own: its page says that its agents use this Mac's.

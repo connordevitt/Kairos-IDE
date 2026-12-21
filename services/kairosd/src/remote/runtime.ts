@@ -24,3 +24,5 @@ export { PeerDiscovery } from "./peer/discovery.js";
 export { GithubIdentity, ghGithubSource } from "./peer/github.js";
 export { PeerService } from "./peer/service.js";
 export { PEER_STORE_MODULE, PeerStore } from "./peer/store.js";
+export { PeerSocket } from "./peer/socket.js";
+export { LentGithub } from "./peer/link-setup.js";

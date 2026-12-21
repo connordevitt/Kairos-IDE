@@ -98,7 +98,7 @@ test("an older kairosd shows a note and stops; a lost connection keeps retrying"
 
 test("the panel words FQ's headline, meters, facts, trend, scheduled link, and tip", () => {
   const read = parseCapacity({ ...BODY, swap_used_bytes: 5_200_000_000 }, 2_500_000);
-  const state = { snapshot: read.snapshot, trend: read.trend, advice: { readiness: "strained", agentBudget: 0, tips: ["Saturated right now. Wait, or schedule the launch for later.", "B"] }, tipIndex: 2, note: null };
+  const state = { snapshot: read.snapshot, trend: read.trend, advice: { readiness: "strained", agentBudget: 0, tips: ["Saturated. Wait, or schedule for later.", "B"] }, tipIndex: 2, note: null };
   const html = renderToStaticMarkup(createElement(CapacityPanelView, { state, scheduledCount: 2, onOpenSchedule() {} }));
   assert.match(html, /aria-label="Machine capacity estimate"/);
   assert.match(html, /class="capacity-dot readiness-strained"/);
@@ -112,8 +112,8 @@ test("the panel words FQ's headline, meters, facts, trend, scheduled link, and t
   assert.match(html, /~2\.5M tokens · 5h/);
   assert.match(html, /2 live/);
   assert.match(html, /swap 5\.2 GB/);
-  assert.equal(currentTip(state), "Saturated right now. Wait, or schedule the launch for later.");
-  assert.match(html, /<p class="capacity-tip">Saturated right now/);
+  assert.equal(currentTip(state), "Saturated. Wait, or schedule for later.");
+  assert.match(html, /<p class="capacity-tip" title="Saturated\. Wait, or schedule for later\.">Saturated\. Wait/);
   const loading = renderToStaticMarkup(createElement(CapacityPanelView, { state: { snapshot: null, trend: "steady", advice: null, tipIndex: 0, note: null } }));
   assert.match(loading, /Reading machine load…/);
 });

@@ -133,12 +133,15 @@ export const TABLE_CLASSES: Readonly<Record<string, SyncClass>> = {
   command_receipts: "local",
   events: "local",
   devices: "local",
+  device_settings: "local",
   pairing_offers: "local",
   remote_settings: "local",
   user_prompts: "local",
   schema_migrations: "local",
   sqlite_sequence: "local",
   workspace_assignments: "local",
+  // KAI-327: a folder on this machine; another Mac uses its managed project folder
+  project_folders: "local",
   schedule_runs: "local",
   report_schedules: "local",
   // rebuilt from the synced files on each host
@@ -185,11 +188,16 @@ export const MIRROR_TABLES: readonly string[] = SYNC_TABLES.flatMap((s) => (s.mi
 export function captureSpecs(specs: readonly (SyncTableSpec & { projectSql?: string | null; fieldSql?: Record<string, string>; subscribes?: boolean })[] = SYNC_TABLES): CaptureSpec[] {
   return specs
     .filter((s) => s.class === "shared" || s.class === "owned")
+    .map((s) => {
+      // L7 bug B: without its columns a row would travel empty and park on every other host.
+      if (s.fields === undefined) throw new Error(`sync: ${s.table} names no columns to sync`);
+      return s as typeof s & { fields: string[] };
+    })
     .map((s) => ({
       table: s.table,
       class: s.class as "shared" | "owned",
       primaryKey: [...s.primaryKey],
-      fields: [...(s.fields ?? [])],
+      fields: [...s.fields],
       projectSql: s.projectSql ?? null,
       ...(s.fieldSql === undefined ? {} : { fieldSql: { ...s.fieldSql } }),
       ...(s.subscribes === true ? { subscribes: true } : {}),

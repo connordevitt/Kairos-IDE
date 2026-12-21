@@ -431,6 +431,22 @@ test("KAI-166: sessions.idle_suspend_minutes is off by default, takes whole minu
   }
 });
 
+test("KAI-178: sessions.max_agents is Auto by default, takes whole numbers from 1 to 400, and null goes back to Auto", async () => {
+  const { settingProblem, updateCoreSettings, readCoreSettings, SETTING_DEFAULTS } = await dist("core-agents/settings.js");
+  assert.equal(SETTING_DEFAULTS["sessions.max_agents"], null);
+  for (const ok of [1, 96, 400, null]) assert.equal(settingProblem("sessions.max_agents", ok), null, JSON.stringify(ok));
+  for (const bad of [0, -5, 401, 1.5, "96", true]) assert.match(settingProblem("sessions.max_agents", bad), /whole number from 1 to 400, or null/, JSON.stringify(bad));
+  const dir = mkdtempSync(join(tmpdir(), "kai178-max-"));
+  try {
+    assert.equal(updateCoreSettings(dir, { "sessions.max_agents": 120 })["sessions.max_agents"], 120);
+    assert.equal(updateCoreSettings(dir, { "sessions.max_agents": null })["sessions.max_agents"], null);
+    writeFileSync(join(dir, "settings.json"), JSON.stringify({ "sessions.max_agents": 4000 }));
+    assert.equal(readCoreSettings(dir)["sessions.max_agents"], null, "a bad stored value reads as Auto");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("multibyte launch and capped native copies produce one capture in either arrival order",async t=>{
  const {StringDecoder}=await import('node:string_decoder');
  for(const nativeFirst of [false,true]){

@@ -1,4 +1,5 @@
 // kairos-pty, portable-pty candidate (M2, KAI-019). Exit codes follow M2 section 3.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 mod config;
 #[cfg(unix)]
 mod fdlimit;
@@ -6,9 +7,9 @@ mod frame;
 mod host;
 mod keeper;
 mod limits;
-mod log;
 #[cfg(windows)]
 mod listen_windows;
+mod log;
 mod model;
 mod msg;
 mod net;
@@ -50,11 +51,11 @@ fn block_stop_signals() -> libc::sigset_t {
     // the mask is set before any other thread exists.
     unsafe {
         let mut set: libc::sigset_t = std::mem::zeroed();
-        libc::sigemptyset(&mut set);
+        libc::sigemptyset(&raw mut set);
         for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
-            libc::sigaddset(&mut set, signal);
+            libc::sigaddset(&raw mut set, signal);
         }
-        libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+        libc::pthread_sigmask(libc::SIG_BLOCK, &raw const set, std::ptr::null_mut());
         set
     }
 }
@@ -65,7 +66,7 @@ fn wait_stop_signals(set: libc::sigset_t, tx: msg::Tx) {
         loop {
             let mut signal: libc::c_int = 0;
             // SAFETY: `set` is a valid sigset and `signal` a valid out pointer.
-            if unsafe { libc::sigwait(&set, &mut signal) } != 0 {
+            if unsafe { libc::sigwait(&raw const set, &raw mut signal) } != 0 {
                 continue;
             }
             let name = match signal {

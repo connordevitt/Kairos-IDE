@@ -1,0 +1,1705 @@
+<!DOCTYPE html>
+<!--
+  KAI-298 Lane 4 (vault-prototype): Project Review + right-hand QChat App Assistant/Orchestrator + central plan +
+  Project Vault, as one self-contained page for Kairos's Prototype Canvas (preview://localhost).
+
+  Editing map: each data-section names the live renderer surface an edit applies to.
+    app-toolbar          shell/ShellToolbar.tsx + the .wb-segmented mode switcher (app.css)
+    qchat-app-assistant  qchat/QChatPanel.tsx (.qchat.assistant), shown on the right-hand side in Project Review
+    project-review-tabs  review/BranchPanel.tsx, review/ChangesPanel.tsx, the Docs list, and the Vault tab (renderer/vault/, Lane 3)
+    center-pane          the document tabs: plan.md in the Markdown live preview, and the Vault Manager (renderer/vault/, Lane 3)
+    vault-*              the Vault Manager's sub-tabs: entries, import, security, audit
+  Colors, type, and radii come only from the --fq-* tokens (theme/tokens.css), so a token edit
+  maps one-to-one. The default state is static markup with stable ids; the script only adds
+  behavior, so Canvas selectors keep resolving after a reload.
+
+  Every value on this page is an obviously fake demo string. No real or realistic credential
+  shape appears anywhere (checked with packages/library scanSecrets: 0 findings).
+-->
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kairos · Project Review · Vault (KAI-298 prototype)</title>
+<style>
+/* ---- Tokens: copied from apps/desktop/src/renderer/theme/tokens.css (dark + forced light) ---- */
+:root {
+  color-scheme: dark;
+  --fq-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  --fq-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --fq-font-size: 13px;
+  --fq-radius: 10px;
+  --fq-radius-sm: 6px;
+  --fq-radius-card: 16px;
+  --fq-radius-pill: 999px;
+  --fq-bg: #141816;
+  --fq-chrome: rgba(24, 29, 27, 0.92);
+  --fq-sidebar-bg: #191e1c;
+  --fq-surface: #1f2422;
+  --fq-surface-2: #2a302d;
+  --fq-surface-hover: #333a37;
+  --fq-surface-sunken: #171b19;
+  --fq-border: rgba(255, 255, 255, 0.09);
+  --fq-border-strong: rgba(255, 255, 255, 0.16);
+  --fq-text: #f2f5f3;
+  --fq-text-muted: #9ea8a3;
+  --fq-text-faint: #6b7570;
+  --fq-accent: #0a84ff;
+  --fq-accent-text: #4aa3ff;
+  --fq-accent-soft: rgba(10, 132, 255, 0.18);
+  --fq-on-accent: #ffffff;
+  --fq-success: #30d158;
+  --fq-warning: #ff9f0a;
+  --fq-warning-soft: rgba(255, 159, 10, 0.16);
+  --fq-danger: #ff453a;
+  --fq-danger-soft: rgba(255, 69, 58, 0.16);
+  --fq-agent-working: #4aa3ff;
+  --fq-agent-working-soft: rgba(10, 132, 255, 0.18);
+  --fq-agent-needs-you: #ff9f0a;
+  --fq-agent-needs-you-soft: rgba(255, 159, 10, 0.16);
+  --fq-agent-review: #30d158;
+  --fq-agent-review-soft: rgba(48, 209, 88, 0.16);
+  --fq-agent-idle: #9ea8a3;
+  --fq-agent-idle-soft: rgba(158, 168, 163, 0.14);
+  --fq-agent-error: #ff453a;
+  --fq-agent-error-soft: rgba(255, 69, 58, 0.16);
+  --fq-status-backlog: #cfd6d2;
+  --fq-status-in-progress: #4aa3ff;
+  --fq-status-qa: #bf5af2;
+  --fq-status-resolved: #30d158;
+  --fq-status-cancelled: #8a948f;
+  --fq-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  --fq-overlay: rgba(0, 0, 0, 0.45);
+  --fq-focus-ring: 0 0 0 3px rgba(10, 132, 255, 0.45);
+  /* Prototype layout tokens (map to the workbench column widths). */
+  --proto-qchat-width: 340px;
+  --proto-review-width: 312px;
+  --proto-toolbar-height: 38px;
+  --proto-statusbar-height: 24px;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --fq-bg: #eef2f0;
+  --fq-chrome: rgba(244, 247, 245, 0.92);
+  --fq-sidebar-bg: #e6ebe8;
+  --fq-surface: #ffffff;
+  --fq-surface-2: #e7ece9;
+  --fq-surface-hover: #dde4e0;
+  --fq-surface-sunken: #f3f6f4;
+  --fq-border: rgba(0, 0, 0, 0.1);
+  --fq-border-strong: rgba(0, 0, 0, 0.18);
+  --fq-text: #1b201d;
+  --fq-text-muted: #67716c;
+  --fq-text-faint: #9da7a2;
+  --fq-accent: #007aff;
+  --fq-accent-text: #0066d6;
+  --fq-accent-soft: rgba(0, 122, 255, 0.12);
+  --fq-success: #248a3d;
+  --fq-warning: #c75f00;
+  --fq-warning-soft: rgba(255, 149, 0, 0.14);
+  --fq-danger: #d70015;
+  --fq-danger-soft: rgba(255, 59, 48, 0.12);
+  --fq-agent-working: #0066d6;
+  --fq-agent-working-soft: rgba(0, 122, 255, 0.12);
+  --fq-agent-needs-you: #c75f00;
+  --fq-agent-needs-you-soft: rgba(255, 149, 0, 0.14);
+  --fq-agent-review: #248a3d;
+  --fq-agent-review-soft: rgba(52, 199, 89, 0.14);
+  --fq-agent-idle: #67716c;
+  --fq-agent-idle-soft: rgba(103, 113, 108, 0.12);
+  --fq-agent-error: #d70015;
+  --fq-agent-error-soft: rgba(255, 59, 48, 0.12);
+  --fq-status-backlog: #38403c;
+  --fq-status-in-progress: #0066d6;
+  --fq-status-qa: #8944ab;
+  --fq-status-resolved: #248a3d;
+  --fq-status-cancelled: #8a948f;
+  --fq-shadow: 0 10px 30px rgba(0, 0, 0, 0.16);
+  --fq-overlay: rgba(0, 0, 0, 0.25);
+  --fq-focus-ring: 0 0 0 3px rgba(0, 122, 255, 0.35);
+}
+.tone-working { --fq-agent-tone: var(--fq-agent-working); --fq-agent-tone-soft: var(--fq-agent-working-soft); }
+.tone-needs-you { --fq-agent-tone: var(--fq-agent-needs-you); --fq-agent-tone-soft: var(--fq-agent-needs-you-soft); }
+.tone-review { --fq-agent-tone: var(--fq-agent-review); --fq-agent-tone-soft: var(--fq-agent-review-soft); }
+.tone-idle { --fq-agent-tone: var(--fq-agent-idle); --fq-agent-tone-soft: var(--fq-agent-idle-soft); }
+.tone-error { --fq-agent-tone: var(--fq-agent-error); --fq-agent-tone-soft: var(--fq-agent-error-soft); }
+
+/* ---- Base ---- */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--fq-bg); color: var(--fq-text); font-family: var(--fq-font); font-size: var(--fq-font-size); -webkit-font-smoothing: antialiased; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: default; }
+.mono { font-family: var(--fq-mono); }
+.spacer { flex: 1; }
+.fq-icon { width: 14px; height: 14px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.fq-link { padding: 0; border: none; background: none; color: var(--fq-accent-text); font-size: inherit; cursor: pointer; }
+.fq-link:hover { text-decoration: underline; }
+:focus-visible { outline: none; box-shadow: var(--fq-focus-ring); }
+[hidden] { display: none !important; }
+
+/* ---- Window ---- */
+.proto-app { display: grid; grid-template-rows: var(--proto-toolbar-height) 1fr var(--proto-statusbar-height); height: 100vh; min-height: 640px; min-width: 1040px; overflow: hidden; }
+.proto-body { display: grid; grid-template-columns: var(--proto-review-width) minmax(0, 1fr) var(--proto-qchat-width); min-height: 0; }
+
+/* ---- Toolbar (ShellToolbar) ---- */
+.shell-toolbar { display: flex; align-items: center; gap: 8px; height: var(--proto-toolbar-height); padding: 0 10px 0 78px; background: var(--fq-chrome); border-bottom: 1px solid var(--fq-border); position: relative; }
+.traffic-lights { position: absolute; left: 12px; top: 13px; display: flex; gap: 8px; }
+.traffic-lights span { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
+.traffic-lights span:nth-child(2) { background: #febc2e; }
+.traffic-lights span:nth-child(3) { background: #28c840; }
+.shell-toolbar .title { font-weight: 650; font-size: 13px; white-space: nowrap; }
+.shell-toolbar button.chrome { display: inline-flex; align-items: center; gap: 5px; background: transparent; border: 1px solid transparent; border-radius: var(--fq-radius-sm); color: var(--fq-text-muted); padding: 2px 8px; height: 26px; font-size: 12px; white-space: nowrap; }
+.shell-toolbar button.chrome:hover { background: var(--fq-surface-hover); color: var(--fq-text); }
+.shell-toolbar button.chrome[aria-pressed="true"] { color: var(--fq-accent-text); }
+.shell-toolbar button.chrome.icon { width: 30px; padding: 0; justify-content: center; }
+.scope-pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border: 1px solid var(--fq-border); border-radius: var(--fq-radius-pill); background: var(--fq-surface); color: var(--fq-text); font-size: 12px; white-space: nowrap; }
+.scope-pill .scope-label { color: var(--fq-text-muted); }
+.scope-pill .scope-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--fq-success); }
+.wb-mode-switcher { display: inline-flex; align-items: center; gap: 6px; }
+.wb-segmented { display: inline-flex; border: 1px solid var(--fq-border); border-radius: var(--fq-radius-sm); background: var(--fq-surface-2); padding: 1px; }
+.wb-segmented button { border: none; background: transparent; color: var(--fq-text-muted); border-radius: calc(var(--fq-radius-sm) - 1px); padding: 2px 12px; font-size: 12px; white-space: nowrap; }
+.wb-segmented button:hover { color: var(--fq-text); }
+.wb-segmented button[aria-pressed="true"] { background: var(--fq-surface-hover); color: var(--fq-text); box-shadow: 0 0 0 1px var(--fq-border); }
+.toolbar-vault-chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: var(--fq-radius-pill); background: var(--fq-agent-review-soft); color: var(--fq-agent-review); font-size: 11.5px; font-weight: 600; border: none; white-space: nowrap; }
+.toolbar-vault-chip.locked { background: var(--fq-warning-soft); color: var(--fq-warning); }
+
+/* ---- Columns ---- */
+.proto-column { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--fq-border); }
+.proto-column-head { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-bottom: 1px solid var(--fq-border); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--fq-text-muted); flex-shrink: 0; }
+
+/* ---- QChat (qchat.css, docked right in Project Review) ---- */
+.qchat-column { background: var(--fq-sidebar-bg); border-right: none; border-left: 1px solid var(--fq-border); }
+.qchat { display: flex; flex-direction: column; min-height: 0; flex: 1; gap: 6px; padding: 8px; font-size: 12.5px; }
+.qchat-modes { display: flex; gap: 2px; padding: 2px; flex-shrink: 0; border-radius: var(--fq-radius-sm); border: 1px solid var(--fq-border); background: var(--fq-surface); }
+.qchat-mode { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 24px; padding: 0 8px; border: none; border-radius: 5px; background: transparent; color: var(--fq-text-muted); font-size: 11.5px; font-weight: 500; white-space: nowrap; }
+.qchat-mode:hover:not(.on) { background: var(--fq-surface-hover); color: var(--fq-text); }
+.qchat-mode.on { background: var(--fq-accent-soft); color: var(--fq-accent-text); font-weight: 600; }
+.qchat-mode-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--fq-accent); flex-shrink: 0; }
+.qchat-mode-badge { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--fq-warning); color: #1c1c1e; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
+.qchat-scope { color: var(--fq-text-faint); font-size: 11px; flex-shrink: 0; }
+.qchat-tabs { display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: none; flex-shrink: 0; }
+.qchat-tab { display: flex; align-items: center; flex-shrink: 0; max-width: 160px; border-radius: var(--fq-radius-sm); background: var(--fq-surface-2); color: var(--fq-text-muted); border: 1px solid transparent; }
+.qchat-tab.on { background: var(--fq-accent-soft); color: var(--fq-accent-text); border-color: color-mix(in srgb, var(--fq-accent) 45%, transparent); }
+.qchat-tab-pick { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 3px 8px; background: none; border: none; color: inherit; font-size: 11.5px; font-weight: 500; }
+.qchat-tab-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qchat-tab-add { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; flex-shrink: 0; background: none; border: none; border-radius: 4px; color: var(--fq-text-muted); }
+.qchat-tab-add:hover { background: var(--fq-surface-hover); color: var(--fq-text); }
+.qchat-settings { display: flex; align-items: center; gap: 7px; flex-shrink: 0; min-width: 0; padding: 4px 8px; border-radius: 10px; border: 1px solid var(--fq-border); background: var(--fq-surface); }
+.qchat-menu { display: inline-flex; align-items: center; gap: 3px; min-width: 0; padding: 2px 3px; margin: 0 -3px; border: none; border-radius: 4px; background: none; color: var(--fq-text); font-size: 11.5px; white-space: nowrap; }
+.qchat-menu:hover { background: var(--fq-surface-hover); }
+.qchat-menu .fq-icon { width: 10px; height: 10px; color: var(--fq-text-muted); }
+.qchat-clear { flex-shrink: 0; padding: 2px 3px; border: none; border-radius: 4px; background: none; color: var(--fq-text-muted); font-size: 11.5px; white-space: nowrap; }
+.qchat-clear:hover { color: var(--fq-text); background: var(--fq-surface-hover); }
+.qchat-transcript { flex: 1; min-height: 80px; overflow-y: auto; border-radius: var(--fq-radius); border: 1px solid var(--fq-border); background: var(--fq-surface); }
+.qchat-msg { padding: 8px 10px 9px; border-bottom: 1px solid var(--fq-border); }
+.qchat-msg.agent { background: var(--fq-surface); }
+.qchat-msg.user { background: var(--fq-surface-2); }
+.qchat-msg.watch { background: color-mix(in srgb, var(--fq-accent) 6%, var(--fq-surface)); box-shadow: inset 3px 0 0 var(--fq-accent); }
+.qchat-msg.watch .qchat-msg-label { color: var(--fq-accent-text); }
+.qchat-msg.watch .qchat-md { color: var(--fq-text-muted); font-size: 12px; }
+.qchat-msg.guard { box-shadow: inset 3px 0 0 var(--fq-warning); }
+.qchat-msg-head { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
+.qchat-msg-label { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 600; letter-spacing: 0.04em; color: var(--fq-text-muted); }
+.qchat-msg-label .fq-icon { width: 11px; height: 11px; }
+.qchat-msg.user .qchat-msg-label { color: var(--fq-accent-text); }
+.qchat-md { font-size: 12.5px; line-height: 1.5; }
+.qchat-md p { margin: 0.35em 0; }
+.qchat-md > :first-child { margin-top: 0; }
+.qchat-md > :last-child { margin-bottom: 0; }
+.qchat-md ul { margin: 0.35em 0; padding-left: 18px; }
+.qchat-md code { padding: 0 4px; border-radius: 4px; background: var(--fq-surface-2); font-family: var(--fq-mono); font-size: 11.5px; }
+.qchat-md pre { margin: 6px 0; padding: 7px 9px; border-radius: var(--fq-radius-sm); background: var(--fq-surface-sunken); border: 1px solid var(--fq-border); font: 11px/1.45 var(--fq-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.qchat-chip-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.qchat-chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border: 1px solid var(--fq-border); border-radius: 11px; background: var(--fq-surface); color: var(--fq-text); font-size: 11px; }
+.qchat-chip:hover { background: var(--fq-surface-hover); }
+.qchat-chip.accent { border-color: color-mix(in srgb, var(--fq-accent) 45%, var(--fq-border)); color: var(--fq-accent-text); }
+.qchat-progress { display: flex; align-items: center; gap: 7px; padding: 9px 10px; color: var(--fq-text-muted); font-size: 12px; }
+.qchat-spinner { width: 9px; height: 9px; flex-shrink: 0; border-radius: 50%; border: 1.5px solid var(--fq-border-strong); border-top-color: var(--fq-accent); animation: qchat-spin 0.8s linear infinite; }
+@keyframes qchat-spin { to { transform: rotate(360deg); } }
+.qchat-composer { display: flex; align-items: flex-end; gap: 6px; flex-shrink: 0; padding: 6px 6px 6px 10px; border-radius: 14px; border: 1px solid var(--fq-border); background: var(--fq-surface); }
+.qchat-composer:focus-within { border-color: var(--fq-accent); box-shadow: 0 0 0 1px var(--fq-accent); }
+.qchat-input { flex: 1; min-height: 20px; max-height: 120px; resize: none; border: none; outline: none; background: transparent; font-size: 12.5px; line-height: 1.45; padding: 2px 0; }
+.qchat-input:focus-visible { box-shadow: none; }
+.qchat-send { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; flex-shrink: 0; border: none; border-radius: 50%; background: var(--fq-accent); color: var(--fq-on-accent); }
+.qchat-send:disabled { opacity: 0.4; }
+.qchat-hint { flex-shrink: 0; padding: 0 4px; color: var(--fq-text-faint); font-size: 10.5px; display: flex; align-items: center; gap: 5px; }
+.qchat-hint .fq-icon { width: 11px; height: 11px; }
+
+/* ---- Project Review tab group (review.css) ---- */
+.review-column { background: var(--fq-bg); }
+.review-tabs { display: flex; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--fq-border); flex-shrink: 0; }
+.review-tab { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 24px; padding: 0 6px; border: none; border-radius: var(--fq-radius-sm); background: transparent; color: var(--fq-text-muted); font-size: 11.5px; font-weight: 500; white-space: nowrap; }
+.review-tab:hover:not([aria-selected="true"]) { background: var(--fq-surface-hover); color: var(--fq-text); }
+.review-tab[aria-selected="true"] { background: var(--fq-surface-2); color: var(--fq-text); font-weight: 600; box-shadow: 0 0 0 1px var(--fq-border); }
+.review-tab-badge { min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: var(--fq-warning); color: #1c1c1e; font-size: 9.5px; font-weight: 700; line-height: 15px; }
+.review-panel { flex: 1; min-height: 0; overflow-y: auto; }
+.review-toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 10px 6px 12px; border-bottom: 1px solid var(--fq-border); min-height: 34px; }
+.review-heading { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: 1; }
+.review-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.review-range { color: var(--fq-text-muted); font-size: 11.5px; }
+.review-icon-button, .review-button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 24px; border: 1px solid transparent; border-radius: var(--fq-radius-sm); background: transparent; color: var(--fq-text-muted); font-size: 12px; white-space: nowrap; }
+.review-icon-button { width: 26px; padding: 0; }
+.review-button { padding: 0 8px; border-color: var(--fq-border); background: var(--fq-surface); color: var(--fq-text); }
+.review-icon-button:hover, .review-button:hover { background: var(--fq-surface-hover); color: var(--fq-text); }
+.review-branch-summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 12px; border-bottom: 1px solid var(--fq-border); font-size: 12px; }
+.review-branch-state { display: inline-flex; align-items: center; gap: 6px; color: var(--fq-agent-tone); font-weight: 600; }
+.review-branch-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--fq-agent-tone); }
+.review-branch-checked { color: var(--fq-text-faint); font-size: 11px; }
+.review-group { padding: 6px 0; }
+.review-group-head { display: flex; align-items: center; justify-content: space-between; margin: 0; padding: 4px 12px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--fq-text-muted); }
+.review-group-count { padding: 0 6px; border-radius: 8px; background: var(--fq-surface-2); font-size: 10px; letter-spacing: 0; }
+.review-list { list-style: none; margin: 0; padding: 0; }
+.review-commit { display: flex; flex-direction: column; gap: 1px; padding: 5px 12px; }
+.review-commit:hover { background: var(--fq-surface-hover); }
+.review-commit-subject { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; }
+.review-commit-meta { color: var(--fq-text-muted); font-size: 11px; }
+.review-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 12px; border: none; background: none; text-align: left; font-size: 12.5px; }
+.review-row:hover { background: var(--fq-surface-hover); }
+.review-row.on { background: var(--fq-accent-soft); }
+.review-letter { width: 14px; font: 600 11px var(--fq-mono); text-align: center; }
+.review-letter.status-modified { color: var(--fq-warning); }
+.review-letter.status-added { color: var(--fq-success); }
+.review-path { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 6px; overflow: hidden; white-space: nowrap; }
+.review-name { overflow: hidden; text-overflow: ellipsis; }
+.review-dir { color: var(--fq-text-faint); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+.review-counts { display: inline-flex; gap: 5px; font: 11px var(--fq-mono); }
+.review-add { color: var(--fq-success); }
+.review-del { color: var(--fq-danger); }
+.review-doc-tag { padding: 0 6px; border-radius: var(--fq-radius-pill); background: var(--fq-accent-soft); color: var(--fq-accent-text); font-size: 10px; font-weight: 600; }
+
+/* ---- Vault: shared pieces ---- */
+.vault-lock-status { display: flex; align-items: center; gap: 8px; margin: 10px 10px 0; padding: 8px 10px; border-radius: var(--fq-radius); border: 1px solid var(--fq-border); background: var(--fq-surface); }
+.vault-lock-icon { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; background: var(--fq-agent-review-soft); color: var(--fq-agent-review); flex-shrink: 0; }
+.is-locked .vault-lock-icon { background: var(--fq-warning-soft); color: var(--fq-warning); }
+.vault-lock-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.vault-lock-title { font-weight: 600; font-size: 12.5px; }
+.vault-lock-sub { color: var(--fq-text-muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vault-request { margin: 8px 10px 0; padding: 8px 10px; border-radius: var(--fq-radius-sm); border: 1px solid color-mix(in srgb, var(--fq-warning) 45%, var(--fq-border)); background: var(--fq-warning-soft); }
+.vault-request-head { display: flex; align-items: center; gap: 6px; font-size: 10.5px; }
+.vault-request-tag { font-size: 9.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--fq-warning); }
+.vault-request-key { font: 600 12px var(--fq-mono); margin-top: 3px; word-break: break-all; }
+.vault-request-reason { margin-top: 2px; color: var(--fq-text-muted); font-size: 11.5px; line-height: 1.4; }
+.vault-request-actions { display: flex; align-items: center; gap: 6px; margin-top: 7px; }
+.vault-filters { display: flex; align-items: center; gap: 4px; }
+.vault-pill { height: 22px; padding: 0 10px; border: 1px solid var(--fq-border); border-radius: var(--fq-radius-pill); background: var(--fq-surface); color: var(--fq-text-muted); font-size: 11.5px; white-space: nowrap; }
+.vault-pill:hover { color: var(--fq-text); background: var(--fq-surface-hover); }
+.vault-pill[aria-pressed="true"] { background: var(--fq-accent-soft); color: var(--fq-accent-text); border-color: color-mix(in srgb, var(--fq-accent) 45%, transparent); font-weight: 600; }
+.vault-pill-count { margin-left: 4px; color: var(--fq-text-faint); font-weight: 500; }
+.vault-search { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; border: 1px solid var(--fq-border); border-radius: var(--fq-radius-sm); background: var(--fq-surface-sunken); color: var(--fq-text-faint); }
+.vault-search input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; color: var(--fq-text); font-size: 12px; }
+.vault-search input:focus-visible { box-shadow: none; }
+.vault-search:focus-within { border-color: var(--fq-accent); }
+.vault-badge { font-family: var(--fq-font); display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: var(--fq-radius-pill); font-size: 10.5px; font-weight: 600; white-space: nowrap; }
+.vault-badge.kind-secret { background: var(--fq-danger-soft); color: var(--fq-danger); }
+.vault-badge.kind-env { background: var(--fq-accent-soft); color: var(--fq-accent-text); }
+.vault-value { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-family: var(--fq-mono); font-size: 12px; }
+.vault-value-text { color: var(--fq-text-muted); letter-spacing: 0.08em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-value.revealed .vault-value-text { color: var(--fq-text); letter-spacing: 0; user-select: text; padding: 1px 6px; border-radius: 4px; background: var(--fq-warning-soft); }
+.vault-countdown { color: var(--fq-warning); font-family: var(--fq-font); font-size: 10.5px; font-weight: 600; white-space: nowrap; }
+.vault-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 22px; padding: 0 8px; border: 1px solid var(--fq-border); border-radius: var(--fq-radius-sm); background: var(--fq-surface); color: var(--fq-text); font-size: 11.5px; white-space: nowrap; }
+.vault-btn:hover:not(:disabled) { background: var(--fq-surface-hover); }
+.vault-btn:disabled { opacity: 0.45; }
+.vault-btn.primary { background: var(--fq-accent); border-color: var(--fq-accent); color: var(--fq-on-accent); font-weight: 600; }
+.vault-btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--fq-accent) 85%, #000); }
+.vault-btn.danger { color: var(--fq-danger); }
+.vault-btn.danger-fill { background: var(--fq-danger); border-color: var(--fq-danger); color: #fff; font-weight: 600; }
+.vault-btn.ghost { border-color: transparent; background: transparent; color: var(--fq-text-muted); }
+.vault-btn.ghost:hover:not(:disabled) { color: var(--fq-text); }
+.vault-btn.icon-only { width: 24px; padding: 0; }
+.vault-btn.large { height: 28px; padding: 0 12px; font-size: 12.5px; }
+.vault-btn .fq-icon { width: 12px; height: 12px; }
+
+/* Compact Vault tab */
+.vault-tab-tools { display: flex; flex-direction: column; gap: 6px; padding: 10px 10px 6px; }
+.vault-compact-list { list-style: none; margin: 0; padding: 0 0 10px; }
+.vault-compact-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; padding: 6px 12px; border-top: 1px solid var(--fq-border); }
+.vault-compact-row:hover { background: var(--fq-surface-hover); }
+.vault-compact-key { display: flex; align-items: center; gap: 6px; min-width: 0; font: 600 12px var(--fq-mono); }
+.vault-compact-key span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-compact-row .vault-value { grid-column: 1 / 2; }
+.vault-compact-actions { grid-row: 1 / 3; grid-column: 2; display: flex; align-items: center; gap: 4px; }
+.vault-compact-foot { display: flex; justify-content: center; padding: 4px 0 14px; }
+.vault-empty { padding: 18px 12px; color: var(--fq-text-muted); font-size: 12px; text-align: center; }
+
+/* ---- Center pane ---- */
+.center-column { border-right: none; background: var(--fq-bg); }
+.doc-tabs { display: flex; align-items: flex-end; gap: 2px; height: 34px; padding: 0 8px; border-bottom: 1px solid var(--fq-border); background: var(--fq-sidebar-bg); flex-shrink: 0; }
+.doc-tab { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: 1px solid transparent; border-bottom: none; border-radius: var(--fq-radius-sm) var(--fq-radius-sm) 0 0; background: transparent; color: var(--fq-text-muted); font-size: 12px; white-space: nowrap; }
+.doc-tab:hover:not([aria-selected="true"]) { color: var(--fq-text); background: var(--fq-surface-hover); }
+.doc-tab[aria-selected="true"] { background: var(--fq-bg); color: var(--fq-text); border-color: var(--fq-border); margin-bottom: -1px; height: 29px; font-weight: 600; }
+.doc-tab-tag { padding: 0 6px; border-radius: var(--fq-radius-pill); background: var(--fq-accent-soft); color: var(--fq-accent-text); font-size: 9.5px; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; }
+.doc-panel { flex: 1; min-height: 0; overflow-y: auto; }
+.doc-pathbar { display: flex; align-items: center; gap: 8px; padding: 8px 24px; border-bottom: 1px solid var(--fq-border); color: var(--fq-text-muted); font-size: 11.5px; position: sticky; top: 0; background: var(--fq-bg); z-index: 1; }
+.doc-pathbar .mono { color: var(--fq-text); }
+.doc-mode { display: inline-flex; border: 1px solid var(--fq-border); border-radius: var(--fq-radius-sm); background: var(--fq-surface-2); padding: 1px; }
+.doc-mode button { border: none; background: transparent; color: var(--fq-text-muted); border-radius: 5px; padding: 1px 8px; font-size: 11px; }
+.doc-mode button[aria-pressed="true"] { background: var(--fq-surface-hover); color: var(--fq-text); }
+
+/* Markdown live preview (viewer-md-body) */
+.viewer-md-body { max-width: 860px; margin: 0 auto; padding: 22px 32px 60px; font-size: 13.5px; line-height: 1.6; }
+.viewer-md-body h1 { margin: 0 0 6px; font-size: 24px; font-weight: 700; letter-spacing: -0.01em; }
+.viewer-md-body h2 { margin: 26px 0 8px; padding-bottom: 5px; font-size: 16.5px; font-weight: 650; border-bottom: 1px solid var(--fq-border); }
+.viewer-md-body h3 { margin: 18px 0 6px; font-size: 14px; font-weight: 650; }
+.viewer-md-body p { margin: 8px 0; }
+.viewer-md-body ul, .viewer-md-body ol { margin: 6px 0; padding-left: 22px; }
+.viewer-md-body li { margin: 3px 0; }
+.viewer-md-body code { padding: 1px 5px; border-radius: 4px; background: var(--fq-surface-2); font: 12px var(--fq-mono); }
+.viewer-md-body a, .md-task-link { color: var(--fq-accent-text); text-decoration: none; font-weight: 500; }
+.viewer-md-body a:hover, .md-task-link:hover { text-decoration: underline; }
+.viewer-md-body blockquote { margin: 10px 0; padding: 6px 12px; border-left: 3px solid var(--fq-accent); background: var(--fq-accent-soft); border-radius: 0 var(--fq-radius-sm) var(--fq-radius-sm) 0; color: var(--fq-text); }
+.md-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 14px; color: var(--fq-text-muted); font-size: 12px; }
+.md-status { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: var(--fq-radius-pill); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.md-status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.md-status.in-progress { background: var(--fq-agent-working-soft); color: var(--fq-status-in-progress); }
+.md-status.resolved { background: var(--fq-agent-review-soft); color: var(--fq-status-resolved); }
+.md-status.qa { background: color-mix(in srgb, var(--fq-status-qa) 16%, transparent); color: var(--fq-status-qa); }
+.md-status.backlog { background: var(--fq-surface-2); color: var(--fq-text-muted); }
+.md-status.needs-you { background: var(--fq-warning-soft); color: var(--fq-warning); }
+.md-table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 12.5px; }
+.md-table th { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--fq-border-strong); color: var(--fq-text-muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+.md-table td { padding: 7px 10px; border-bottom: 1px solid var(--fq-border); vertical-align: top; }
+.md-checklist { list-style: none; padding-left: 2px !important; }
+.md-checklist li { display: flex; gap: 8px; align-items: flex-start; }
+.md-check { width: 14px; height: 14px; margin-top: 3px; flex-shrink: 0; border-radius: 4px; border: 1.5px solid var(--fq-border-strong); display: inline-flex; align-items: center; justify-content: center; }
+.md-check.done { background: var(--fq-accent); border-color: var(--fq-accent); color: #fff; }
+.md-check.done .fq-icon { width: 10px; height: 10px; stroke-width: 2.4; }
+
+/* ---- Vault Manager ---- */
+.vault-manager { max-width: 1080px; margin: 0 auto; padding: 18px 24px 48px; }
+.vault-manager-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.vault-manager-heading { flex: 1 1 280px; min-width: 0; }
+.vault-manager-icon { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 10px; background: var(--fq-accent-soft); color: var(--fq-accent-text); flex-shrink: 0; }
+.vault-manager-icon .fq-icon { width: 20px; height: 20px; }
+.vault-manager-title { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
+.vault-manager-sub { margin: 2px 0 0; color: var(--fq-text-muted); font-size: 12px; }
+.vault-subtabs { max-width: 100%; overflow-x: auto; scrollbar-width: none; display: flex; gap: 2px; margin: 16px 0 14px; padding: 2px; border: 1px solid var(--fq-border); border-radius: var(--fq-radius-sm); background: var(--fq-surface); width: max-content; }
+.vault-subtab { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 12px; border: none; border-radius: 5px; background: transparent; color: var(--fq-text-muted); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.vault-subtab:hover:not([aria-selected="true"]) { background: var(--fq-surface-hover); color: var(--fq-text); }
+.vault-subtab[aria-selected="true"] { background: var(--fq-accent-soft); color: var(--fq-accent-text); font-weight: 600; }
+.vault-callout { display: flex; gap: 10px; padding: 10px 12px; margin-bottom: 12px; border-radius: var(--fq-radius); border: 1px solid color-mix(in srgb, var(--fq-accent) 35%, var(--fq-border)); background: color-mix(in srgb, var(--fq-accent) 7%, var(--fq-surface)); font-size: 12.5px; line-height: 1.5; }
+.vault-callout .fq-icon { width: 18px; height: 18px; margin-top: 1px; color: var(--fq-accent-text); }
+.vault-callout-title { font-weight: 650; }
+.vault-callout code { padding: 0 4px; border-radius: 4px; background: var(--fq-surface-2); font: 11.5px var(--fq-mono); }
+.vault-callout.warning { border-color: color-mix(in srgb, var(--fq-warning) 45%, var(--fq-border)); background: var(--fq-warning-soft); }
+.vault-callout.warning .fq-icon { color: var(--fq-warning); }
+.vault-entries-tools { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.vault-entries-tools .vault-search { width: 260px; }
+.vault-table-wrap { border: 1px solid var(--fq-border); border-radius: var(--fq-radius); background: var(--fq-surface); overflow: hidden; }
+.vault-table { width: 100%; border-collapse: collapse; font-size: 12.5px; table-layout: fixed; }
+.vault-table th { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--fq-border); background: var(--fq-surface-sunken); color: var(--fq-text-muted); font-size: 10.5px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; white-space: nowrap; }
+.vault-table td { padding: 8px 12px; border-bottom: 1px solid var(--fq-border); vertical-align: middle; }
+.vault-table tr:last-child td { border-bottom: none; }
+.vault-table tbody tr:hover td { background: color-mix(in srgb, var(--fq-surface-hover) 45%, transparent); }
+.vault-key-cell { display: flex; flex-direction: column; min-width: 0; }
+.vault-key-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.vault-key-name { font: 600 12.5px var(--fq-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-key-desc { color: var(--fq-text-muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-used { color: var(--fq-text-muted); font-size: 11.5px; white-space: nowrap; }
+.vault-value-cell { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: nowrap; }
+.vault-value-cell .vault-value { flex: 0 1 auto; }
+.vault-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.vault-table-foot { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--fq-border); color: var(--fq-text-faint); font-size: 11px; }
+.vault-section-title { margin: 0 0 4px; font-size: 14px; font-weight: 650; }
+.vault-section-sub { margin: 0 0 12px; color: var(--fq-text-muted); font-size: 12px; line-height: 1.5; }
+.vault-card { padding: 14px; border: 1px solid var(--fq-border); border-radius: var(--fq-radius); background: var(--fq-surface); }
+.vault-grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+.vault-import-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.vault-textarea { width: 100%; min-height: 168px; resize: vertical; padding: 10px 12px; border: 1px solid var(--fq-border); border-radius: var(--fq-radius-sm); background: var(--fq-surface-sunken); font: 12px/1.55 var(--fq-mono); outline: none; }
+.vault-textarea:focus { border-color: var(--fq-accent); }
+#vault-import-preview { table-layout: auto; }
+#vault-import-preview th, #vault-import-preview td { padding: 6px 8px; }
+#vault-import-preview .vault-key-name { display: block; max-width: 200px; }
+.vault-preview-row td { font-size: 12px; white-space: nowrap; }
+.vault-preview-status { font-size: 11px; color: var(--fq-text-muted); }
+.vault-preview-status.replace { color: var(--fq-warning); }
+.vault-preview-status.new { color: var(--fq-success); }
+.vault-kind-toggle { height: 20px; padding: 0 6px; border: 1px solid var(--fq-border); border-radius: 4px; background: var(--fq-surface); font-size: 11px; }
+.vault-parse-errors { margin: 8px 0 0; padding: 0; list-style: none; color: var(--fq-danger); font-size: 11.5px; }
+.vault-actions-row { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.vault-actions-row .note { color: var(--fq-text-muted); font-size: 11.5px; }
+.vault-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.vault-mode-card { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 12px 12px 12px 36px; border: 1px solid var(--fq-border); border-radius: var(--fq-radius); background: var(--fq-surface); cursor: default; }
+.vault-mode-card:hover { border-color: var(--fq-border-strong); }
+.vault-mode-card input { position: absolute; left: 12px; top: 14px; margin: 0; accent-color: var(--fq-accent); }
+.vault-mode-card:has(input:checked) { border-color: var(--fq-accent); box-shadow: 0 0 0 1px var(--fq-accent); background: color-mix(in srgb, var(--fq-accent) 6%, var(--fq-surface)); }
+.vault-mode-name { font-weight: 650; font-size: 13px; }
+.vault-mode-tech { font: 11px var(--fq-mono); color: var(--fq-accent-text); }
+.vault-mode-desc { color: var(--fq-text-muted); font-size: 11.5px; line-height: 1.45; }
+.vault-mode-tag { align-self: flex-start; padding: 1px 7px; border-radius: var(--fq-radius-pill); background: var(--fq-surface-2); color: var(--fq-text-muted); font-size: 10px; font-weight: 600; }
+.vault-field { display: flex; flex-direction: column; gap: 4px; }
+.vault-field label, .vault-field .vault-field-label { color: var(--fq-text-muted); font-size: 11.5px; font-weight: 500; }
+.vault-input, .vault-select { height: 28px; padding: 0 9px; border: 1px solid var(--fq-border); border-radius: var(--fq-radius-sm); background: var(--fq-surface-sunken); font-size: 12.5px; outline: none; }
+.vault-input:focus, .vault-select:focus { border-color: var(--fq-accent); }
+.vault-input.mono { font-family: var(--fq-mono); }
+textarea.vault-input { height: auto; min-height: 64px; padding: 6px 9px; resize: vertical; font-family: var(--fq-mono); font-size: 12px; }
+.vault-field-help { color: var(--fq-text-faint); font-size: 11px; line-height: 1.4; }
+.vault-field-error { color: var(--fq-danger); font-size: 11px; }
+.vault-protection-extra { margin-top: 12px; }
+.vault-settings-row { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-top: 1px solid var(--fq-border); }
+.vault-settings-row:first-child { border-top: none; padding-top: 0; }
+.vault-settings-label { flex: 1; min-width: 0; }
+.vault-settings-label strong { display: block; font-size: 12.5px; font-weight: 600; }
+.vault-settings-label span { color: var(--fq-text-muted); font-size: 11.5px; }
+.vault-state-big { display: flex; align-items: center; gap: 12px; }
+.vault-state-big .vault-lock-icon { width: 36px; height: 36px; }
+.vault-state-big .vault-lock-icon .fq-icon { width: 18px; height: 18px; }
+.vault-audit-table td { font-size: 12px; }
+.vault-audit-time { color: var(--fq-text-muted); font: 11.5px var(--fq-mono); white-space: nowrap; }
+.vault-audit-action { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: var(--fq-radius-pill); font: 600 10.5px var(--fq-mono); white-space: nowrap; }
+.vault-audit-action.exec { background: var(--fq-agent-working-soft); color: var(--fq-agent-working); }
+.vault-audit-action.denied { background: var(--fq-danger-soft); color: var(--fq-danger); }
+.vault-audit-action.change { background: var(--fq-agent-review-soft); color: var(--fq-agent-review); }
+.vault-audit-action.access { background: var(--fq-warning-soft); color: var(--fq-warning); }
+.vault-audit-action.state { background: var(--fq-surface-2); color: var(--fq-text-muted); }
+.vault-audit-cmd { font: 11.5px var(--fq-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+.vault-audit-who { font-size: 11.5px; color: var(--fq-text-muted); }
+.vault-audit-who strong { color: var(--fq-text); font-weight: 600; }
+.vault-keys { display: flex; flex-wrap: wrap; gap: 3px; }
+.vault-key-chip { padding: 0 5px; border-radius: 4px; background: var(--fq-surface-2); font: 10.5px var(--fq-mono); }
+.vault-redact { font-size: 11px; white-space: nowrap; }
+.vault-redact.caught { color: var(--fq-warning); font-weight: 600; }
+.vault-redact.none { color: var(--fq-text-faint); }
+.vault-exit-ok { color: var(--fq-success); font: 11px var(--fq-mono); }
+.vault-exit-bad { color: var(--fq-danger); font: 11px var(--fq-mono); }
+
+/* ---- Status bar ---- */
+.shell-statusbar { display: flex; align-items: center; gap: 14px; padding: 0 12px; border-top: 1px solid var(--fq-border); background: var(--fq-chrome); color: var(--fq-text-muted); font-size: 11px; }
+.shell-statusbar .dot { display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: var(--fq-success); vertical-align: 1px; }
+.shell-statusbar .dot.warn { background: var(--fq-warning); }
+
+/* ---- Modal + toast ---- */
+.proto-modal-backdrop { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--fq-overlay); z-index: 20; }
+.proto-modal { width: 440px; max-width: calc(100vw - 40px); padding: 18px; border: 1px solid var(--fq-border-strong); border-radius: var(--fq-radius-card); background: var(--fq-surface); box-shadow: var(--fq-shadow); display: flex; flex-direction: column; gap: 12px; }
+.proto-modal h3 { margin: 0; font-size: 15px; font-weight: 650; }
+.proto-modal p { margin: 0; color: var(--fq-text-muted); font-size: 12.5px; line-height: 1.5; }
+.proto-modal code { padding: 0 4px; border-radius: 4px; background: var(--fq-surface-2); font: 11.5px var(--fq-mono); }
+.proto-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.proto-seg { display: inline-flex; border: 1px solid var(--fq-border); border-radius: var(--fq-radius-sm); background: var(--fq-surface-2); padding: 1px; align-self: flex-start; }
+.proto-seg button { border: none; background: transparent; color: var(--fq-text-muted); border-radius: 5px; padding: 2px 12px; font-size: 12px; }
+.proto-seg button[aria-pressed="true"] { background: var(--fq-surface-hover); color: var(--fq-text); box-shadow: 0 0 0 1px var(--fq-border); }
+.proto-toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: var(--fq-radius-pill); background: var(--fq-surface-2); border: 1px solid var(--fq-border-strong); box-shadow: var(--fq-shadow); font-size: 12.5px; z-index: 30; }
+.proto-toast .fq-icon { color: var(--fq-success); }
+
+/* ---- Responsive ---- */
+@media (max-width: 1320px) {
+  :root { --proto-qchat-width: 300px; --proto-review-width: 280px; }
+  .vault-modes { grid-template-columns: minmax(0, 1fr); }
+  .vault-table .col-used { display: none; }
+}
+@media (max-width: 1140px) {
+  :root { --proto-qchat-width: 272px; --proto-review-width: 260px; }
+  .vault-grid-2 { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) { .qchat-spinner { animation: none; } }
+</style>
+</head>
+<body>
+<!-- Icon sprite: referenced with <svg class="fq-icon"><use href="#i-…"/></svg>. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-sidebar" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M6 2.5v11"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></symbol>
+  <symbol id="i-unlock" viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 5.8-1"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 16 16"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 16 16"><path d="M2 2l12 12M6.6 4a6.6 6.6 0 0 1 1.4-.5c4.1 0 6.5 4.5 6.5 4.5a11 11 0 0 1-1.8 2.4M4.2 5.3A11 11 0 0 0 1.5 8s2.4 4.5 6.5 4.5c1 0 1.9-.3 2.7-.7"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M4.5 6l2 2-2 2M8.5 10.5h3"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 16 16"><path d="M10.5 2.5l3 3L6 13H3v-3z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 16 16"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></symbol>
+  <symbol id="i-send" viewBox="0 0 16 16"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3"/><path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3 3l1 1M12 12l1 1M3 13l1-1M12 4l1-1"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 16 16"><path d="M13.5 9.5A5.5 5.5 0 0 1 6.5 2.5a5.5 5.5 0 1 0 7 7z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 16 16"><path d="M8 1.5l5.5 2v4.2c0 3.2-2.3 5.8-5.5 6.8-3.2-1-5.5-3.6-5.5-6.8V3.5z"/><path d="M5.8 8l1.6 1.6 3-3.2"/></symbol>
+  <symbol id="i-person" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5"/><circle cx="8" cy="6.5" r="2.2"/><path d="M4.2 12.6a4.4 4.4 0 0 1 7.6 0"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 16 16"><path d="M8 1.5l1.6 4.9 4.9 1.6-4.9 1.6L8 14.5l-1.6-4.9L1.5 8l4.9-1.6z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 16 16"><path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1M13.5 2v3.5H10"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 16 16"><path d="M4 1.5h5.5L12.5 4.5V14.5H4z"/><path d="M9.5 1.5v3h3"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 16 16"><path d="M8 10.5V2.5M4.5 6L8 2.5 11.5 6M2.5 11v2.5h11V11"/></symbol>
+  <symbol id="i-list" viewBox="0 0 16 16"><path d="M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01"/></symbol>
+</svg>
+
+<div class="proto-app" id="app" data-section="app-shell">
+
+  <!-- ===================== Toolbar ===================== -->
+  <header class="shell-toolbar" id="app-toolbar" data-section="app-toolbar">
+    <div class="traffic-lights" aria-hidden="true"><span></span><span></span><span></span></div>
+    <button type="button" class="chrome icon" id="toolbar-sidebar-toggle" aria-pressed="false" aria-label="Show queue" title="Show the task queue"><svg class="fq-icon"><use href="#i-sidebar"/></svg></button>
+    <span class="title" id="toolbar-title">Review</span>
+    <span class="scope-pill" id="toolbar-scope" title="Project Review covers the whole project"><span class="scope-dot" aria-hidden="true"></span><span class="scope-label">Project:</span><strong id="toolbar-scope-name">Kairos</strong></span>
+    <div class="wb-mode-switcher" id="toolbar-mode-switcher">
+      <div class="wb-segmented" role="group" aria-label="Workbench mode" id="toolbar-modes">
+        <button type="button" id="mode-supervise" aria-pressed="false" data-action="mode" data-mode="supervise">Supervise</button>
+        <button type="button" id="mode-review" aria-pressed="true" data-action="mode" data-mode="review">Review</button>
+        <button type="button" id="mode-prototype" aria-pressed="false" data-action="mode" data-mode="prototype">Prototype</button>
+      </div>
+    </div>
+    <span class="spacer"></span>
+    <button type="button" class="toolbar-vault-chip" id="toolbar-vault-chip" data-action="open-vault-manager" title="Open the Project Vault"><svg class="fq-icon"><use href="#i-unlock"/></svg><span id="toolbar-vault-chip-text">Vault unlocked</span></button>
+    <button type="button" class="chrome" id="toolbar-theme-toggle" data-action="toggle-theme" title="Preview the other appearance"><svg class="fq-icon" id="toolbar-theme-icon"><use href="#i-sun"/></svg><span id="toolbar-theme-label">Light</span></button>
+  </header>
+
+  <main class="proto-body" id="app-body">
+
+    <!-- ===================== Left: Project Review tab group ===================== -->
+    <section class="proto-column review-column" id="review-panel" data-section="project-review-tabs" aria-label="Project Review">
+      <div class="review-tabs" role="tablist" aria-label="Project Review" id="review-tabs">
+        <button type="button" role="tab" class="review-tab" id="review-tab-main" aria-selected="false" aria-controls="review-pane-main" data-action="review-tab" data-review-tab="main">Main branch</button>
+        <button type="button" role="tab" class="review-tab" id="review-tab-worktree" aria-selected="false" aria-controls="review-pane-worktree" data-action="review-tab" data-review-tab="worktree">Worktree</button>
+        <button type="button" role="tab" class="review-tab" id="review-tab-docs" aria-selected="true" aria-controls="review-pane-docs" data-action="review-tab" data-review-tab="docs">Docs</button>
+        <button type="button" role="tab" class="review-tab" id="review-tab-vault" aria-selected="false" aria-controls="review-pane-vault" data-action="review-tab" data-review-tab="vault">Vault<span class="review-tab-badge" id="review-tab-vault-badge" aria-label="1 request">1</span></button>
+      </div>
+
+      <!-- Main branch -->
+      <div class="review-panel" role="tabpanel" id="review-pane-main" aria-labelledby="review-tab-main" data-section="review-main-branch" hidden>
+        <div class="review-toolbar"><div class="review-heading"><span class="review-title mono">main</span><span class="review-range mono">88e1c97</span></div><button type="button" class="review-icon-button" title="Check origin for new commits" aria-label="Check origin for new commits"><svg class="fq-icon"><use href="#i-refresh"/></svg></button></div>
+        <div class="review-branch-summary"><span class="review-branch-state tone-review"><span class="review-branch-dot" aria-hidden="true"></span>Up to date with origin</span><span class="review-branch-checked">checked 2 min ago</span></div>
+        <section class="review-group" aria-label="Recent commits">
+          <h4 class="review-group-head"><span>Recent commits</span><span class="review-group-count">5</span></h4>
+          <ul class="review-list">
+            <li class="review-commit"><span class="review-commit-subject">feat(vault): add domain contract, KSP v1 vault schema</span><span class="review-commit-meta"><span class="mono">9c278bc</span> Orchestrator, 1 h ago</span></li>
+            <li class="review-commit"><span class="review-commit-subject">Merge pull request #34: cluster nodes</span><span class="review-commit-meta"><span class="mono">88e1c97</span> Kairos, 3 h ago</span></li>
+            <li class="review-commit"><span class="review-commit-subject">style(nodes): format the screen check</span><span class="review-commit-meta"><span class="mono">9fc8c8c</span> Kairos, 4 h ago</span></li>
+            <li class="review-commit"><span class="review-commit-subject">Merge origin/main into KAI-191 cluster nodes</span><span class="review-commit-meta"><span class="mono">9e412d7</span> Kairos, 5 h ago</span></li>
+            <li class="review-commit"><span class="review-commit-subject">fix(qchat): keep the App Assistant tab on reload</span><span class="review-commit-meta"><span class="mono">5d280e1</span> Kairos, 7 h ago</span></li>
+          </ul>
+        </section>
+      </div>
+
+      <!-- Worktree -->
+      <div class="review-panel" role="tabpanel" id="review-pane-worktree" aria-labelledby="review-tab-worktree" data-section="review-worktree" hidden>
+        <div class="review-toolbar"><div class="review-heading"><span class="review-title mono">kai-298/vault-review-ui</span><span class="review-range">3 files</span></div></div>
+        <section class="review-group" aria-label="Uncommitted files">
+          <h4 class="review-group-head"><span>Uncommitted</span><span class="review-group-count">3</span></h4>
+          <ul class="review-list">
+            <li><button type="button" class="review-row"><span class="review-letter status-added">A</span><span class="review-path"><span class="review-name">VaultManager.tsx</span><span class="review-dir">renderer/vault</span></span><span class="review-counts"><span class="review-add">+412</span><span class="review-del">−0</span></span></button></li>
+            <li><button type="button" class="review-row"><span class="review-letter status-added">A</span><span class="review-path"><span class="review-name">vault.css</span><span class="review-dir">renderer/vault</span></span><span class="review-counts"><span class="review-add">+188</span><span class="review-del">−0</span></span></button></li>
+            <li><button type="button" class="review-row"><span class="review-letter status-modified">M</span><span class="review-path"><span class="review-name">App.tsx</span><span class="review-dir">renderer</span></span><span class="review-counts"><span class="review-add">+24</span><span class="review-del">−6</span></span></button></li>
+          </ul>
+        </section>
+      </div>
+
+      <!-- Docs -->
+      <div class="review-panel" role="tabpanel" id="review-pane-docs" aria-labelledby="review-tab-docs" data-section="review-docs">
+        <div class="review-toolbar"><div class="review-heading"><span class="review-title">Project documents</span></div></div>
+        <section class="review-group" aria-label="Plans">
+          <h4 class="review-group-head"><span>Plans</span><span class="review-group-count">2</span></h4>
+          <ul class="review-list">
+            <li><button type="button" class="review-row on" id="docs-row-plan" data-action="open-plan"><svg class="fq-icon"><use href="#i-doc"/></svg><span class="review-path"><span class="review-name">plan.md</span></span><span class="review-doc-tag">Central plan</span></button></li>
+            <li><button type="button" class="review-row" id="docs-row-master"><svg class="fq-icon"><use href="#i-doc"/></svg><span class="review-path"><span class="review-name">technical-design-master-plan.md</span><span class="review-dir">docs</span></span></button></li>
+          </ul>
+        </section>
+        <section class="review-group" aria-label="Other documents">
+          <h4 class="review-group-head"><span>Other</span><span class="review-group-count">3</span></h4>
+          <ul class="review-list">
+            <li><button type="button" class="review-row" id="docs-row-prd"><svg class="fq-icon"><use href="#i-doc"/></svg><span class="review-path"><span class="review-name">prd.md</span></span></button></li>
+            <li><button type="button" class="review-row" id="docs-row-devplan"><svg class="fq-icon"><use href="#i-doc"/></svg><span class="review-path"><span class="review-name">development-plan-outline.md</span><span class="review-dir">docs</span></span></button></li>
+            <li><button type="button" class="review-row" id="docs-row-readme"><svg class="fq-icon"><use href="#i-doc"/></svg><span class="review-path"><span class="review-name">README.md</span></span></button></li>
+          </ul>
+        </section>
+      </div>
+
+      <!-- Vault (compact) -->
+      <div class="review-panel vault-tab" role="tabpanel" id="review-pane-vault" aria-labelledby="review-tab-vault" data-section="review-vault" hidden>
+        <div class="vault-lock-status" id="vault-tab-lock" data-vault-lock-card>
+          <span class="vault-lock-icon"><svg class="fq-icon" data-vault-lock-glyph><use href="#i-unlock"/></svg></span>
+          <span class="vault-lock-text"><span class="vault-lock-title" data-vault-lock-title>Unlocked</span><span class="vault-lock-sub" data-vault-lock-sub>Mac Login Password · locks in 30 min</span></span>
+          <button type="button" class="vault-btn" id="vault-tab-lock-toggle" data-action="toggle-lock" data-vault-lock-button>Lock</button>
+        </div>
+
+        <div class="vault-request" id="vault-tab-request-stripe" data-request-card="req-stripe">
+          <div class="vault-request-head"><span class="vault-request-tag">Agent request</span><span class="spacer"></span><span class="vault-audit-who">2 min ago</span></div>
+          <div class="vault-request-key">STRIPE_WEBHOOK_SECRET</div>
+          <div class="vault-request-reason"><strong>Claude</strong> · KAI-298 needs it to run <code class="mono">pnpm test:webhooks</code>.</div>
+          <div class="vault-request-actions">
+            <button type="button" class="vault-btn primary" id="vault-tab-request-add" data-action="fulfil-request" data-request="req-stripe"><svg class="fq-icon"><use href="#i-plus"/></svg>Add</button>
+            <button type="button" class="vault-btn ghost" id="vault-tab-request-dismiss" data-action="dismiss-request" data-request="req-stripe">Dismiss</button>
+          </div>
+        </div>
+
+        <div class="vault-tab-tools">
+          <div class="vault-filters" role="group" aria-label="Filter entries" id="vault-tab-filters">
+            <button type="button" class="vault-pill" aria-pressed="true" data-action="filter" data-filter="all">All</button>
+            <button type="button" class="vault-pill" aria-pressed="false" data-action="filter" data-filter="secret">Secrets</button>
+            <button type="button" class="vault-pill" aria-pressed="false" data-action="filter" data-filter="env">Env Vars</button>
+            <span class="spacer"></span>
+            <button type="button" class="vault-btn icon-only" id="vault-tab-add" title="Add an entry" aria-label="Add an entry" data-action="add-entry"><svg class="fq-icon"><use href="#i-plus"/></svg></button>
+          </div>
+          <label class="vault-search" id="vault-tab-search"><svg class="fq-icon"><use href="#i-search"/></svg><input type="search" placeholder="Search keys" aria-label="Search keys" data-vault-search></label>
+        </div>
+
+        <ul class="vault-compact-list" id="vault-tab-list" data-vault-list="compact">
+          <li class="vault-compact-row" data-vault-key="OPENAI_API_KEY" data-kind="secret">
+            <span class="vault-compact-key"><span data-vault-keyname>OPENAI_API_KEY</span><span class="vault-badge kind-secret" data-vault-kind-badge>Secret</span></span>
+            <span class="vault-value" data-vault-value><span class="vault-value-text">••••••••••••</span><span class="vault-countdown" data-vault-countdown hidden></span></span>
+            <span class="vault-compact-actions"><button type="button" class="vault-btn" data-action="reveal" data-vault-reveal-btn><svg class="fq-icon"><use href="#i-eye"/></svg>View</button><button type="button" class="vault-btn icon-only" data-action="copy-value" title="Copy value" aria-label="Copy value" data-vault-copy-btn hidden><svg class="fq-icon"><use href="#i-copy"/></svg></button></span>
+          </li>
+          <li class="vault-compact-row" data-vault-key="ANTHROPIC_API_KEY" data-kind="secret">
+            <span class="vault-compact-key"><span data-vault-keyname>ANTHROPIC_API_KEY</span><span class="vault-badge kind-secret" data-vault-kind-badge>Secret</span></span>
+            <span class="vault-value" data-vault-value><span class="vault-value-text">••••••••••••</span><span class="vault-countdown" data-vault-countdown hidden></span></span>
+            <span class="vault-compact-actions"><button type="button" class="vault-btn" data-action="reveal" data-vault-reveal-btn><svg class="fq-icon"><use href="#i-eye"/></svg>View</button><button type="button" class="vault-btn icon-only" data-action="copy-value" title="Copy value" aria-label="Copy value" data-vault-copy-btn hidden><svg class="fq-icon"><use href="#i-copy"/></svg></button></span>
+          </li>
+          <li class="vault-compact-row" data-vault-key="GITHUB_TOKEN" data-kind="secret">
+            <span class="vault-compact-key"><span data-vault-keyname>GITHUB_TOKEN</span><span class="vault-badge kind-secret" data-vault-kind-badge>Secret</span></span>
+            <span class="vault-value" data-vault-value><span class="vault-value-text">••••••••••••</span><span class="vault-countdown" data-vault-countdown hidden></span></span>
+            <span class="vault-compact-actions"><button type="button" class="vault-btn" data-action="reveal" data-vault-reveal-btn><svg class="fq-icon"><use href="#i-eye"/></svg>View</button><button type="button" class="vault-btn icon-only" data-action="copy-value" title="Copy value" aria-label="Copy value" data-vault-copy-btn hidden><svg class="fq-icon"><use href="#i-copy"/></svg></button></span>
+          </li>
+          <li class="vault-compact-row" data-vault-key="DATABASE_URL" data-kind="secret">
+            <span class="vault-compact-key"><span data-vault-keyname>DATABASE_URL</span><span class="vault-badge kind-secret" data-vault-kind-badge>Secret</span></span>
+            <span class="vault-value" data-vault-value><span class="vault-value-text">••••••••••••</span><span class="vault-countdown" data-vault-countdown hidden></span></span>
+            <span class="vault-compact-actions"><button type="button" class="vault-btn" data-action="reveal" data-vault-reveal-btn><svg class="fq-icon"><use href="#i-eye"/></svg>View</button><button type="button" class="vault-btn icon-only" data-action="copy-value" title="Copy value" aria-label="Copy value" data-vault-copy-btn hidden><svg class="fq-icon"><use href="#i-copy"/></svg></button></span>
+          </li>
+          <li class="vault-compact-row" data-vault-key="NODE_ENV" data-kind="env">
+            <span class="vault-compact-key"><span data-vault-keyname>NODE_ENV</span><span class="vault-badge kind-env" data-vault-kind-badge>Env Var</span></span>
+            <span class="vault-value" data-vault-value><span class="vault-value-text">••••••••••••</span><span class="vault-countdown" data-vault-countdown hidden></span></span>
+            <span class="vault-compact-actions"><button type="button" class="vault-btn" data-action="reveal" data-vault-reveal-btn><svg class="fq-icon"><use href="#i-eye"/></svg>View</button><button type="button" class="vault-btn icon-only" data-action="copy-value" title="Copy value" aria-label="Copy value" data-vault-copy-btn hidden><svg class="fq-icon"><use href="#i-copy"/></svg></button></span>
+          </li>
+          <li class="vault-compact-row" data-vault-key="API_BASE_URL" data-kind="env">
+            <span class="vault-compact-key"><span data-vault-keyname>API_BASE_URL</span><span class="vault-badge kind-env" data-vault-kind-badge>Env Var</span></span>
+            <span class="vault-value" data-vault-value><span class="vault-value-text">••••••••••••</span><span class="vault-countdown" data-vault-countdown hidden></span></span>
+            <span class="vault-compact-actions"><button type="button" class="vault-btn" data-action="reveal" data-vault-reveal-btn><svg class="fq-icon"><use href="#i-eye"/></svg>View</button><button type="button" class="vault-btn icon-only" data-action="copy-value" title="Copy value" aria-label="Copy value" data-vault-copy-btn hidden><svg class="fq-icon"><use href="#i-copy"/></svg></button></span>
+          </li>
+          <li class="vault-compact-row" data-vault-key="LOG_LEVEL" data-kind="env">
+            <span class="vault-compact-key"><span data-vault-keyname>LOG_LEVEL</span><span class="vault-badge kind-env" data-vault-kind-badge>Env Var</span></span>
+            <span class="vault-value" data-vault-value><span class="vault-value-text">••••••••••••</span><span class="vault-countdown" data-vault-countdown hidden></span></span>
+            <span class="vault-compact-actions"><button type="button" class="vault-btn" data-action="reveal" data-vault-reveal-btn><svg class="fq-icon"><use href="#i-eye"/></svg>View</button><button type="button" class="vault-btn icon-only" data-action="copy-value" title="Copy value" aria-label="Copy value" data-vault-copy-btn hidden><svg class="fq-icon"><use href="#i-copy"/></svg></button></span>
+          </li>
+        </ul>
+        <div class="vault-empty" id="vault-tab-empty" data-vault-empty hidden>No entries match.</div>
+        <div class="vault-compact-foot"><button type="button" class="fq-link" id="vault-tab-open-manager" data-action="open-vault-manager">Open Vault Manager →</button></div>
+      </div>
+    </section>
+
+    <!-- ===================== Center: plan.md + Vault Manager ===================== -->
+    <section class="proto-column center-column" id="center-pane" data-section="center-pane" aria-label="Documents">
+      <div class="doc-tabs" role="tablist" aria-label="Open documents" id="doc-tabs">
+        <button type="button" role="tab" class="doc-tab" id="doc-tab-plan" aria-selected="true" aria-controls="doc-pane-plan" data-action="doc-tab" data-doc="plan"><svg class="fq-icon"><use href="#i-doc"/></svg>plan.md<span class="doc-tab-tag">Central plan</span></button>
+        <button type="button" role="tab" class="doc-tab" id="doc-tab-vault" aria-selected="false" aria-controls="doc-pane-vault" data-action="doc-tab" data-doc="vault"><svg class="fq-icon"><use href="#i-lock"/></svg>Vault Manager</button>
+      </div>
+
+      <!-- plan.md, Markdown live preview -->
+      <div class="doc-panel" role="tabpanel" id="doc-pane-plan" aria-labelledby="doc-tab-plan" data-section="central-plan">
+        <div class="doc-pathbar" id="plan-pathbar">
+          <span class="mono">plan.md</span><span>· opened automatically as the project's central plan</span>
+          <span class="spacer"></span>
+          <div class="doc-mode" role="group" aria-label="View"><button type="button" aria-pressed="true">Live Preview</button><button type="button" aria-pressed="false">Source</button></div>
+        </div>
+        <article class="viewer-md-body" id="plan-doc">
+          <h1 id="plan-title">Kairos · Central Plan</h1>
+          <div class="md-meta" id="plan-meta"><span class="md-status in-progress">In progress</span><span>Phase 3 of 5</span><span>·</span><span>Updated today by the App Assistant</span></div>
+          <blockquote id="plan-authority">The master plan (<code>technical-design-master-plan.md</code>) decides module design; this plan records decisions and tracks delivery.</blockquote>
+
+          <h2 id="plan-goals">Goals</h2>
+          <ul id="plan-goals-list">
+            <li>Agents run every project command they need without seeing, printing, or storing a secret.</li>
+            <li>Project Review opens on this plan with the App Assistant beside it.</li>
+            <li>Mac first; cloud, Windows, and Linux follow later.</li>
+          </ul>
+
+          <h2 id="plan-phases">Phases</h2>
+          <table class="md-table" id="plan-phase-table">
+            <thead><tr><th>Phase</th><th>Scope</th><th>Status</th><th>Tasks</th></tr></thead>
+            <tbody>
+              <tr><td>1</td><td>Workbench shell, Supervise, Task Review</td><td><span class="md-status resolved">Resolved</span></td><td><a class="md-task-link" href="#">KAI-091</a>, <a class="md-task-link" href="#">KAI-122</a></td></tr>
+              <tr><td>2</td><td>QChat Orchestrator and App Assistant</td><td><span class="md-status resolved">Resolved</span></td><td><a class="md-task-link" href="#">KAI-130</a>, <a class="md-task-link" href="#">KAI-154</a></td></tr>
+              <tr><td>3</td><td>Project Vault and Project Review defaults</td><td><span class="md-status in-progress">In progress</span></td><td><a class="md-task-link" href="#plan-phase-3">KAI-298</a></td></tr>
+              <tr><td>4</td><td>Cluster nodes and remote runs</td><td><span class="md-status qa">QA</span></td><td><a class="md-task-link" href="#">KAI-191</a></td></tr>
+              <tr><td>5</td><td>Cloud and cross-platform</td><td><span class="md-status backlog">Backlog</span></td><td>None yet</td></tr>
+            </tbody>
+          </table>
+
+          <h2 id="plan-phase-3">Phase 3 · Project Vault</h2>
+          <p>Per-project secrets and environment variables, encrypted at rest and outside <code>kairos.db</code>. Agents use them only through <code>kairos vault run</code>.</p>
+          <ul class="md-checklist" id="plan-phase-3-list">
+            <li><span class="md-check done"><svg class="fq-icon"><use href="#i-check"/></svg></span><span>3.1 Domain contract and KSP v1 <code>vault.*</code> schema · <a class="md-task-link" href="#">KAI-298</a></span></li>
+            <li><span class="md-check done"><svg class="fq-icon"><use href="#i-check"/></svg></span><span>3.2 kairosd vault store, <code>vault.exec</code>, and output scrubbing</span></li>
+            <li><span class="md-check"></span><span>3.3 Vault Manager UI and Project Review defaults <span class="md-status qa">In review</span></span></li>
+            <li id="plan-item-stripe"><span class="md-check"></span><span>3.4 Stripe webhook tests <span class="md-status needs-you" id="plan-stripe-status">Needs STRIPE_WEBHOOK_SECRET</span></span></li>
+            <li><span class="md-check"></span><span>3.5 Mac Login Password unlock QA</span></li>
+          </ul>
+
+          <h3 id="plan-agent-rules">How agents use the Vault</h3>
+          <ol id="plan-agent-rules-list">
+            <li>List what exists: <code>kairos vault list</code> (names and types only).</li>
+            <li>Run with values injected: <code>kairos vault run --keys NAME -- &lt;command&gt;</code>.</li>
+            <li>Ask for a missing one: <code>kairos vault request NAME --reason "…"</code>.</li>
+          </ol>
+
+          <h2 id="plan-decisions">Decisions</h2>
+          <table class="md-table" id="plan-decision-table">
+            <thead><tr><th>Date</th><th>Decision</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">2026-12-17</td><td>Values stay hidden until you click <strong>View</strong>, then hide again after 30 s.</td></tr>
+              <tr><td class="mono">2026-12-17</td><td>The CLI has no command that prints a value; revealing one is desktop-only.</td></tr>
+              <tr><td class="mono">2026-11-06</td><td>Mac development first; other platforms wait.</td></tr>
+            </tbody>
+          </table>
+        </article>
+      </div>
+
+      <!-- Vault Manager -->
+      <div class="doc-panel" role="tabpanel" id="doc-pane-vault" aria-labelledby="doc-tab-vault" data-section="vault-manager" hidden>
+        <div class="vault-manager" id="vault-manager">
+          <div class="vault-manager-head" id="vault-manager-head">
+            <span class="vault-manager-icon"><svg class="fq-icon"><use href="#i-lock"/></svg></span>
+            <div class="vault-manager-heading">
+              <h2 class="vault-manager-title" id="vault-manager-title">Project Vault</h2>
+              <p class="vault-manager-sub" id="vault-manager-sub"><span data-vault-count-total>7</span> entries · AES-256-GCM, stored on this Mac only · <span data-vault-protection-label>Mac Login Password</span></p>
+            </div>
+            <div class="vault-lock-status" id="vault-manager-lock" data-vault-lock-card style="margin:0">
+              <span class="vault-lock-icon"><svg class="fq-icon" data-vault-lock-glyph><use href="#i-unlock"/></svg></span>
+              <span class="vault-lock-text"><span class="vault-lock-title" data-vault-lock-title>Unlocked</span><span class="vault-lock-sub" data-vault-lock-sub>Mac Login Password · locks in 30 min</span></span>
+              <button type="button" class="vault-btn" id="vault-manager-lock-toggle" data-action="toggle-lock" data-vault-lock-button>Lock</button>
+            </div>
+          </div>
+
+          <div class="vault-subtabs" role="tablist" aria-label="Vault sections" id="vault-subtabs">
+            <button type="button" role="tab" class="vault-subtab" id="vault-subtab-entries" aria-selected="true" aria-controls="vault-section-entries" data-action="vault-subtab" data-subtab="entries"><svg class="fq-icon"><use href="#i-lock"/></svg>Secrets &amp; Env Vars</button>
+            <button type="button" role="tab" class="vault-subtab" id="vault-subtab-import" aria-selected="false" aria-controls="vault-section-import" data-action="vault-subtab" data-subtab="import"><svg class="fq-icon"><use href="#i-upload"/></svg>Import .env</button>
+            <button type="button" role="tab" class="vault-subtab" id="vault-subtab-security" aria-selected="false" aria-controls="vault-section-security" data-action="vault-subtab" data-subtab="security"><svg class="fq-icon"><use href="#i-shield"/></svg>Encryption &amp; Security</button>
+            <button type="button" role="tab" class="vault-subtab" id="vault-subtab-audit" aria-selected="false" aria-controls="vault-section-audit" data-action="vault-subtab" data-subtab="audit"><svg class="fq-icon"><use href="#i-list"/></svg>Agent Audit Log</button>
+          </div>
+
+          <!-- 1. Secrets & Env Vars -->
+          <section role="tabpanel" id="vault-section-entries" aria-labelledby="vault-subtab-entries" data-section="vault-entries">
+            <div class="vault-callout" id="vault-agent-blind-callout">
+              <svg class="fq-icon"><use href="#i-shield"/></svg>
+              <div>
+                <div class="vault-callout-title">Agents never see these values</div>
+                <div>Agents run <code>kairos vault run --keys NAME -- &lt;command&gt;</code>. kairosd puts the value into that one process and removes it from the output, including encoded copies. No agent shell holds a value, and the CLI has no command that prints one. Viewing a value works only here, on this Mac.</div>
+              </div>
+            </div>
+
+            <div class="vault-request" id="vault-manager-request-stripe" data-request-card="req-stripe" style="margin:0 0 12px">
+              <div class="vault-request-head"><span class="vault-request-tag">Agent request</span><span class="vault-audit-who">· <strong>Claude</strong> on KAI-298 · 2 min ago</span><span class="spacer"></span>
+                <button type="button" class="vault-btn primary" data-action="fulfil-request" data-request="req-stripe"><svg class="fq-icon"><use href="#i-plus"/></svg>Add STRIPE_WEBHOOK_SECRET</button>
+                <button type="button" class="vault-btn ghost" data-action="dismiss-request" data-request="req-stripe">Dismiss</button>
+              </div>
+              <div class="vault-request-reason">Needed to run <code class="mono">pnpm test:webhooks</code> for plan item 3.4.</div>
+            </div>
+
+            <div class="vault-entries-tools" id="vault-entries-tools">
+              <div class="vault-filters" role="group" aria-label="Filter entries" id="vault-manager-filters">
+                <button type="button" class="vault-pill" aria-pressed="true" data-action="filter" data-filter="all">All<span class="vault-pill-count" data-vault-count-total>7</span></button>
+                <button type="button" class="vault-pill" aria-pressed="false" data-action="filter" data-filter="secret">Secrets<span class="vault-pill-count" data-vault-count-secret>4</span></button>
+                <button type="button" class="vault-pill" aria-pressed="false" data-action="filter" data-filter="env">Env Vars<span class="vault-pill-count" data-vault-count-env>3</span></button>
+              </div>
+              <label class="vault-search" id="vault-manager-search"><svg class="fq-icon"><use href="#i-search"/></svg><input type="search" placeholder="Search keys and descriptions" aria-label="Search keys and descriptions" data-vault-search></label>
+              <span class="spacer"></span>
+              <button type="button" class="vault-btn primary large" id="vault-add-entry" data-action="add-entry"><svg class="fq-icon"><use href="#i-plus"/></svg>Add Entry</button>
+            </div>
+
+            <div class="vault-table-wrap" id="vault-table-wrap">
+              <table class="vault-table" id="vault-table">
+                <colgroup><col style="width:30%"><col><col class="col-used" style="width:116px"><col style="width:204px"></colgroup>
+                <thead><tr><th>Name · Type</th><th>Value</th><th class="col-used">Last used</th><th style="text-align:right">Actions</th></tr></thead>
+                <tbody id="vault-table-body" data-vault-list="table">
+                  <tr data-vault-key="OPENAI_API_KEY" data-kind="secret">
+                    <td><div class="vault-key-cell"><span class="vault-key-line"><span class="vault-key-name" data-vault-keyname>OPENAI_API_KEY</span><span class="vault-badge kind-secret" data-vault-kind-badge>Secret</span></span><span class="vault-key-desc" data-vault-desc>Embeddings for the library search</span></div></td>
+                    <td><div class="vault-value-cell"><span class="vault-value" data-vault-value><span class="vault-value-text">••••••••••••</span><span class="vault-countdown" data-vault-countdown hidden></span></span> <button type="button" class="vault-btn" data-action="reveal" data-vault-reveal-btn><svg class="fq-icon"><use href="#i-eye"/></svg>View</button> <button type="button" class="vault-btn icon-only" data-action="copy-value" title="Copy value" aria-label="Copy value" data-vault-copy-btn hidden><svg class="fq-icon"><use href="#i-copy"/></svg></button></div></td>
+                    <td class="col-used"><span class="vault-used">4 min ago · 12 runs</span></td>
+                    <td><div class="vault-row-actions"><button type="button" class="vault-btn" data-action="copy-command" title="Copy the kairos vault run command"><svg class="fq-icon"><use href="#i-terminal"/></svg>Agent command</button><button type="button" class="vault-btn icon-only" data-action="edit-entry" title="Edit" aria-label="Edit"><svg class="fq-icon"><use href="#i-pencil"/></svg></button><button type="button" class="vault-btn icon-only danger" data-action="delete-entry" title="Delete" aria-label="Delete"><svg class="fq-icon"><use href="#i-trash"/></svg></button></div></td>
+                  </tr>
+                  <tr data-vault-key="ANTHROPIC_API_KEY" data-kind="secret">
+                    <td><div class="vault-key-cell"><span class="vault-key-line"><span class="vault-key-name" data-vault-keyname>ANTHROPIC_API_KEY</span><span class="vault-badge kind-secret" data-vault-kind-badge>Secret</span></span><span class="vault-key-desc" data-vault-desc>Provider key for the e2e suite</span></div></td>
+                    <td><div class="vault-value-cell"><span class="vault-value" data-vault-value><span class="vault-value-text">••••••••••••</span><span class="vault-countdown" data-vault-countdown hidden></span></span> <button type="button" class="vault-btn" data-action="reveal" data-vault-reveal-btn><svg class="fq-icon"><use href="#i-eye"/></svg>View</button> <button type="button" class="vault-btn icon-only" data-action="copy-value" title="Copy value" aria-label="Copy value" data-vault-copy-btn hidden><svg class="fq-icon"><use href="#i-copy"/></svg></button></div></td>
+                    <td class="col-used"><span class="vault-used">1 h ago · 3 runs</span></td>
+                    <td><div class="vault-row-actions"><button type="button" class="vault-btn" data-action="copy-command" title="Copy the kairos vault run command"><svg class="fq-icon"><use href="#i-terminal"/></svg>Agent command</button><button type="button" class="vault-btn icon-only" data-action="edit-entry" title="Edit" aria-label="Edit"><svg class="fq-icon"><use href="#i-pencil"/></svg></button><button type="button" class="vault-btn icon-only danger" data-action="delete-entry" title="Delete" aria-label="Delete"><svg class="fq-icon"><use href="#i-trash"/></svg></button></div></td>
+                  </tr>
+                  <tr data-vault-key="GITHUB_TOKEN" data-kind="secret">
+                    <td><div class="vault-key-cell"><span class="vault-key-line"><span class="vault-key-name" data-vault-keyname>GITHUB_TOKEN</span><span class="vault-badge kind-secret" data-vault-kind-badge>Secret</span></span><span class="vault-key-desc" data-vault-desc>Release uploads and PR comments</span></div></td>
+                    <td><div class="vault-value-cell"><span class="vault-value" data-vault-value><span class="vault-value-text">••••••••••••</span><span class="vault-countdown" data-vault-countdown hidden></span></span> <button type="button" class="vault-btn" data-action="reveal" data-vault-reveal-btn><svg class="fq-icon"><use href="#i-eye"/></svg>View</button> <button type="button" class="vault-btn icon-only" data-action="copy-value" title="Copy value" aria-label="Copy value" data-vault-copy-btn hidden><svg class="fq-icon"><use href="#i-copy"/></svg></button></div></td>
+                    <td class="col-used"><span class="vault-used">9 min ago · 7 runs</span></td>
+                    <td><div class="vault-row-actions"><button type="button" class="vault-btn" data-action="copy-command" title="Copy the kairos vault run command"><svg class="fq-icon"><use href="#i-terminal"/></svg>Agent command</button><button type="button" class="vault-btn icon-only" data-action="edit-entry" title="Edit" aria-label="Edit"><svg class="fq-icon"><use href="#i-pencil"/></svg></button><button type="button" class="vault-btn icon-only danger" data-action="delete-entry" title="Delete" aria-label="Delete"><svg class="fq-icon"><use href="#i-trash"/></svg></button></div></td>
+                  </tr>
+                  <tr data-vault-key="DATABASE_URL" data-kind="secret">
+                    <td><div class="vault-key-cell"><span class="vault-key-line"><span class="vault-key-name" data-vault-keyname>DATABASE_URL</span><span class="vault-badge kind-secret" data-vault-kind-badge>Secret</span></span><span class="vault-key-desc" data-vault-desc>Local development database</span></div></td>
+                    <td><div class="vault-value-cell"><span class="vault-value" data-vault-value><span class="vault-value-text">••••••••••••</span><span class="vault-countdown" data-vault-countdown hidden></span></span> <button type="button" class="vault-btn" data-action="reveal" data-vault-reveal-btn><svg class="fq-icon"><use href="#i-eye"/></svg>View</button> <button type="button" class="vault-btn icon-only" data-action="copy-value" title="Copy value" aria-label="Copy value" data-vault-copy-btn hidden><svg class="fq-icon"><use href="#i-copy"/></svg></button></div></td>
+                    <td class="col-used"><span class="vault-used">Yesterday · 21 runs</span></td>
+                    <td><div class="vault-row-actions"><button type="button" class="vault-btn" data-action="copy-command" title="Copy the kairos vault run command"><svg class="fq-icon"><use href="#i-terminal"/></svg>Agent command</button><button type="button" class="vault-btn icon-only" data-action="edit-entry" title="Edit" aria-label="Edit"><svg class="fq-icon"><use href="#i-pencil"/></svg></button><button type="button" class="vault-btn icon-only danger" data-action="delete-entry" title="Delete" aria-label="Delete"><svg class="fq-icon"><use href="#i-trash"/></svg></button></div></td>
+                  </tr>
+                  <tr data-vault-key="NODE_ENV" data-kind="env">
+                    <td><div class="vault-key-cell"><span class="vault-key-line"><span class="vault-key-name" data-vault-keyname>NODE_ENV</span><span class="vault-badge kind-env" data-vault-kind-badge>Env Var</span></span><span class="vault-key-desc" data-vault-desc>Runtime mode for local runs</span></div></td>
+                    <td><div class="vault-value-cell"><span class="vault-value" data-vault-value><span class="vault-value-text">••••••••••••</span><span class="vault-countdown" data-vault-countdown hidden></span></span> <button type="button" class="vault-btn" data-action="reveal" data-vault-reveal-btn><svg class="fq-icon"><use href="#i-eye"/></svg>View</button> <button type="button" class="vault-btn icon-only" data-action="copy-value" title="Copy value" aria-label="Copy value" data-vault-copy-btn hidden><svg class="fq-icon"><use href="#i-copy"/></svg></button></div></td>
+                    <td class="col-used"><span class="vault-used">4 min ago · 30 runs</span></td>
+                    <td><div class="vault-row-actions"><button type="button" class="vault-btn" data-action="copy-command" title="Copy the kairos vault run command"><svg class="fq-icon"><use href="#i-terminal"/></svg>Agent command</button><button type="button" class="vault-btn icon-only" data-action="edit-entry" title="Edit" aria-label="Edit"><svg class="fq-icon"><use href="#i-pencil"/></svg></button><button type="button" class="vault-btn icon-only danger" data-action="delete-entry" title="Delete" aria-label="Delete"><svg class="fq-icon"><use href="#i-trash"/></svg></button></div></td>
+                  </tr>
+                  <tr data-vault-key="API_BASE_URL" data-kind="env">
+                    <td><div class="vault-key-cell"><span class="vault-key-line"><span class="vault-key-name" data-vault-keyname>API_BASE_URL</span><span class="vault-badge kind-env" data-vault-kind-badge>Env Var</span></span><span class="vault-key-desc" data-vault-desc>Mock API host for tests</span></div></td>
+                    <td><div class="vault-value-cell"><span class="vault-value" data-vault-value><span class="vault-value-text">••••••••••••</span><span class="vault-countdown" data-vault-countdown hidden></span></span> <button type="button" class="vault-btn" data-action="reveal" data-vault-reveal-btn><svg class="fq-icon"><use href="#i-eye"/></svg>View</button> <button type="button" class="vault-btn icon-only" data-action="copy-value" title="Copy value" aria-label="Copy value" data-vault-copy-btn hidden><svg class="fq-icon"><use href="#i-copy"/></svg></button></div></td>
+                    <td class="col-used"><span class="vault-used">2 h ago · 5 runs</span></td>
+                    <td><div class="vault-row-actions"><button type="button" class="vault-btn" data-action="copy-command" title="Copy the kairos vault run command"><svg class="fq-icon"><use href="#i-terminal"/></svg>Agent command</button><button type="button" class="vault-btn icon-only" data-action="edit-entry" title="Edit" aria-label="Edit"><svg class="fq-icon"><use href="#i-pencil"/></svg></button><button type="button" class="vault-btn icon-only danger" data-action="delete-entry" title="Delete" aria-label="Delete"><svg class="fq-icon"><use href="#i-trash"/></svg></button></div></td>
+                  </tr>
+                  <tr data-vault-key="LOG_LEVEL" data-kind="env">
+                    <td><div class="vault-key-cell"><span class="vault-key-line"><span class="vault-key-name" data-vault-keyname>LOG_LEVEL</span><span class="vault-badge kind-env" data-vault-kind-badge>Env Var</span></span><span class="vault-key-desc" data-vault-desc>kairosd log verbosity</span></div></td>
+                    <td><div class="vault-value-cell"><span class="vault-value" data-vault-value><span class="vault-value-text">••••••••••••</span><span class="vault-countdown" data-vault-countdown hidden></span></span> <button type="button" class="vault-btn" data-action="reveal" data-vault-reveal-btn><svg class="fq-icon"><use href="#i-eye"/></svg>View</button> <button type="button" class="vault-btn icon-only" data-action="copy-value" title="Copy value" aria-label="Copy value" data-vault-copy-btn hidden><svg class="fq-icon"><use href="#i-copy"/></svg></button></div></td>
+                    <td class="col-used"><span class="vault-used">Never</span></td>
+                    <td><div class="vault-row-actions"><button type="button" class="vault-btn" data-action="copy-command" title="Copy the kairos vault run command"><svg class="fq-icon"><use href="#i-terminal"/></svg>Agent command</button><button type="button" class="vault-btn icon-only" data-action="edit-entry" title="Edit" aria-label="Edit"><svg class="fq-icon"><use href="#i-pencil"/></svg></button><button type="button" class="vault-btn icon-only danger" data-action="delete-entry" title="Delete" aria-label="Delete"><svg class="fq-icon"><use href="#i-trash"/></svg></button></div></td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="vault-empty" id="vault-table-empty" data-vault-empty hidden>No entries match.</div>
+              <div class="vault-table-foot" id="vault-table-foot"><svg class="fq-icon"><use href="#i-lock"/></svg>Values are hidden by default. A viewed value hides again after 30 seconds, and every view is written to the audit log.</div>
+            </div>
+          </section>
+
+          <!-- 2. Import .env -->
+          <section role="tabpanel" id="vault-section-import" aria-labelledby="vault-subtab-import" data-section="vault-import" hidden>
+            <h3 class="vault-section-title">Import a .env file</h3>
+            <p class="vault-section-sub">Paste the file's text. Kairos reads it on this Mac and sorts each line: names that look like credentials become <strong>Secrets</strong>, the rest <strong>Env Vars</strong>. Change any type before you import. Nothing is saved until you click Import.</p>
+            <div class="vault-import-grid" id="vault-import-grid">
+              <div class="vault-card" id="vault-import-input-card">
+                <div class="vault-field">
+                  <label for="vault-import-text">.env contents</label>
+                  <textarea class="vault-textarea" id="vault-import-text" spellcheck="false"># Demo values only
+NODE_ENV=production
+LOG_LEVEL=info
+STRIPE_WEBHOOK_SECRET="demo_placeholder_not_a_real_key"
+REDIS_URL=demo-redis-connection-placeholder
+export FEATURE_FLAGS=vault,qchat
+SENTRY_DSN=demo-sentry-dsn-placeholder
+BROKEN LINE WITHOUT EQUALS</textarea>
+                </div>
+                <ul class="vault-parse-errors" id="vault-import-errors"></ul>
+              </div>
+              <div class="vault-card" id="vault-import-preview-card">
+                <div class="vault-field-label" style="color:var(--fq-text-muted);font-size:11.5px;margin-bottom:6px">Preview · <span id="vault-import-count">0</span> entries</div>
+                <table class="vault-table" id="vault-import-preview">
+                  <thead><tr><th>Name</th><th>Type</th><th>Value</th><th>Result</th></tr></thead>
+                  <tbody id="vault-import-preview-body"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="vault-actions-row">
+              <button type="button" class="vault-btn primary large" id="vault-import-apply" data-action="import-apply"><svg class="fq-icon"><use href="#i-upload"/></svg>Import <span id="vault-import-apply-count">0</span> entries</button>
+              <button type="button" class="vault-btn large" id="vault-import-clear" data-action="import-clear">Clear</button>
+              <span class="note">After import, delete the .env file from your repository and run commands with <code class="mono">kairos vault run</code>.</span>
+            </div>
+          </section>
+
+          <!-- 3. Encryption & Security -->
+          <section role="tabpanel" id="vault-section-security" aria-labelledby="vault-subtab-security" data-section="vault-security" hidden>
+            <h3 class="vault-section-title">Protection</h3>
+            <p class="vault-section-sub">Every mode encrypts this project's vault with AES-256-GCM in its own file under Kairos's support folder. It is kept out of <code class="mono">kairos.db</code>, backups, sync, and library exports.</p>
+            <div class="vault-modes" role="radiogroup" aria-label="Vault protection" id="vault-protection-modes">
+              <label class="vault-mode-card" id="vault-mode-standard">
+                <input type="radio" name="vault-protection" value="standard" data-action="protection">
+                <span class="vault-mode-name">Standard</span>
+                <span class="vault-mode-tech">Keychain · AES-256-GCM</span>
+                <span class="vault-mode-desc">The key lives in your macOS Keychain. The vault unlocks while you are logged in to this Mac.</span>
+                <span class="vault-mode-tag">Default</span>
+              </label>
+              <label class="vault-mode-card" id="vault-mode-passphrase">
+                <input type="radio" name="vault-protection" value="passphrase" data-action="protection">
+                <span class="vault-mode-name">Custom Vault Password</span>
+                <span class="vault-mode-tech">scrypt → AES-256-GCM</span>
+                <span class="vault-mode-desc">A password only for this vault. Kairos never stores it; forgetting it means the values are lost.</span>
+                <span class="vault-mode-tag">Strongest separation</span>
+              </label>
+              <label class="vault-mode-card" id="vault-mode-system">
+                <input type="radio" name="vault-protection" value="system_password" data-action="protection" checked>
+                <span class="vault-mode-name">Mac Login Password</span>
+                <span class="vault-mode-tech">macOS account auth + scrypt</span>
+                <span class="vault-mode-desc">Unlock with the password you log in to this Mac with. macOS checks it; Kairos never keeps it or passes it on a command line.</span>
+                <span class="vault-mode-tag">Current</span>
+              </label>
+            </div>
+            <div class="vault-card vault-protection-extra" id="vault-protection-passphrase-fields" hidden>
+              <div class="vault-grid-2">
+                <div class="vault-field"><label for="vault-new-pass">New vault password</label><input class="vault-input" type="password" id="vault-new-pass" autocomplete="new-password" placeholder="At least 6 characters"></div>
+                <div class="vault-field"><label for="vault-new-pass-2">Confirm</label><input class="vault-input" type="password" id="vault-new-pass-2" autocomplete="new-password"></div>
+              </div>
+              <div class="vault-field-error" id="vault-pass-error" hidden></div>
+            </div>
+            <div class="vault-card vault-protection-extra" id="vault-protection-system-fields">
+              <div class="vault-field-help">macOS will ask for your login password to confirm the switch. Kairos passes it to macOS over a private channel and keeps only a key derived from it.</div>
+            </div>
+            <div class="vault-actions-row"><button type="button" class="vault-btn primary large" id="vault-protection-apply" data-action="protection-apply">Apply protection</button><span class="note" id="vault-protection-note">Current: Mac Login Password</span></div>
+
+            <h3 class="vault-section-title" style="margin-top:24px">Lock</h3>
+            <div class="vault-card" id="vault-lock-settings">
+              <div class="vault-settings-row">
+                <div class="vault-state-big" data-vault-lock-card id="vault-security-lock">
+                  <span class="vault-lock-icon"><svg class="fq-icon" data-vault-lock-glyph><use href="#i-unlock"/></svg></span>
+                  <span class="vault-lock-text"><span class="vault-lock-title" data-vault-lock-title>Unlocked</span><span class="vault-lock-sub" data-vault-lock-sub>Mac Login Password · locks in 30 min</span></span>
+                </div>
+                <span class="spacer"></span>
+                <button type="button" class="vault-btn large" id="vault-security-lock-toggle" data-action="toggle-lock" data-vault-lock-button>Lock</button>
+              </div>
+              <div class="vault-settings-row">
+                <div class="vault-settings-label"><strong>Auto-lock</strong><span>Lock after this long with no use. Agents' <code class="mono">kairos vault run</code> calls wait for you to unlock.</span></div>
+                <select class="vault-select" id="vault-autolock" data-action="autolock" aria-label="Auto-lock timeout">
+                  <option value="5">After 5 minutes</option>
+                  <option value="15">After 15 minutes</option>
+                  <option value="30" selected>After 30 minutes</option>
+                  <option value="60">After 1 hour</option>
+                  <option value="240">After 4 hours</option>
+                  <option value="1440">After 24 hours</option>
+                </select>
+              </div>
+              <div class="vault-settings-row">
+                <div class="vault-settings-label"><strong>Lock when this Mac sleeps</strong><span>Also lock when the screen locks.</span></div>
+                <input type="checkbox" id="vault-lock-on-sleep" checked style="accent-color:var(--fq-accent)" aria-label="Lock when this Mac sleeps">
+              </div>
+            </div>
+          </section>
+
+          <!-- 4. Agent Audit Log -->
+          <section role="tabpanel" id="vault-section-audit" aria-labelledby="vault-subtab-audit" data-section="vault-audit" hidden>
+            <div class="vault-entries-tools">
+              <div class="vault-filters" role="group" aria-label="Filter audit log" id="vault-audit-filters">
+                <button type="button" class="vault-pill" aria-pressed="true" data-action="audit-filter" data-audit="all">All</button>
+                <button type="button" class="vault-pill" aria-pressed="false" data-action="audit-filter" data-audit="exec">Runs</button>
+                <button type="button" class="vault-pill" aria-pressed="false" data-action="audit-filter" data-audit="denied">Blocked</button>
+                <button type="button" class="vault-pill" aria-pressed="false" data-action="audit-filter" data-audit="change">Changes</button>
+              </div>
+              <span class="spacer"></span>
+              <span class="vault-audit-who">The last 200 events · values are never logged</span>
+            </div>
+            <div class="vault-table-wrap">
+              <table class="vault-table vault-audit-table" id="vault-audit-table">
+                <colgroup><col style="width:72px"><col style="width:100px"><col style="width:124px"><col><col style="width:160px"><col style="width:108px"></colgroup>
+                <thead><tr><th>Time</th><th>Event</th><th>Who</th><th>Command</th><th>Keys</th><th>Result</th></tr></thead>
+                <tbody id="vault-audit-body">
+                  <tr data-audit-kind="exec"><td class="vault-audit-time">18:42:08</td><td><span class="vault-audit-action exec">vault.exec</span></td><td class="vault-audit-who"><strong>Claude</strong> · KAI-298</td><td><span class="vault-audit-cmd">pnpm test:e2e --project=library</span></td><td><div class="vault-keys"><span class="vault-key-chip">OPENAI_API_KEY</span><span class="vault-key-chip">NODE_ENV</span></div></td><td><span class="vault-exit-ok">exit 0</span><br><span class="vault-redact none">0 redactions</span></td></tr>
+                  <tr data-audit-kind="exec"><td class="vault-audit-time">18:39:51</td><td><span class="vault-audit-action exec">vault.exec</span></td><td class="vault-audit-who"><strong>Codex</strong> · KAI-191</td><td><span class="vault-audit-cmd">gh release upload v0.9.4 dist/Kairos.dmg</span></td><td><div class="vault-keys"><span class="vault-key-chip">GITHUB_TOKEN</span></div></td><td><span class="vault-exit-ok">exit 0</span><br><span class="vault-redact caught">1 redaction</span></td></tr>
+                  <tr data-audit-kind="denied"><td class="vault-audit-time">18:37:13</td><td><span class="vault-audit-action denied">exec_denied</span></td><td class="vault-audit-who"><strong>Claude</strong> · KAI-298</td><td><span class="vault-audit-cmd">printenv</span></td><td><div class="vault-keys"><span class="vault-key-chip">DATABASE_URL</span></div></td><td><span class="vault-exit-bad">blocked</span><br><span class="vault-redact none">prints the environment</span></td></tr>
+                  <tr data-audit-kind="exec"><td class="vault-audit-time">18:35:02</td><td><span class="vault-audit-action exec">vault.exec</span></td><td class="vault-audit-who"><strong>Claude</strong> · KAI-298</td><td><span class="vault-audit-cmd">sh -c 'echo $DATABASE_URL | base64'</span></td><td><div class="vault-keys"><span class="vault-key-chip">DATABASE_URL</span></div></td><td><span class="vault-exit-ok">exit 0</span><br><span class="vault-redact caught">1 redaction (base64)</span></td></tr>
+                  <tr data-audit-kind="change"><td class="vault-audit-time">18:30:44</td><td><span class="vault-audit-action access">request</span></td><td class="vault-audit-who"><strong>Claude</strong> · KAI-298</td><td><span class="vault-audit-cmd">kairos vault request STRIPE_WEBHOOK_SECRET</span></td><td><div class="vault-keys"><span class="vault-key-chip">STRIPE_WEBHOOK_SECRET</span></div></td><td><span class="vault-redact none">waiting for you</span></td></tr>
+                  <tr data-audit-kind="change"><td class="vault-audit-time">18:12:19</td><td><span class="vault-audit-action access">reveal</span></td><td class="vault-audit-who"><strong>You</strong> · desktop</td><td><span class="vault-audit-cmd">Viewed in Vault Manager</span></td><td><div class="vault-keys"><span class="vault-key-chip">API_BASE_URL</span></div></td><td><span class="vault-redact none">hid after 30 s</span></td></tr>
+                  <tr data-audit-kind="change"><td class="vault-audit-time">17:58:03</td><td><span class="vault-audit-action state">unlock</span></td><td class="vault-audit-who"><strong>You</strong> · desktop</td><td><span class="vault-audit-cmd">Mac Login Password</span></td><td><div class="vault-keys"></div></td><td><span class="vault-exit-ok">ok</span></td></tr>
+                  <tr data-audit-kind="change"><td class="vault-audit-time">17:40:27</td><td><span class="vault-audit-action change">import</span></td><td class="vault-audit-who"><strong>You</strong> · desktop</td><td><span class="vault-audit-cmd">.env import (7 entries)</span></td><td><div class="vault-keys"><span class="vault-key-chip">+7</span></div></td><td><span class="vault-exit-ok">ok</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== Right: QChat App Assistant / Orchestrator ===================== -->
+    <aside class="proto-column qchat-column" id="qchat-panel" data-section="qchat-app-assistant" aria-label="QChat">
+      <div class="qchat central assistant" id="qchat">
+        <div class="qchat-modes" role="tablist" aria-label="QChat mode" id="qchat-modes">
+          <button type="button" role="tab" aria-selected="false" class="qchat-mode orchestrator" id="qchat-mode-orchestrator" data-action="qchat-mode" data-qchat-mode="orchestrator"><span class="qchat-mode-dot" aria-hidden="true"></span>Orchestrator<span class="qchat-mode-badge" aria-label="1 needs you">1</span></button>
+          <button type="button" role="tab" aria-selected="true" class="qchat-mode assistant on" id="qchat-mode-assistant" data-action="qchat-mode" data-qchat-mode="assistant">App Assistant</button>
+        </div>
+        <div class="qchat-scope" id="qchat-scope">Opened on the right by Project Review · helps with the Kairos plan, tasks, and Vault</div>
+        <div class="qchat-tabs" role="tablist" aria-label="QChat tabs" id="qchat-tabs">
+          <div class="qchat-tab on" id="qchat-tab-plan"><button type="button" role="tab" aria-selected="true" class="qchat-tab-pick" data-action="qchat-tab" data-tab="plan"><span class="qchat-tab-title">Project plan</span></button></div>
+          <div class="qchat-tab" id="qchat-tab-vault"><button type="button" role="tab" aria-selected="false" class="qchat-tab-pick" data-action="qchat-tab" data-tab="vault"><span class="qchat-tab-title">Vault setup</span></button></div>
+          <button type="button" class="qchat-tab-add" id="qchat-tab-add" aria-label="New chat tab" title="New chat tab" data-action="qchat-tab-add"><svg class="fq-icon"><use href="#i-plus"/></svg></button>
+        </div>
+        <div class="qchat-settings" id="qchat-settings">
+          <button type="button" class="qchat-menu" id="qchat-provider" title="The agent that answers in the App Assistant's tabs">Claude<svg class="fq-icon"><use href="#i-chevron"/></svg></button>
+          <button type="button" class="qchat-menu model" id="qchat-model" title="The model the next message runs on">Opus 5.5<svg class="fq-icon"><use href="#i-chevron"/></svg></button>
+          <button type="button" class="qchat-menu" id="qchat-effort" title="Reasoning effort for the next message">medium<svg class="fq-icon"><use href="#i-chevron"/></svg></button>
+          <span class="spacer"></span>
+          <button type="button" class="qchat-clear" id="qchat-clear" title="Erase this conversation and start a fresh session" data-action="qchat-clear">Clear Chat</button>
+        </div>
+
+        <div class="qchat-transcript" id="qchat-transcript" aria-live="polite">
+          <div class="qchat-msg watch" id="qchat-msg-1">
+            <div class="qchat-msg-head"><span class="qchat-msg-label"><svg class="fq-icon"><use href="#i-sparkle"/></svg>KAIROS</span></div>
+            <div class="qchat-md"><p>Project Review opened <strong>plan.md</strong>, the Kairos central plan. The App Assistant can edit the plan, file tasks, and set up the Vault.</p></div>
+          </div>
+          <div class="qchat-msg user" id="qchat-msg-2">
+            <div class="qchat-msg-head"><span class="qchat-msg-label"><svg class="fq-icon"><use href="#i-person"/></svg>YOU</span></div>
+            <div class="qchat-md"><p>Add a Stripe webhook step to Phase 3. The Claude agent on KAI-298 needs the webhook signing value to run its tests.</p></div>
+          </div>
+          <div class="qchat-msg agent" id="qchat-msg-3">
+            <div class="qchat-msg-head"><span class="qchat-msg-label"><svg class="fq-icon"><use href="#i-terminal"/></svg>APP ASSISTANT</span></div>
+            <div class="qchat-md">
+              <p>Added <strong>3.4 Stripe webhook tests</strong> to Phase 3 of <code>plan.md</code>, linked to <a class="md-task-link" href="#plan-phase-3" data-action="open-plan">KAI-298</a>.</p>
+              <p>Please <strong>don't paste the value here</strong>. The agent has already requested <code>STRIPE_WEBHOOK_SECRET</code>, so add it in <strong>Vault</strong>. The agent then runs:</p>
+              <pre>kairos vault run --keys STRIPE_WEBHOOK_SECRET -- pnpm test:webhooks</pre>
+              <p>kairosd puts the value into that one process and removes it from the output. The agent's shell, its transcript, and this chat never see it.</p>
+              <div class="qchat-chip-row">
+                <button type="button" class="qchat-chip accent" id="qchat-chip-add-request" data-action="fulfil-request" data-request="req-stripe">Add STRIPE_WEBHOOK_SECRET</button>
+                <button type="button" class="qchat-chip" id="qchat-chip-open-plan" data-action="open-plan">Open plan.md</button>
+              </div>
+            </div>
+          </div>
+          <div class="qchat-msg user" id="qchat-msg-4">
+            <div class="qchat-msg-head"><span class="qchat-msg-label"><svg class="fq-icon"><use href="#i-person"/></svg>YOU</span></div>
+            <div class="qchat-md"><p>What's still open in the plan?</p></div>
+          </div>
+          <div class="qchat-msg agent" id="qchat-msg-5">
+            <div class="qchat-msg-head"><span class="qchat-msg-label"><svg class="fq-icon"><use href="#i-terminal"/></svg>APP ASSISTANT</span></div>
+            <div class="qchat-md">
+              <p>Three items in <strong>Phase 3 · Project Vault</strong>:</p>
+              <ul>
+                <li><a class="md-task-link" href="#plan-phase-3" data-action="open-plan">KAI-298</a> Vault Manager UI: in review (Lane 3)</li>
+                <li>Stripe webhook tests: waiting on <code>STRIPE_WEBHOOK_SECRET</code></li>
+                <li>Mac Login Password unlock: QA on this Mac</li>
+              </ul>
+              <p>Nothing else is blocked. Want me to file the webhook tests as their own task?</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="qchat-composer" id="qchat-composer">
+          <textarea class="qchat-input" id="qchat-input" rows="1" placeholder="Ask the App Assistant about the plan, tasks, or Vault…" aria-label="Message the App Assistant"></textarea>
+          <button type="button" class="qchat-send" id="qchat-send" aria-label="Send" title="Send (Return)" data-action="qchat-send" disabled><svg class="fq-icon"><use href="#i-send"/></svg></button>
+        </div>
+        <div class="qchat-hint" id="qchat-hint"><svg class="fq-icon"><use href="#i-shield"/></svg>Never paste keys or tokens in chat; store them in the Vault.</div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- ===================== Status bar ===================== -->
+  <footer class="shell-statusbar" id="app-statusbar" data-section="app-statusbar">
+    <span><span class="dot" aria-hidden="true"></span>kairosd connected</span>
+    <span id="statusbar-vault"><span class="dot" id="statusbar-vault-dot" aria-hidden="true"></span><span id="statusbar-vault-text">Vault unlocked · 7 entries</span></span>
+    <span>4 agents running</span>
+    <span class="spacer"></span>
+    <span>Project Review · Kairos</span>
+  </footer>
+</div>
+
+<!-- ===================== Modals (one at a time) ===================== -->
+<div class="proto-modal-backdrop" id="modal-entry" data-section="vault-entry-modal" hidden>
+  <div class="proto-modal" role="dialog" aria-modal="true" aria-labelledby="modal-entry-title">
+    <h3 id="modal-entry-title">Add Entry</h3>
+    <p id="modal-entry-note" hidden></p>
+    <div class="vault-field"><label for="modal-entry-key">Name</label><input class="vault-input mono" id="modal-entry-key" placeholder="STRIPE_WEBHOOK_SECRET" autocomplete="off" spellcheck="false"><span class="vault-field-error" id="modal-entry-key-error" hidden></span></div>
+    <div class="vault-field"><span class="vault-field-label">Type</span>
+      <div class="proto-seg" role="group" aria-label="Type" id="modal-entry-kind"><button type="button" aria-pressed="true" data-action="modal-kind" data-kind="secret">Secret</button><button type="button" aria-pressed="false" data-action="modal-kind" data-kind="env">Env Var</button></div>
+    </div>
+    <div class="vault-field"><label for="modal-entry-value">Value</label><textarea class="vault-input" id="modal-entry-value" rows="2" spellcheck="false" autocomplete="off" placeholder="Paste the value"></textarea><span class="vault-field-help" id="modal-entry-value-help">Encrypted when you save. Agents can use it but never read it.</span></div>
+    <div class="vault-field"><label for="modal-entry-desc">Description <span style="color:var(--fq-text-faint)">(optional, agents can read this)</span></label><input class="vault-input" id="modal-entry-desc" placeholder="What it's for"></div>
+    <div class="proto-modal-actions"><button type="button" class="vault-btn large" data-action="modal-close">Cancel</button><button type="button" class="vault-btn primary large" id="modal-entry-save" data-action="modal-entry-save">Save</button></div>
+  </div>
+</div>
+
+<div class="proto-modal-backdrop" id="modal-delete" data-section="vault-delete-modal" hidden>
+  <div class="proto-modal" role="dialog" aria-modal="true" aria-labelledby="modal-delete-title">
+    <h3 id="modal-delete-title">Delete <span class="mono" id="modal-delete-key">KEY</span>?</h3>
+    <p>Agents that run <code id="modal-delete-cmd">kairos vault run --keys KEY</code> will stop working until you add it again. This cannot be undone.</p>
+    <div class="proto-modal-actions"><button type="button" class="vault-btn large" data-action="modal-close">Cancel</button><button type="button" class="vault-btn danger-fill large" id="modal-delete-confirm" data-action="modal-delete-confirm">Delete</button></div>
+  </div>
+</div>
+
+<div class="proto-modal-backdrop" id="modal-unlock" data-section="vault-unlock-modal" hidden>
+  <div class="proto-modal" role="dialog" aria-modal="true" aria-labelledby="modal-unlock-title">
+    <h3 id="modal-unlock-title">Unlock the Kairos vault</h3>
+    <p id="modal-unlock-text">Enter your Mac login password. macOS checks it; Kairos does not keep it.</p>
+    <div class="vault-field"><label for="modal-unlock-input" id="modal-unlock-label">Mac login password</label><input class="vault-input" type="password" id="modal-unlock-input" autocomplete="current-password"><span class="vault-field-error" id="modal-unlock-error" hidden>Enter a password to unlock (any text works in this prototype).</span></div>
+    <div class="proto-modal-actions"><button type="button" class="vault-btn large" data-action="modal-close">Cancel</button><button type="button" class="vault-btn primary large" id="modal-unlock-confirm" data-action="modal-unlock-confirm">Unlock</button></div>
+  </div>
+</div>
+
+<div class="proto-toast" id="toast" role="status" hidden><svg class="fq-icon"><use href="#i-check"/></svg><span id="toast-text"></span></div>
+
+<template id="tpl-compact-row">
+  <li class="vault-compact-row" data-vault-key="" data-kind="secret">
+    <span class="vault-compact-key"><span data-vault-keyname></span><span class="vault-badge kind-secret" data-vault-kind-badge>Secret</span></span>
+    <span class="vault-value" data-vault-value><span class="vault-value-text">••••••••••••</span><span class="vault-countdown" data-vault-countdown hidden></span></span>
+    <span class="vault-compact-actions"><button type="button" class="vault-btn" data-action="reveal" data-vault-reveal-btn><svg class="fq-icon"><use href="#i-eye"/></svg>View</button><button type="button" class="vault-btn icon-only" data-action="copy-value" title="Copy value" aria-label="Copy value" data-vault-copy-btn hidden><svg class="fq-icon"><use href="#i-copy"/></svg></button></span>
+  </li>
+</template>
+<template id="tpl-table-row">
+  <tr data-vault-key="" data-kind="secret">
+    <td><div class="vault-key-cell"><span class="vault-key-line"><span class="vault-key-name" data-vault-keyname></span><span class="vault-badge kind-secret" data-vault-kind-badge>Secret</span></span><span class="vault-key-desc" data-vault-desc></span></div></td>
+    <td><div class="vault-value-cell"><span class="vault-value" data-vault-value><span class="vault-value-text">••••••••••••</span><span class="vault-countdown" data-vault-countdown hidden></span></span> <button type="button" class="vault-btn" data-action="reveal" data-vault-reveal-btn><svg class="fq-icon"><use href="#i-eye"/></svg>View</button> <button type="button" class="vault-btn icon-only" data-action="copy-value" title="Copy value" aria-label="Copy value" data-vault-copy-btn hidden><svg class="fq-icon"><use href="#i-copy"/></svg></button></div></td>
+    <td class="col-used"><span class="vault-used">Never</span></td>
+    <td><div class="vault-row-actions"><button type="button" class="vault-btn" data-action="copy-command" title="Copy the kairos vault run command"><svg class="fq-icon"><use href="#i-terminal"/></svg>Agent command</button><button type="button" class="vault-btn icon-only" data-action="edit-entry" title="Edit" aria-label="Edit"><svg class="fq-icon"><use href="#i-pencil"/></svg></button><button type="button" class="vault-btn icon-only danger" data-action="delete-entry" title="Delete" aria-label="Delete"><svg class="fq-icon"><use href="#i-trash"/></svg></button></div></td>
+  </tr>
+</template>
+
+<script>
+(function () {
+  "use strict";
+
+  // Demo-only placeholder values, held in script memory and never in the markup, the way the live
+  // UI fetches one value per View click (vault.reveal). None has a real credential's shape.
+  var DEMO_VALUES = {
+    OPENAI_API_KEY: "demo-vault-value-001",
+    ANTHROPIC_API_KEY: "demo-vault-value-002",
+    GITHUB_TOKEN: "demo_placeholder_not_a_real_token",
+    DATABASE_URL: "demo-db-connection-placeholder",
+    NODE_ENV: "development",
+    API_BASE_URL: "https://api.example.test",
+    LOG_LEVEL: "debug"
+  };
+  var MASK = "\u2022".repeat(12);
+  var REVEAL_SECONDS = 30;
+  var KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+  // Mirrors classifyVaultKey in @kairos/domain/vault.
+  var CREDENTIAL_HINT = /(?:^|_)(?:SECRET|TOKEN|KEY|PASSWORD|PASSWD|PWD|AUTH|CREDENTIAL|CREDENTIALS|PRIVATE|CERT|CERTIFICATE|DSN|DATABASE_URL|CONNECTION_STRING|WEBHOOK|SIGNING|COOKIE|SESSION|JWT|BEARER|PAT|APIKEY|OAUTH|CLIENT_SECRET|SMTP_PASS|ENCRYPTION|MASTER|SIGN)(?:$|_)/i;
+  var PROTECTION_LABELS = { standard: "Standard (Keychain)", passphrase: "Custom Vault Password", system_password: "Mac Login Password" };
+
+  var state = {
+    locked: false,
+    protection: "system_password",
+    autoLock: 30,
+    filter: "all",
+    query: "",
+    reveals: {},          // key -> { left, timer }
+    modalKind: "secret",
+    editing: null,        // key being edited, or null when adding
+    pendingRequest: null, // request id the open Add modal fulfils
+    deleting: null,
+    importKinds: {}       // key -> kind override in the import preview
+  };
+
+  var $ = function (sel, root) { return (root || document).querySelector(sel); };
+  var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
+  var kindLabel = function (k) { return k === "env" ? "Env Var" : "Secret"; };
+  var classify = function (name) { return CREDENTIAL_HINT.test(name) ? "secret" : "env"; };
+  var agentCommand = function (name) { return "kairos vault run --keys " + name + " -- <command>"; };
+  function pad(n) { return n < 10 ? "0" + n : String(n); }
+  function nowClock() { var d = new Date(); return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()); }
+  function escapeHtml(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+
+  // ---------- Toast + clipboard ----------
+  var toastTimer = null;
+  function toast(text) {
+    $("#toast-text").textContent = text;
+    $("#toast").hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { $("#toast").hidden = true; }, 2400);
+  }
+  function copyText(text, message) {
+    var done = function () { toast(message); };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(done, done); return; }
+    } catch (e) { /* sandboxed preview: fall through */ }
+    done();
+  }
+
+  // ---------- Theme + toolbar ----------
+  function toggleTheme() {
+    var root = document.documentElement;
+    var light = root.getAttribute("data-theme") !== "light";
+    root.setAttribute("data-theme", light ? "light" : "dark");
+    $("#toolbar-theme-label").textContent = light ? "Dark" : "Light";
+    $("#toolbar-theme-icon use").setAttribute("href", light ? "#i-moon" : "#i-sun");
+  }
+  function setMode(mode) {
+    $$("#toolbar-modes button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.mode === mode)); });
+    $("#toolbar-title").textContent = mode === "review" ? "Review" : mode === "supervise" ? "Supervise" : "Prototype";
+    if (mode !== "review") toast("This prototype shows Project Review; " + (mode === "supervise" ? "Supervise" : "Prototype") + " keeps its current layout.");
+  }
+
+  // ---------- Tabs ----------
+  function selectTabs(tabSel, attr, value, panePrefix) {
+    $$(tabSel).forEach(function (t) {
+      var on = t.dataset[attr] === value;
+      t.setAttribute("aria-selected", String(on));
+      var pane = document.getElementById(panePrefix + t.dataset[attr]);
+      if (pane) pane.hidden = !on;
+    });
+  }
+  function reviewTab(name) { selectTabs("#review-tabs .review-tab", "reviewTab", name, "review-pane-"); }
+  function docTab(name) { selectTabs("#doc-tabs .doc-tab", "doc", name, "doc-pane-"); }
+  function vaultSubtab(name) { selectTabs("#vault-subtabs .vault-subtab", "subtab", name, "vault-section-"); }
+  function openPlan() {
+    docTab("plan");
+    reviewTab("docs");
+    var target = $("#plan-phase-3");
+    if (target) target.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+  function openVaultManager(sub) {
+    docTab("vault");
+    vaultSubtab(sub || "entries");
+  }
+
+  // ---------- Entries ----------
+  function rowsFor(name) { return $$('[data-vault-key="' + name + '"]'); }
+  function refreshCounts() {
+    var rows = $$('#vault-table-body tr[data-vault-key]');
+    var secrets = rows.filter(function (r) { return r.dataset.kind === "secret"; }).length;
+    var total = rows.length;
+    $$("[data-vault-count-total]").forEach(function (el) { el.textContent = String(total); });
+    $$("[data-vault-count-secret]").forEach(function (el) { el.textContent = String(secrets); });
+    $$("[data-vault-count-env]").forEach(function (el) { el.textContent = String(total - secrets); });
+    refreshStatusbar();
+  }
+  function applyFilter() {
+    var q = state.query.trim().toLowerCase();
+    $$("[data-vault-list]").forEach(function (list) {
+      var shown = 0;
+      $$("[data-vault-key]", list).forEach(function (row) {
+        var name = row.dataset.vaultKey.toLowerCase();
+        var desc = (($("[data-vault-desc]", row) || {}).textContent || "").toLowerCase();
+        var match = (state.filter === "all" || row.dataset.kind === state.filter) && (q === "" || name.indexOf(q) !== -1 || desc.indexOf(q) !== -1);
+        row.hidden = !match;
+        if (match) shown += 1;
+      });
+      var empty = list.dataset.vaultList === "table" ? $("#vault-table-empty") : $("#vault-tab-empty");
+      if (empty) empty.hidden = shown !== 0;
+    });
+    $$('[data-action="filter"]').forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.filter === state.filter)); });
+    $$("[data-vault-search]").forEach(function (input) { if (input.value !== state.query) input.value = state.query; });
+  }
+  function setKind(row, kind) {
+    row.dataset.kind = kind;
+    var badge = $("[data-vault-kind-badge]", row);
+    badge.className = "vault-badge kind-" + kind;
+    badge.textContent = kindLabel(kind);
+  }
+
+  // ---------- Reveal (View / Hide / Copy) ----------
+  function renderReveal(name) {
+    var r = state.reveals[name];
+    rowsFor(name).forEach(function (row) {
+      var value = $("[data-vault-value]", row);
+      if (!value) return;
+      var text = $(".vault-value-text", value);
+      var countdown = $("[data-vault-countdown]", row);
+      var btn = $("[data-vault-reveal-btn]", row);
+      var copy = $("[data-vault-copy-btn]", row);
+      value.classList.toggle("revealed", !!r);
+      text.textContent = r ? DEMO_VALUES[name] : MASK;
+      countdown.hidden = !r;
+      countdown.textContent = r ? "Hides in " + r.left + "s" : "";
+      copy.hidden = !r;
+      btn.innerHTML = r ? '<svg class="fq-icon"><use href="#i-eye-off"/></svg>Hide' : '<svg class="fq-icon"><use href="#i-eye"/></svg>View';
+      btn.disabled = state.locked;
+      btn.title = state.locked ? "Unlock the vault to view values" : r ? "Hide the value now" : "Show the value for " + REVEAL_SECONDS + " seconds";
+    });
+  }
+  function hide(name) {
+    var r = state.reveals[name];
+    if (r) clearInterval(r.timer);
+    delete state.reveals[name];
+    renderReveal(name);
+  }
+  function reveal(name) {
+    if (state.locked) { askUnlock(); return; }
+    if (state.reveals[name]) { hide(name); return; }
+    var r = { left: REVEAL_SECONDS, timer: null };
+    r.timer = setInterval(function () {
+      r.left -= 1;
+      if (r.left <= 0) hide(name); else renderReveal(name);
+    }, 1000);
+    state.reveals[name] = r;
+    renderReveal(name);
+    addAudit("change", "access", "reveal", "<strong>You</strong> · desktop", "Viewed in Vault Manager", [name], '<span class="vault-redact none">hides after 30 s</span>');
+  }
+  function hideAll() { Object.keys(state.reveals).forEach(hide); }
+
+  // ---------- Lock ----------
+  function renderLock() {
+    var locked = state.locked;
+    var label = PROTECTION_LABELS[state.protection];
+    $$("[data-vault-lock-card]").forEach(function (card) {
+      card.classList.toggle("is-locked", locked);
+      $("[data-vault-lock-glyph] use", card).setAttribute("href", locked ? "#i-lock" : "#i-unlock");
+      $("[data-vault-lock-title]", card).textContent = locked ? "Locked" : "Unlocked";
+      $("[data-vault-lock-sub]", card).textContent = locked ? "Unlock with " + label + " to view values or run agents" : label + " · locks after " + autoLockText();
+    });
+    $$("[data-vault-lock-button]").forEach(function (b) { b.textContent = locked ? "Unlock" : "Lock"; b.classList.toggle("primary", locked); });
+    var chip = $("#toolbar-vault-chip");
+    chip.classList.toggle("locked", locked);
+    $("use", chip).setAttribute("href", locked ? "#i-lock" : "#i-unlock");
+    $("#toolbar-vault-chip-text").textContent = locked ? "Vault locked" : "Vault unlocked";
+    $$("[data-vault-protection-label]").forEach(function (el) { el.textContent = label; });
+    $$("[data-vault-reveal-btn]").forEach(function (b) { b.disabled = locked; });
+    refreshStatusbar();
+  }
+  function autoLockText() {
+    var m = state.autoLock;
+    return m >= 60 ? (m / 60) + (m === 60 ? " hour" : " hours") + " idle" : m + " min idle";
+  }
+  function refreshStatusbar() {
+    var total = $$('#vault-table-body tr[data-vault-key]').length;
+    $("#statusbar-vault-text").textContent = (state.locked ? "Vault locked" : "Vault unlocked") + " · " + total + " entries";
+    $("#statusbar-vault-dot").classList.toggle("warn", state.locked);
+  }
+  function lock() {
+    hideAll();
+    state.locked = true;
+    renderLock();
+    addAudit("change", "state", "lock", "<strong>You</strong> · desktop", "Locked from Vault", [], '<span class="vault-exit-ok">ok</span>');
+    toast("Vault locked. Agents' vault runs wait until you unlock.");
+  }
+  function askUnlock() {
+    var pass = state.protection === "passphrase";
+    var keychain = state.protection === "standard";
+    $("#modal-unlock-text").textContent = keychain ? "Unlock with the key in your macOS Keychain. macOS may ask you to confirm." : pass ? "Enter this vault's password. Kairos never stores it." : "Enter your Mac login password. macOS checks it; Kairos does not keep it.";
+    $("#modal-unlock-label").textContent = pass ? "Vault password" : "Mac login password";
+    $("#modal-unlock-input").parentElement.hidden = keychain;
+    $("#modal-unlock-input").value = "";
+    $("#modal-unlock-error").hidden = true;
+    openModal("#modal-unlock", keychain ? "#modal-unlock-confirm" : "#modal-unlock-input");
+  }
+  function confirmUnlock() {
+    var input = $("#modal-unlock-input");
+    if (state.protection !== "standard" && input.value.length === 0) { $("#modal-unlock-error").hidden = false; return; }
+    input.value = "";
+    state.locked = false;
+    closeModals();
+    renderLock();
+    addAudit("change", "state", "unlock", "<strong>You</strong> · desktop", PROTECTION_LABELS[state.protection], [], '<span class="vault-exit-ok">ok</span>');
+    toast("Vault unlocked.");
+  }
+
+  // ---------- Modals ----------
+  var lastFocus = null;
+  function openModal(sel, focusSel) {
+    closeModals();
+    lastFocus = document.activeElement;
+    $(sel).hidden = false;
+    var f = focusSel ? $(focusSel) : null;
+    if (f) setTimeout(function () { f.focus(); }, 0);
+  }
+  function closeModals() {
+    $$(".proto-modal-backdrop").forEach(function (m) { m.hidden = true; });
+    if (lastFocus && lastFocus.focus) { try { lastFocus.focus(); } catch (e) { /* ignore */ } }
+    lastFocus = null;
+  }
+  function setModalKind(kind) {
+    state.modalKind = kind;
+    $$("#modal-entry-kind button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.kind === kind)); });
+  }
+  function openEntryModal(opts) {
+    if (state.locked) { askUnlock(); return; }
+    opts = opts || {};
+    state.editing = opts.edit || null;
+    state.pendingRequest = opts.request || null;
+    var keyInput = $("#modal-entry-key");
+    $("#modal-entry-title").textContent = state.editing ? "Edit " + state.editing : opts.request ? "Add requested entry" : "Add Entry";
+    var note = $("#modal-entry-note");
+    note.hidden = !opts.note;
+    note.innerHTML = opts.note || "";
+    keyInput.value = opts.key || "";
+    keyInput.readOnly = !!state.editing;
+    $("#modal-entry-value").value = "";
+    $("#modal-entry-value").placeholder = state.editing ? "Leave empty to keep the current value" : "Paste the value";
+    $("#modal-entry-desc").value = opts.desc || "";
+    $("#modal-entry-key-error").hidden = true;
+    setModalKind(opts.kind || (opts.key ? classify(opts.key) : "secret"));
+    openModal("#modal-entry", opts.key ? "#modal-entry-value" : "#modal-entry-key");
+  }
+  function keyError(msg) { var e = $("#modal-entry-key-error"); e.textContent = msg; e.hidden = false; }
+  function saveEntry() {
+    var name = $("#modal-entry-key").value.trim();
+    var value = $("#modal-entry-value").value;
+    var desc = $("#modal-entry-desc").value.trim();
+    if (!KEY_PATTERN.test(name)) { keyError("Use letters, digits, and underscores, not starting with a digit."); return; }
+    if (!state.editing && rowsFor(name).length) { keyError(name + " already exists. Edit it instead."); return; }
+    if (!state.editing && value.length === 0) { keyError("Enter a value to save."); return; }
+    if (state.editing) {
+      rowsFor(name).forEach(function (row) {
+        setKind(row, state.modalKind);
+        var d = $("[data-vault-desc]", row); if (d) d.textContent = desc;
+      });
+      if (value.length) { DEMO_VALUES[name] = value; hide(name); }
+      addAudit("change", "change", "set", "<strong>You</strong> · desktop", value.length ? "Changed value" : "Changed details", [name], '<span class="vault-exit-ok">ok</span>');
+      toast(name + " saved.");
+    } else {
+      addEntry(name, state.modalKind, value, desc);
+      addAudit("change", "change", "set", "<strong>You</strong> · desktop", "Added in Vault Manager", [name], '<span class="vault-exit-ok">ok</span>');
+      if (state.pendingRequest) resolveRequest(state.pendingRequest, true);
+      toast(state.pendingRequest ? name + " added. The agent can run its command now." : name + " added.");
+    }
+    $("#modal-entry-value").value = "";
+    state.editing = null;
+    state.pendingRequest = null;
+    closeModals();
+  }
+  function addEntry(name, kind, value, desc) {
+    DEMO_VALUES[name] = value;
+    var compact = $("#tpl-compact-row").content.firstElementChild.cloneNode(true);
+    var row = $("#tpl-table-row").content.firstElementChild.cloneNode(true);
+    [compact, row].forEach(function (el) {
+      el.dataset.vaultKey = name;
+      $("[data-vault-keyname]", el).textContent = name;
+      setKind(el, kind);
+    });
+    $("[data-vault-desc]", row).textContent = desc;
+    $("#vault-tab-list").appendChild(compact);
+    $("#vault-table-body").appendChild(row);
+    refreshCounts();
+    applyFilter();
+  }
+  function askDelete(name) {
+    state.deleting = name;
+    $("#modal-delete-key").textContent = name;
+    $("#modal-delete-cmd").textContent = "kairos vault run --keys " + name;
+    openModal("#modal-delete", "#modal-delete-confirm");
+  }
+  function confirmDelete() {
+    var name = state.deleting;
+    if (!name) return;
+    hide(name);
+    rowsFor(name).forEach(function (row) { row.remove(); });
+    delete DEMO_VALUES[name];
+    state.deleting = null;
+    closeModals();
+    refreshCounts();
+    applyFilter();
+    addAudit("change", "change", "delete", "<strong>You</strong> · desktop", "Deleted in Vault Manager", [name], '<span class="vault-exit-ok">ok</span>');
+    toast(name + " deleted.");
+  }
+
+  // ---------- Agent requests ----------
+  function resolveRequest(id, added) {
+    $$('[data-request-card="' + id + '"]').forEach(function (c) { c.remove(); });
+    var badge = $("#review-tab-vault-badge"); if (badge) badge.remove();
+    $$('.qchat-chip[data-request="' + id + '"]').forEach(function (c) { c.disabled = true; c.textContent = added ? "Added to the Vault" : "Request dismissed"; });
+    if (id === "req-stripe") {
+      var s = $("#plan-stripe-status");
+      if (s) { s.className = "md-status " + (added ? "in-progress" : "backlog"); s.textContent = added ? "Ready to run" : "Request dismissed"; }
+    }
+    if (!added) addAudit("change", "state", "dismiss_request", "<strong>You</strong> · desktop", "Dismissed the agent's request", ["STRIPE_WEBHOOK_SECRET"], '<span class="vault-redact none">agent told</span>');
+  }
+
+  // ---------- Audit log ----------
+  var auditFilter = "all";
+  function addAudit(kind, tone, action, who, cmd, keys, result) {
+    var tr = document.createElement("tr");
+    tr.dataset.auditKind = kind;
+    tr.innerHTML = '<td class="vault-audit-time">' + nowClock() + '</td><td><span class="vault-audit-action ' + tone + '">' + escapeHtml(action) + "</span></td>" +
+      '<td class="vault-audit-who">' + who + '</td><td><span class="vault-audit-cmd">' + escapeHtml(cmd) + "</span></td>" +
+      '<td><div class="vault-keys">' + keys.map(function (k) { return '<span class="vault-key-chip">' + escapeHtml(k) + "</span>"; }).join("") + "</div></td><td>" + result + "</td>";
+    $("#vault-audit-body").insertBefore(tr, $("#vault-audit-body").firstChild);
+    applyAuditFilter();
+  }
+  function applyAuditFilter() {
+    $$("#vault-audit-body tr").forEach(function (tr) { tr.hidden = auditFilter !== "all" && tr.dataset.auditKind !== auditFilter; });
+    $$('[data-action="audit-filter"]').forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.audit === auditFilter)); });
+  }
+
+  // ---------- .env import ----------
+  function parseDotEnv(text) {
+    var entries = [], errors = [], seen = {};
+    text.split(/\r?\n/).forEach(function (raw, i) {
+      var line = raw.trim();
+      if (line === "" || line.charAt(0) === "#") return;
+      if (line.indexOf("export ") === 0) line = line.slice(7).trim();
+      var eq = line.indexOf("=");
+      if (eq <= 0) { errors.push({ line: i + 1, message: "No NAME=value on this line" }); return; }
+      var name = line.slice(0, eq).trim();
+      var value = line.slice(eq + 1).trim();
+      if (!KEY_PATTERN.test(name)) { errors.push({ line: i + 1, message: "\"" + name.slice(0, 40) + "\" is not a valid name" }); return; }
+      var q = value.charAt(0);
+      if ((q === '"' || q === "'") && value.length >= 2 && value.charAt(value.length - 1) === q) value = value.slice(1, -1);
+      else { var hash = value.indexOf(" #"); if (hash !== -1) value = value.slice(0, hash).trim(); }
+      if (seen[name] !== undefined) entries.splice(seen[name], 1);
+      seen[name] = entries.length;
+      entries.push({ key: name, value: value, kind: classify(name), line: i + 1 });
+    });
+    return { entries: entries, errors: errors };
+  }
+  var lastParse = { entries: [], errors: [] };
+  function renderImport() {
+    lastParse = parseDotEnv($("#vault-import-text").value);
+    var body = $("#vault-import-preview-body");
+    body.innerHTML = "";
+    lastParse.entries.forEach(function (e) {
+      var kind = state.importKinds[e.key] || e.kind;
+      var exists = rowsFor(e.key).length > 0;
+      var tr = document.createElement("tr");
+      tr.className = "vault-preview-row";
+      tr.innerHTML = '<td><span class="vault-key-name">' + escapeHtml(e.key) + "</span></td>" +
+        '<td><select class="vault-kind-toggle" data-import-kind="' + escapeHtml(e.key) + '" aria-label="Type for ' + escapeHtml(e.key) + '"><option value="secret"' + (kind === "secret" ? " selected" : "") + '>Secret</option><option value="env"' + (kind === "env" ? " selected" : "") + ">Env Var</option></select></td>" +
+        '<td><span class="vault-value" title="' + e.value.length + ' characters, hidden"><span class="vault-value-text">' + MASK.slice(0, 8) + '</span></span></td>' +
+        '<td><span class="vault-preview-status ' + (exists ? "replace" : "new") + '">' + (exists ? "Replaces" : "New") + "</span></td>";
+      body.appendChild(tr);
+    });
+    $("#vault-import-errors").innerHTML = lastParse.errors.map(function (er) { return "<li>Line " + er.line + ": " + escapeHtml(er.message) + " (skipped)</li>"; }).join("");
+    $("#vault-import-count").textContent = String(lastParse.entries.length);
+    $("#vault-import-apply-count").textContent = String(lastParse.entries.length);
+    $("#vault-import-apply").disabled = lastParse.entries.length === 0;
+  }
+  function applyImport() {
+    if (state.locked) { askUnlock(); return; }
+    var names = [];
+    lastParse.entries.forEach(function (e) {
+      var kind = state.importKinds[e.key] || e.kind;
+      if (rowsFor(e.key).length) { DEMO_VALUES[e.key] = e.value; hide(e.key); rowsFor(e.key).forEach(function (r) { setKind(r, kind); }); }
+      else addEntry(e.key, kind, e.value, "Imported from .env");
+      names.push(e.key);
+    });
+    if (!names.length) return;
+    refreshCounts();
+    applyFilter();
+    addAudit("change", "change", "import", "<strong>You</strong> · desktop", ".env import (" + names.length + " entries)", names, '<span class="vault-exit-ok">ok</span>');
+    $("#vault-import-text").value = "";
+    state.importKinds = {};
+    renderImport();
+    vaultSubtab("entries");
+    toast(names.length + " entries imported. Delete the .env file from the repository.");
+  }
+
+  // ---------- Protection ----------
+  function renderProtectionFields() {
+    var picked = ($('input[name="vault-protection"]:checked') || {}).value || state.protection;
+    $("#vault-protection-passphrase-fields").hidden = picked !== "passphrase";
+    $("#vault-protection-system-fields").hidden = picked !== "system_password";
+    $$(".vault-mode-card .vault-mode-tag").forEach(function (tag) {
+      var card = tag.closest(".vault-mode-card");
+      var v = $("input", card).value;
+      tag.textContent = v === state.protection ? "Current" : v === "standard" ? "Default" : v === "passphrase" ? "Strongest separation" : "Uses your Mac password";
+    });
+  }
+  function applyProtection() {
+    if (state.locked) { askUnlock(); return; }
+    var picked = $('input[name="vault-protection"]:checked').value;
+    var err = $("#vault-pass-error");
+    err.hidden = true;
+    if (picked === "passphrase") {
+      var a = $("#vault-new-pass").value, b = $("#vault-new-pass-2").value;
+      if (a.length < 6) { err.textContent = "Use at least 6 characters."; err.hidden = false; return; }
+      if (a !== b) { err.textContent = "The two entries differ."; err.hidden = false; return; }
+      $("#vault-new-pass").value = ""; $("#vault-new-pass-2").value = "";
+    }
+    state.protection = picked;
+    $("#vault-protection-note").textContent = "Current: " + PROTECTION_LABELS[picked];
+    renderProtectionFields();
+    renderLock();
+    addAudit("change", "change", "configure", "<strong>You</strong> · desktop", "Protection → " + PROTECTION_LABELS[picked], [], '<span class="vault-exit-ok">re-encrypted</span>');
+    toast("Vault re-encrypted with " + PROTECTION_LABELS[picked] + ".");
+  }
+
+  // ---------- QChat ----------
+  var CANNED = [
+    "Noted. I can update <code>plan.md</code> or file a task for it. Agents get credentials only through <code>kairos vault run</code>, so nothing secret needs to be pasted here.",
+    "Phase 3 is the active phase. Item 3.4 is the only one waiting on you."
+  ];
+  var cannedIndex = 0;
+  function appendMsg(role, label, html, extraClass) {
+    var div = document.createElement("div");
+    div.className = "qchat-msg " + role + (extraClass ? " " + extraClass : "");
+    var icon = role === "user" ? "#i-person" : "#i-terminal";
+    div.innerHTML = '<div class="qchat-msg-head"><span class="qchat-msg-label"><svg class="fq-icon"><use href="' + icon + '"/></svg>' + label + '</span></div><div class="qchat-md">' + html + "</div>";
+    $("#qchat-transcript").appendChild(div);
+    $("#qchat-transcript").scrollTop = $("#qchat-transcript").scrollHeight;
+    return div;
+  }
+  // Something shaped like a credential: NAME=long-value, or one long unbroken token. Generic on
+  // purpose; the live guard lives in kairosd's QChat path.
+  function looksLikeCredential(text) {
+    return /[A-Z][A-Z0-9_]{2,}\s*=\s*\S{8,}/.test(text) || /[A-Za-z0-9_\-]{28,}/.test(text);
+  }
+  function sendChat() {
+    var input = $("#qchat-input");
+    var text = input.value.trim();
+    if (!text) return;
+    input.value = "";
+    autoGrow();
+    var guarded = looksLikeCredential(text);
+    appendMsg("user", "YOU", "<p>" + (guarded ? "<em>Message held back: it looks like it contains a credential.</em>" : escapeHtml(text)) + "</p>");
+    var pending = document.createElement("div");
+    pending.className = "qchat-progress";
+    pending.innerHTML = '<span class="qchat-spinner" aria-hidden="true"></span><span>Claude is thinking…</span>';
+    $("#qchat-transcript").appendChild(pending);
+    $("#qchat-transcript").scrollTop = $("#qchat-transcript").scrollHeight;
+    setTimeout(function () {
+      pending.remove();
+      if (guarded) {
+        appendMsg("agent", "APP ASSISTANT", "<p>That looked like a key or token, so it was not sent to the model or saved in this chat. Store it in the Vault instead, and agents can use it with:</p><pre>kairos vault run --keys NAME -- &lt;command&gt;</pre><div class=\"qchat-chip-row\"><button type=\"button\" class=\"qchat-chip accent\" data-action=\"add-entry\">Open Add Entry</button></div>", "guard");
+      } else {
+        appendMsg("agent", "APP ASSISTANT", "<p>" + CANNED[cannedIndex % CANNED.length] + "</p>");
+        cannedIndex += 1;
+      }
+    }, 700);
+  }
+  function autoGrow() {
+    var input = $("#qchat-input");
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight, 120) + "px";
+    $("#qchat-send").disabled = input.value.trim() === "";
+  }
+  function qchatMode(mode) {
+    $$("#qchat-modes .qchat-mode").forEach(function (b) {
+      var on = b.dataset.qchatMode === mode;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-selected", String(on));
+    });
+    $("#qchat-scope").textContent = mode === "assistant" ? "Opened by Project Review · helps with the Kairos plan, tasks, and Vault" : "Kairos Orchestrator · watches this project's agents";
+    $("#qchat").classList.toggle("orchestrator", mode === "orchestrator");
+    $("#qchat").classList.toggle("assistant", mode === "assistant");
+  }
+  function qchatTab(name) {
+    $$("#qchat-tabs .qchat-tab").forEach(function (t) {
+      var on = t.id === "qchat-tab-" + name;
+      t.classList.toggle("on", on);
+      $(".qchat-tab-pick", t).setAttribute("aria-selected", String(on));
+    });
+  }
+
+  // ---------- Events ----------
+  document.addEventListener("click", function (ev) {
+    var el = ev.target.closest("[data-action]");
+    if (!el || el.disabled) return;
+    var action = el.dataset.action;
+    var row = el.closest("[data-vault-key]");
+    var name = row ? row.dataset.vaultKey : null;
+    switch (action) {
+      case "toggle-theme": toggleTheme(); break;
+      case "mode": setMode(el.dataset.mode); break;
+      case "review-tab": reviewTab(el.dataset.reviewTab); break;
+      case "doc-tab": docTab(el.dataset.doc); break;
+      case "vault-subtab": vaultSubtab(el.dataset.subtab); break;
+      case "open-plan": ev.preventDefault(); openPlan(); break;
+      case "open-vault-manager": openVaultManager("entries"); break;
+      case "filter": state.filter = el.dataset.filter; applyFilter(); break;
+      case "reveal": if (name) reveal(name); break;
+      case "copy-value": if (name && state.reveals[name]) copyText(DEMO_VALUES[name], "Copied " + name + ". The clipboard clears in 30 s."); break;
+      case "copy-command": if (name) copyText(agentCommand(name), "Copied: " + agentCommand(name)); break;
+      case "add-entry": openVaultManager("entries"); openEntryModal({}); break;
+      case "edit-entry": if (name) openEntryModal({ edit: name, key: name, kind: row.dataset.kind, desc: (($("[data-vault-desc]", row) || {}).textContent || "") }); break;
+      case "delete-entry": if (name) askDelete(name); break;
+      case "fulfil-request":
+        openVaultManager("entries");
+        openEntryModal({ request: el.dataset.request, key: "STRIPE_WEBHOOK_SECRET", kind: "secret", desc: "Stripe webhook signing for pnpm test:webhooks", note: "<strong>Claude</strong> on KAI-298 asked for this. Once saved, it runs <code>kairos vault run --keys STRIPE_WEBHOOK_SECRET -- pnpm test:webhooks</code>. Try a demo value such as <code>demo_placeholder_not_a_real_key</code>." });
+        break;
+      case "dismiss-request": resolveRequest(el.dataset.request, false); toast("Request dismissed. The agent is told to continue without it."); break;
+      case "toggle-lock": if (state.locked) askUnlock(); else lock(); break;
+      case "modal-close": closeModals(); break;
+      case "modal-kind": setModalKind(el.dataset.kind); break;
+      case "modal-entry-save": saveEntry(); break;
+      case "modal-delete-confirm": confirmDelete(); break;
+      case "modal-unlock-confirm": confirmUnlock(); break;
+      case "import-apply": applyImport(); break;
+      case "import-clear": $("#vault-import-text").value = ""; state.importKinds = {}; renderImport(); break;
+      case "protection-apply": applyProtection(); break;
+      case "audit-filter": auditFilter = el.dataset.audit; applyAuditFilter(); break;
+      case "qchat-send": sendChat(); break;
+      case "qchat-mode": qchatMode(el.dataset.qchatMode); break;
+      case "qchat-tab": qchatTab(el.dataset.tab); break;
+      case "qchat-tab-add": toast("A new App Assistant tab would open here."); break;
+      case "qchat-clear": $("#qchat-transcript").innerHTML = ""; appendMsg("agent", "APP ASSISTANT", "<p>Fresh session. Ask about the plan, tasks, or the Vault.</p>"); break;
+      default: break;
+    }
+  });
+  document.addEventListener("input", function (ev) {
+    var t = ev.target;
+    if (t.matches("[data-vault-search]")) { state.query = t.value; applyFilter(); }
+    else if (t.id === "vault-import-text") renderImport();
+    else if (t.id === "qchat-input") autoGrow();
+  });
+  document.addEventListener("change", function (ev) {
+    var t = ev.target;
+    if (t.matches('input[name="vault-protection"]')) renderProtectionFields();
+    else if (t.id === "vault-autolock") { state.autoLock = Number(t.value); renderLock(); toast("Auto-lock set to " + t.options[t.selectedIndex].text.toLowerCase() + "."); }
+    else if (t.matches("[data-import-kind]")) { state.importKinds[t.dataset.importKind] = t.value; }
+  });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.target.id === "qchat-input" && ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); sendChat(); }
+    else if (ev.key === "Escape") closeModals();
+    else if (ev.key === "Enter" && ev.target.id === "modal-unlock-input") confirmUnlock();
+  });
+  $$(".proto-modal-backdrop").forEach(function (m) { m.addEventListener("click", function (ev) { if (ev.target === m) closeModals(); }); });
+
+  // ---------- Initial state: Project Review opens on plan.md with the App Assistant leftmost ----------
+  refreshCounts();
+  applyFilter();
+  renderLock();
+  renderProtectionFields();
+  renderImport();
+  // A URL hash opens a section directly, for screenshots: #vault, #vault-import, #vault-security, #vault-audit, #review-vault.
+  var hash = location.hash.replace("#", "");
+  if (hash === "review-vault") reviewTab("vault");
+  else if (hash.indexOf("vault") === 0) { reviewTab("vault"); openVaultManager(hash === "vault" ? "entries" : hash.slice(6)); }
+  if (/[?&]theme=light/.test(location.search)) toggleTheme();
+})();
+</script>
+</body>
+</html>

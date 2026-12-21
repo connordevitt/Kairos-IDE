@@ -159,7 +159,7 @@ export function storageSetupSource(storage: SetupStorage, options: SetupOptions)
           const info = await git.repoInfo(path);
           const integrationRef = body["integration_ref"] === undefined ? "refs/heads/main" : text(body, "integration_ref", 1024);
           if (body["integration_ref"] !== undefined && await git.refOid(info.toplevel, integrationRef) === null) return reject("integration_ref does not resolve to a commit");
-          args = { project_id: projectId, repository: { machine_id: options.machineId, common_dir: await realpath(info.commonDir), primary_path: await realpath(info.toplevel), integration_ref: integrationRef } };
+          args = { project_id: projectId, repository: { machine_id: options.machineId, common_dir: await realpath(info.commonDir), primary_path: await realpath(info.toplevel), integration_ref: integrationRef, origin_url: await git.originKey(info.toplevel) } };
         }
         let outcome: CommandOutcome;
         try { outcome = await storage.command(type, args, meta); }

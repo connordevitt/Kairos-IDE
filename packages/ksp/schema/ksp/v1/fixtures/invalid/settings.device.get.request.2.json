@@ -1,0 +1,12 @@
+{
+  "type": "settings.device.get",
+  "direction": "request",
+  "body": {
+    "device_id": "phone"
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/device_id",
+    "keyword": "pattern"
+  }
+}

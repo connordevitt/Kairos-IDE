@@ -1,0 +1,149 @@
+# Linux packages from one version, the Git tag (KAI-290, scripts/version.mjs): a deb, and an AppImage as
+# best effort (master plan D5), each unpacked, checked and started. macOS is not built here: an ad hoc
+# signed app never goes to another computer (M13 section 3).
+#
+#   a tag v*       builds the tagged version and prepares a draft pre-release; a person publishes it
+#   by hand        builds the packages and only uploads them to the run
+#   pull request   the same as by hand, when packaging or the version changes
+#
+# No secrets. Only the last job can write, and it runs no code from the repository.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/release.yml
+      - scripts/version.mjs
+      - scripts/cli-runtime.mjs
+      - apps/desktop/scripts/package-linux.mjs
+      - apps/desktop/scripts/package-appimage.mjs
+      - apps/desktop/scripts/linux-launch-check.mjs
+      - apps/desktop/scripts/assemble-daemon-payload.mjs
+      - apps/desktop/src-tauri/tauri.conf.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux:
+    name: Linux packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      # Full history: the version counts the commits since the last tag.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Version
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+        run: |
+          version="$(pnpm exec node scripts/version.mjs)"
+          if [ "$version" = 0.0.0 ]; then echo "::error::Git does not give this commit a version"; exit 1; fi
+          if [ -n "$TAG" ] && [ "$TAG" != "v$version" ]; then echo "::error::the tag $TAG is not the version v$version; a release tag is vX.Y.Z or vX.Y.Z-rc.N"; exit 1; fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Install the system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev patchelf xvfb
+
+      - name: Build and check the packages
+        run: pnpm exec node apps/desktop/scripts/package-linux.mjs --appimage --out "$RUNNER_TEMP/packages"
+
+      # The runner's job is not a login session, so systemd has no user manager until this.
+      - name: Start a systemd user session
+        run: |
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+
+      # Each start gets its own data folder.
+      - name: Install the deb and start both apps
+        run: |
+          set -o pipefail
+          record="$RUNNER_TEMP/packages/build-record.json"
+          runtime="$(jq -r .runtimeVersion "$record")"
+          sudo apt-get install -y "$(jq -r .deb "$record")"
+          dpkg-query -W kairos
+          test "$(kairos --version)" = "kairos $runtime"
+          failed=0
+          start() {
+            XDG_DATA_HOME="$RUNNER_TEMP/data-$1" xvfb-run -a pnpm exec node apps/desktop/scripts/linux-launch-check.mjs --name "$1" --app "$2" --runtime "$runtime" "${@:3}" | tee "$RUNNER_TEMP/launch-$1.json"
+          }
+          appimage="$(jq -r .appimage.file "$record")"
+          start deb /usr/bin/Kairos || failed=1
+          start appimage "$appimage" || failed=1
+          # Measured, not required: would the web view's sandbox work here if the app turned it on?
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+          start deb-sandbox /usr/bin/Kairos --force-sandbox || true
+          start appimage-sandbox "$appimage" --force-sandbox || true
+          exit "$failed"
+
+      - name: SHA-256 sums
+        run: |
+          cd "$RUNNER_TEMP/packages"
+          sha256sum -- *.deb *.AppImage | tee SHA256SUMS
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Kairos $VERSION for Linux"
+            echo '```'
+            cat "$RUNNER_TEMP/packages/SHA256SUMS" || true
+            cat "$RUNNER_TEMP"/launch-*.json || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY" 2>/dev/null
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-packages
+          path: |
+            ${{ runner.temp }}/packages/*.deb
+            ${{ runner.temp }}/packages/*.AppImage
+            ${{ runner.temp }}/packages/SHA256SUMS
+          retention-days: 14
+          if-no-files-found: error
+
+  draft:
+    name: Draft pre-release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-packages
+          path: packages
+
+      # A draft is visible to maintainers only. Publishing it is a person's decision.
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd packages
+          sha256sum --check SHA256SUMS
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --title "Kairos $TAG" --generate-notes \
+            --notes "Linux x64, built on Ubuntu 24.04. The deb is the supported package; the AppImage is best effort. The web view's own sandbox is off in both. On macOS, install from source (docs/install.md). Check a download with: sha256sum --check --ignore-missing SHA256SUMS" \
+            -- *.deb *.AppImage SHA256SUMS

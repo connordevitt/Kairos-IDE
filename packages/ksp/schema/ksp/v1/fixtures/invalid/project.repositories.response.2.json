@@ -1,0 +1,18 @@
+{
+  "type": "project.repositories",
+  "direction": "response",
+  "body": {
+    "project_id": "0193a0c0-0000-7000-8000-000000000001",
+    "repositories": [
+      {
+        "path": "/Users/you/code/app"
+      }
+    ],
+    "folder": "/Users/you/notes"
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/repositories/0/repository_id",
+    "keyword": "required"
+  }
+}

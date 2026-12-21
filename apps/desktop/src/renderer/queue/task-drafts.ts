@@ -14,6 +14,15 @@ export const TASK_DRAFT_AUTOSAVE_MS = 3_000;
 export const TASK_DRAFT_STORAGE_KEY = "kairos.task-prompt-drafts.v1";
 export const TASK_DRAFT_CHANGE_EVENT = "kairos:task-prompt-drafts-changed";
 
+/**
+ * KAI-239: drafts whose launch this window is still placing. They stay stored, so a failed launch or a
+ * closed app never loses a prompt, but the Drafts lists leave them out until the launch gives them back.
+ */
+const held = new Set<string>();
+const draftsChanged = () => { if (typeof window !== "undefined") window.dispatchEvent(new Event(TASK_DRAFT_CHANGE_EVENT)); };
+export function holdTaskDraft(draftId: string): void { held.add(draftId); draftsChanged(); }
+export function releaseTaskDraft(draftId: string): void { if (held.delete(draftId)) draftsChanged(); }
+
 function validDraft(value: unknown): value is TaskPromptDraft {
   if (typeof value !== "object" || value === null) return false;
   const draft = value as Partial<TaskPromptDraft>;
@@ -54,7 +63,7 @@ export class TaskDraftStore {
     try {
       this.storage.setItem(TASK_DRAFT_STORAGE_KEY, JSON.stringify(drafts));
       // The browser's storage event only reaches other windows. Refresh entry buttons in this one too.
-      if (typeof window !== "undefined") window.dispatchEvent(new Event(TASK_DRAFT_CHANGE_EVENT));
+      draftsChanged();
       return true;
     } catch {
       return false;
@@ -66,7 +75,7 @@ export class TaskDraftStore {
    * prompts (New Agent). The two never mix: a task prompt would route oddly as an agent prompt.
    */
   list(projectId: string, taskId: string | null = null): TaskPromptDraft[] {
-    return this.read().filter((draft) => draft.project_id === projectId && (draft.task_id ?? null) === taskId).sort((a, b) => b.saved_at - a.saved_at);
+    return this.read().filter((draft) => draft.project_id === projectId && (draft.task_id ?? null) === taskId && !held.has(draft.draft_id)).sort((a, b) => b.saved_at - a.saved_at);
   }
 
   put(projectId: string, draftId: string | null, prompt: string, savedAt = Date.now(), taskId: string | null = null): TaskPromptDraft | null {

@@ -650,6 +650,72 @@
         "connected",
         "observed_at"
       ]
+    },
+    "peer.link_setup.request": {
+      "type": "object",
+      "$comment": "KAI-191 (M21 section 6.2): sent to the kairosd of a Mac nobody is logged in to, by its own CLI, which the linking Mac runs over SSH. password opens that Mac's own Keychain and is never stored, traced or answered. github is the linking Mac's account, used only while nobody signed in to gh there.",
+      "properties": {
+        "command_id": {
+          "$ref": "common.schema.json#/$defs/CommandId"
+        },
+        "password": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{32,128}$"
+        },
+        "github": {
+          "type": "object",
+          "properties": {
+            "login": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "id": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "login",
+            "id"
+          ]
+        },
+        "from": {
+          "type": "string",
+          "pattern": "^[0-9a-f-]{36}$",
+          "$comment": "The linking Mac's host_id."
+        }
+      },
+      "required": [
+        "command_id",
+        "password",
+        "github",
+        "from"
+      ]
+    },
+    "peer.link_setup.response": {
+      "type": "object",
+      "properties": {
+        "host_id": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "peer_socket": {
+          "type": "string",
+          "maxLength": 1024,
+          "$comment": "Where this kairosd answers peers."
+        },
+        "far_socket": {
+          "type": "string",
+          "maxLength": 1024,
+          "$comment": "Where the linking Mac's forwarded socket belongs. Any old one is removed."
+        }
+      },
+      "required": [
+        "host_id",
+        "peer_socket",
+        "far_socket"
+      ]
     }
   }
 }

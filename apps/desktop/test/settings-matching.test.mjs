@@ -5,8 +5,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MATCH_STRATEGIES, strategyById } from "@kairos/domain/task-matching";
 import { findTaskMatch, placedLaunchBody } from "../dist/renderer/launch-options.js";
-import { MatchQuestion } from "../dist/renderer/queue/Sheets.js";
-import { movedProvider, ProviderOrderSection } from "../dist/renderer/settings/harness-provider-order.js";
+import { MatchQuestion } from "../dist/renderer/queue/PlacementList.js";
+import { dropPlace, placedProvider, ProviderOrderSection } from "../dist/renderer/settings/harness-provider-order.js";
 import { ruleSentence, TaskMatchingRows } from "../dist/renderer/settings/harness-matching.js";
 import { placementNote } from "../dist/renderer/launch-options.js";
 
@@ -53,11 +53,20 @@ test("Join at is a slider at 60% until it is moved", () => {
 test("Provider order lists the ticked providers in order, then the rest; the last ticked one stays", () => {
   const html = (order) => renderToStaticMarkup(createElement(ProviderOrderSection, { ctx: { ...ctx(), settings: order === undefined ? {} : { "models.provider_order": order } } }));
   const labels = (text) => [...text.matchAll(/<span>([^<]*)<\/span>/g)].map((m) => m[1]);
-  assert.deepEqual(labels(html()), ["1. Claude", "2. Codex", "3. Copilot"]);
-  assert.deepEqual(labels(html(["codex"])), ["1. Codex", "Claude", "Copilot"]);
+  assert.deepEqual(labels(html()), ["1. Claude", "2. Codex", "3. Copilot", "Antigravity", "Kimi"]);
+  assert.deepEqual(labels(html(["codex", "antigravity", "kimi"])), ["1. Codex", "2. Antigravity", "3. Kimi", "Claude", "Copilot"]);
+  assert.deepEqual(labels(html(["codex"])), ["1. Codex", "Claude", "Copilot", "Antigravity", "Kimi"]);
   assert.match(html(["codex"]), /aria-label="Use Codex" disabled="" checked=""/);
-  assert.deepEqual(movedProvider(["claude", "codex", "copilot"], "codex", -1), ["codex", "claude", "copilot"]);
-  assert.deepEqual(movedProvider(["claude", "codex"], "codex", 1), ["claude", "codex"]);
+  assert.equal(html().match(/class="settings-order-grip"[^>]*aria-label="Move /g).length, 3, "only ticked rows have a grip");
+  assert.doesNotMatch(html(), /↑|↓/);
+});
+
+test("A dragged provider lands on the nearest place, and never outside the list", () => {
+  assert.deepEqual(placedProvider(["claude", "codex", "antigravity", "kimi"], "kimi", 1), ["claude", "kimi", "codex", "antigravity"]);
+  assert.deepEqual(placedProvider(["claude", "codex", "copilot"], "claude", 2), ["codex", "copilot", "claude"]);
+  assert.deepEqual(placedProvider(["claude", "codex"], "codex", 9), ["claude", "codex"]);
+  assert.deepEqual(placedProvider(["claude"], "kimi", 0), ["claude"], "an unticked provider stays out");
+  assert.deepEqual([dropPlace(1, 14, 30, 3), dropPlace(1, 16, 30, 3), dropPlace(1, -400, 30, 3), dropPlace(1, 400, 30, 3), dropPlace(1, 50, 0, 3)], [1, 2, 0, 2, 1]);
 });
 
 test("New Task asks kairosd for a match first, and its launch says what was decided", async () => {

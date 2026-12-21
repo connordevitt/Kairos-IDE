@@ -15,6 +15,7 @@ export * from "./hook-map.js";
 export * from "./codex-rollout.js";
 export * from "./codex-hooks.js";
 export * from "./codex-hook-health.js";
+export * from "./windows-access.js";
 export * from "./placeholders.js";
 export * from "./wait-reasons.js";
 export * from "./permissions.js";

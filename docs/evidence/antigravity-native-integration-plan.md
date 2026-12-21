@@ -15,7 +15,7 @@ Process: [Kairos Provider Integration Playbook](../provider-integration-playbook
 
 | Concern | Antigravity CLI 1.5 design |
 |---|---|
-| Version gate | `agy --version` from 1.5.30 up to, not including, 1.6.0, on macOS |
+| Version gate | `agy --version` 1.5.30 to 1.6.0, on macOS: one reviewed manifest entry for 1.5 and one for 1.6.0 (KAI-305), which also passes `--no-server` and turns Shared Server and Agent View on Start off for the run |
 | Sign-in | `agy login` in a Terminal window, then the first-run setup. Status is `agy login --status` plus the setup's completion flag; no credential or email is read into Kairos |
 | Context | `<runtime_dir>/antigravity/AGENTS.md` through `--add-dir`. `agy` cuts a rule file at 24,000 bytes, so longer context continues in `antigravity-2` and so on |
 | Trust | `--settings` `trustedWorkspaces` for this run: the worktree and Kairos's folders. The user's settings file is never written |

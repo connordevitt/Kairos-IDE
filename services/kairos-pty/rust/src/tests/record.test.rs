@@ -133,15 +133,15 @@ fn the_disk_guard_pauses_below_the_floor_and_resumes_with_headroom() {
     w.begin(&s, 1);
     w.write(&s, b"kept ");
     free.store(1_073_741_824, Ordering::Relaxed);
-    w.checked_at = Instant::now() - DISK_CHECK_INTERVAL;
+    w.checked_at = None;
     w.write(&s, b"dropped ");
     assert!(w.paused_since.is_some());
     free.store((2.5 * 1_073_741_824.0) as usize, Ordering::Relaxed);
-    w.checked_at = Instant::now() - DISK_CHECK_INTERVAL;
+    w.checked_at = None;
     w.write(&s, b"still dropped ");
     assert!(w.paused_since.is_some(), "hysteresis: 2.5 GiB is under the resume mark");
     free.store(4 * 1_073_741_824, Ordering::Relaxed);
-    w.checked_at = Instant::now() - DISK_CHECK_INTERVAL;
+    w.checked_at = None;
     w.write(&s, b"back");
     assert_eq!(read_tail(&dir.join("s5"), SEED_BYTES).0, b"kept back");
     let _ = std::fs::remove_dir_all(&dir);

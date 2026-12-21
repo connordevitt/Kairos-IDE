@@ -216,9 +216,10 @@ export function JoinSheetBody(props: {
         <p className="ds-ok">This {remoteHost()} now syncs with your other {remoteHostPlural()}.</p>
         <label className="ds-check">
           <input type="checkbox" checked={props.addAll} onChange={(e) => props.onAddAll(e.target.checked)} />
-          <span>Add all projects to this {remoteHost()} and clone their repositories ({props.notInstalled} not here yet)</span>
+          <span>Add all projects to this {remoteHost()} ({props.notInstalled} not here yet)</span>
         </label>
-        {/* R3 L4-M3: only this button adds (and clones); dismissing the sheet adds nothing. */}
+        <p className="ds-muted">Kairos clones nothing yet. For a project whose repositories are not here, choose Add to this {remoteHost()} on its row and confirm the folders.</p>
+        {/* R3 L4-M3: only this button adds; dismissing the sheet adds nothing. Neither clones. */}
         <SheetButtons onClose={props.onClose} closeLabel="Close"
           primary={{ label: props.addAll && props.notInstalled > 0 ? `Add ${props.notInstalled === 1 ? "1 project" : `${props.notInstalled} projects`}` : "Done", onClick: props.onDone }} />
       </>

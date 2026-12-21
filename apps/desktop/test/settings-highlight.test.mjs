@@ -50,7 +50,7 @@ test("every preset and extreme custom color reads on every background: links 4.5
         assert.ok(contrast(t["accent-text"], n.surface) >= TEXT_CONTRAST, `${label}: link on card`);
         assert.ok(contrast(t["on-accent"], t.accent) >= 3, `${label}: button text ${t["on-accent"]} on ${t.accent}`);
         assert.match(t["accent-soft"], /^rgba\(\d+, \d+, \d+, 0\.1[28]\)$/);
-        assert.match(t["focus-ring"], /^0 0 0 3px rgba\(/);
+        assert.match(t["focus-ring"], /^0 0 0 1px rgba\(/);
       }
     }
   }

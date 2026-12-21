@@ -29,6 +29,15 @@ const openPalette = [{ eval: "window.dispatchEvent(new KeyboardEvent('keydown', 
 /** KAI-130 QChat port: the rail's QChat tab, the side panel, and the selected task's chat. */
 const skipTour = { clickText: "Skip" };
 const openSettings = { eval: "window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', metaKey: true, bubbles: true, cancelable: true }))" };
+const cleanerRun = [skipTour, openSettings, { clickText: "Harness" }, { clickText: "Clean up tasks" }, { waitFor: "[aria-label='Archive KAI-094']" }];
+const openRow = (key) => ({ clickText: key });
+/** Fails the scenario unless the sidebar shows this task's card while Settings stays open. */
+const shownInRail = (alias) => ({ eval: `(() => { const id = window.__kairosDemo.ids.tasks.${alias}; const card = document.querySelector('.queue-rail [data-task-id="' + id + '"]'); const box = card?.getBoundingClientRect();
+  if (!box || box.height < 1 || box.top < 0 || box.top > innerHeight) throw new Error("${alias} is not shown in the sidebar"); if (!document.querySelector(".settings-page")) throw new Error("Settings closed"); })()` });
+/** KAI-295: the order the Provider order card shows, checked. */
+const orderIs = (...names) => ({ eval: `(() => { const shown = [...document.querySelectorAll(".settings-provider-order li:not(.off) label span")].map((s) => s.textContent).join(" "); if (shown !== ${JSON.stringify(names.map((n, i) => `${i + 1}. ${n}`).join(" "))}) throw new Error("order is " + shown); })()` });
+const providerCard = [skipTour, openSettings, { clickText: "Harness" }, { waitFor: ".settings-provider-order" }, { eval: "document.querySelector('.settings-provider-order').scrollIntoView({ block: 'center' })" }, orderIs("Claude", "Codex", "Copilot")];
+const row = (provider) => `.settings-provider-order [data-provider=${provider}]`;
 const qchatTab = [skipTour, { click: "[title^='Queue chat:']" }, { waitFor: ".qchat-msg" }];
 /** KAI-231: dock QChat on the right in Settings, then open it beside the queue from its tab. */
 const qchatSide = [skipTour, openSettings, { clickText: "Harness" }, { click: "[aria-label='QChat position'] [role=radio]:nth-child(2)" }, { click: ".settings-back" },
@@ -107,6 +116,18 @@ export const SCENARIOS = [
   { name: "supervise-orchestrator-looking", query: {}, needs: "step", steps: [...qchatSide, { waitFor: ".sv-tile.orchestrator .sv-orchestrator" }] },
   { name: "qchat-task", query: {}, needs: "step", steps: taskChat },
   { name: "qchat-light", query: {}, needs: "step", colorScheme: "light", steps: qchatSide },
+  // KAI-295: Settings › Task cleaner: the report after a run, then after one Archive and one Undo.
+  { name: "task-cleaner-report", query: {}, steps: cleanerRun },
+  { name: "task-cleaner-decided", query: {}, steps: [...cleanerRun, { click: "[aria-label='Archive KAI-094']" }, { eval: "document.querySelector('.settings-cleaner-group summary').click()" },
+    { waitFor: "[aria-label='Undo archiving KAI-094']" }, { click: "[aria-label='Undo archiving KAI-210']" }, { click: "[aria-label='Keep FOC-164']" }] },
+  // Complete closes the task; its name shows it under Completed, Undo gives the old status back.
+  { name: "task-cleaner-completed", query: {}, steps: [...cleanerRun, { click: "[aria-label='Complete KAI-094']" }, { clickText: "Completed (1)" }, { waitFor: "[aria-label='Undo completing KAI-094']" }, openRow("KAI-094"), shownInRail("release")] },
+  { name: "task-cleaner-reopened", query: {}, steps: [...cleanerRun, { click: "[aria-label='Complete KAI-094']" }, { clickText: "Completed (1)" }, { click: "[aria-label='Undo completing KAI-094']" }, { waitFor: "[aria-label='Complete KAI-094']" }] },
+  { name: "task-cleaner-other-project", query: {}, steps: [...cleanerRun, openRow("FOC-164"), shownInRail("network")] },
+  { name: "provider-order-dragging", query: {}, steps: [...providerCard, { drag: row("copilot"), by: -62, hold: true }, { waitFor: ".settings-provider-order .held" }] },
+  { name: "provider-order-dropped", query: {}, steps: [...providerCard, { drag: row("copilot"), by: -62 }, orderIs("Copilot", "Claude", "Codex"),
+    // A drag back to its place and a plain click on a row's name: the first saves nothing, the second unticks.
+    { drag: row("claude"), by: 8 }, orderIs("Copilot", "Claude", "Codex"), { click: `${row("codex")} label` }, orderIs("Copilot", "Claude")] },
   { name: "qchat-settings", query: {}, needs: "step", steps: [skipTour, openSettings, { clickText: "Harness" }, { waitFor: ".settings-qchat-clear" }, { eval: "document.querySelector('[aria-label=\"QChat Orchestrator\"]').scrollIntoView({ block: 'start' })" }] },
   { name: "host-attention", query: { host: "1" } },
   { name: "empty", query: { empty: "1" } },

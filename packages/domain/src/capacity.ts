@@ -76,9 +76,13 @@ export function agentBudget(snapshot: CapacitySnapshot): number {
   return Math.max(0, Math.min(Math.floor(Math.min(cpuBudget, memoryBudget)), AGENT_BUDGET_CAP));
 }
 
+/** Memory alone makes the next launch likely to page-thrash. */
+export function memoryStrained(snapshot: Pick<CapacitySnapshot, "memoryUsedFraction" | "swapUsedBytes">): boolean {
+  return snapshot.memoryUsedFraction >= 0.9 || (snapshot.memoryUsedFraction >= 0.8 && snapshot.swapUsedBytes > HEAVY_SWAP_BYTES);
+}
+
 export function launchReadiness(snapshot: CapacitySnapshot): LaunchReadiness {
-  if (snapshot.cpuUsedFraction >= 0.9 || snapshot.memoryUsedFraction >= 0.9) return "strained";
-  if (snapshot.memoryUsedFraction >= 0.8 && snapshot.swapUsedBytes > HEAVY_SWAP_BYTES) return "strained";
+  if (snapshot.cpuUsedFraction >= 0.9 || memoryStrained(snapshot)) return "strained";
   if (snapshot.cpuUsedFraction >= 0.72 || snapshot.memoryUsedFraction >= 0.78) return "cautious";
   return "comfortable";
 }
@@ -86,7 +90,7 @@ export function launchReadiness(snapshot: CapacitySnapshot): LaunchReadiness {
 export interface LaunchAdvice {
   readiness: LaunchReadiness;
   agentBudget: number;
-  /** Short lines the panel cycles through every few seconds. */
+  /** Short lines the panel cycles through every few seconds; each must fit one line of the rail. */
   tips: string[];
 }
 
@@ -98,13 +102,13 @@ export function launchAdvice(snapshot: CapacitySnapshot, trend: CapacityTrend): 
   const tips: string[] = [];
   switch (readiness) {
     case "comfortable":
-      tips.push(budget > 0 ? `Room for about ${budget} more agent${budget === 1 ? "" : "s"}.` : "Light load, but no clear headroom for another heavy agent.");
+      tips.push(budget > 0 ? `Room for about ${budget} more agent${budget === 1 ? "" : "s"}.` : "Light load, but no room for a heavy agent.");
       break;
     case "cautious":
-      tips.push("One more agent is fine; a batch would slow everything down.");
+      tips.push("One more agent is fine; avoid a batch.");
       break;
     case "strained":
-      tips.push("Saturated right now. Wait, or schedule the launch for later.");
+      tips.push("Saturated. Wait, or schedule for later.");
       break;
   }
   tips.push(`CPU ${percent(snapshot.cpuUsedFraction)}% of ${snapshot.cpuCoreCount} cores${trend === "rising" ? " and climbing." : trend === "easing" ? " and easing." : "."}`);

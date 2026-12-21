@@ -11,8 +11,8 @@ import type { CommandMeta } from "./writer.js";
  * rehearsal runs against (`backups/fq-rehearsal/`, moved out at once).
  */
 export type BackupReason = "pre-migration" | "test" | "fq-import" | "fq-rehearsal" | ScheduledBackupReason;
-/** Outline 2.4 (KAI-058): kairosd's daily and weekly schedule, each in `backups/<reason>/` and swept by retention. */
-export type ScheduledBackupReason = "daily" | "weekly";
+/** Outline 2.4 (KAI-058), KAI-317: kairosd's daily schedule, in `backups/daily/` and swept by retention. */
+export type ScheduledBackupReason = "daily";
 
 export type WriterRequest =
   | { id: number; call: "command"; name: string; args: unknown; meta: CommandMeta }

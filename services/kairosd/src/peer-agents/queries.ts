@@ -26,11 +26,14 @@ function mirror(db: QueryDb, table: string): Set<string> | null {
   const cols = columns(db, table);
   return cols !== null && cols.has("host_id") && cols.has("id") ? cols : null;
 }
-const iso = (ms: unknown): string | null => (typeof ms === "number" && Number.isFinite(ms) ? new Date(ms).toISOString() : typeof ms === "string" && ms !== "" ? ms : null);
+/** The latest time a Date holds. A stored time past it reads as unknown: toISOString would throw and lose every other row. */
+const MAX_TIME_MS = 8_640_000_000_000_000;
+const iso = (ms: unknown): string | null => (typeof ms === "number" && Math.abs(ms) <= MAX_TIME_MS ? new Date(ms).toISOString() : typeof ms === "string" && ms !== "" ? ms : null);
 /** When this host last heard of the row: `received_at` once L1 adds it, else the owner's `updated_at`. */
 const heardAt = (row: Row): string | null => iso(row["received_at"] ?? row["updated_at"]);
 
-export type MirrorSessionState = { session_id: string; runtime_epoch: number; state: string; ended: string | null; at: string | null };
+/** `state` and `ended` are the owner's stored runtime state (M8 section 6), not KSP's SessionState; view.ts maps them. */
+export type MirrorSessionState = { session_id: string; runtime_epoch: number; state: string; ended: string | null; terminating: boolean; at: string | null };
 export type MirrorAgent = {
   host_id: string; heard_at: string | null;
   agent_id: string; task_id: string; provider: string; provider_session_id: string | null;
@@ -44,7 +47,7 @@ export type MirrorAgent = {
 };
 export type MirrorSession = {
   host_id: string; heard_at: string | null; session_id: string; task_id: string; agent_id: string; workspace_id: string | null;
-  runtime_epoch: number; state: string; ended: string | null; created_at: string | null; updated_at: string | null;
+  runtime_epoch: number; state: string; ended: string | null; terminating: boolean; created_at: string | null; updated_at: string | null;
 };
 export type MirrorHost = { host_id: string; label: string | null; revoked: boolean; last_seen: string | null };
 
@@ -54,7 +57,7 @@ function latestSession(db: QueryDb, agentId: string, hostId: string): MirrorSess
   const cols = mirror(db, "peer_sessions");
   if (cols === null || !cols.has("agent_id")) return null;
   const row = db.get(`SELECT * FROM peer_sessions WHERE agent_id = ? AND host_id = ? ORDER BY ${cols.has("epoch") ? "epoch DESC," : ""} id DESC LIMIT 1`, agentId, hostId) as Row | undefined;
-  return row === undefined ? null : { session_id: String(row["id"]), runtime_epoch: Number(row["epoch"] ?? 1), state: String(row["state"] ?? "unknown"), ended: str(row["ended"]), at: heardAt(row) };
+  return row === undefined ? null : { session_id: String(row["id"]), runtime_epoch: Number(row["epoch"] ?? 1), state: String(row["state"] ?? "unknown"), ended: str(row["ended"]), terminating: row["terminating"] === 1, at: heardAt(row) };
 }
 
 function agentOf(db: QueryDb, row: Row): MirrorAgent {
@@ -74,7 +77,7 @@ function agentOf(db: QueryDb, row: Row): MirrorAgent {
 function sessionOf(row: Row): MirrorSession {
   return {
     host_id: String(row["host_id"]), heard_at: heardAt(row), session_id: String(row["id"]), task_id: String(row["task_id"]), agent_id: String(row["agent_id"]),
-    workspace_id: str(row["workspace_id"]), runtime_epoch: Number(row["epoch"] ?? 1), state: String(row["state"] ?? "unknown"), ended: str(row["ended"]),
+    workspace_id: str(row["workspace_id"]), runtime_epoch: Number(row["epoch"] ?? 1), state: String(row["state"] ?? "unknown"), ended: str(row["ended"]), terminating: row["terminating"] === 1,
     created_at: iso(row["created_at"]), updated_at: iso(row["updated_at"]),
   };
 }
@@ -110,29 +113,28 @@ export const queries: Record<string, Query> = {
     const row = db.get("SELECT * FROM peer_agents WHERE id = ?", agentId) as Row | undefined;
     return row === undefined ? null : agentOf(db, row);
   },
-  /** Mirrored sessions after `after` (the session.list order key), optionally one task's or some states'. */
+  /** Mirrored sessions in session.list's order, optionally one task's. The caller filters by wire state (view.ts). */
   "peer_agents.sessions": (db, raw) => {
     const p = paramsOf(raw);
     const cols = mirror(db, "peer_sessions");
     if (cols === null) return [];
     const taskId = p["task_id"] === undefined || p["task_id"] === null ? null : id(p["task_id"], "task_id");
-    const states = Array.isArray(p["states"]) && p["states"].length > 0 ? JSON.stringify(p["states"]) : null;
     const rows = db.all(
-      `SELECT * FROM peer_sessions WHERE (? IS NULL OR task_id = ?) AND (? IS NULL OR state IN (SELECT value FROM json_each(?))) ORDER BY id, ${cols.has("epoch") ? "epoch" : "id"}`,
-      taskId, taskId, states, states,
+      `SELECT * FROM peer_sessions WHERE (? IS NULL OR task_id = ?) ORDER BY id, ${cols.has("epoch") ? "epoch" : "id"}`,
+      taskId, taskId,
     ) as Row[];
     return rows.map(sessionOf);
   },
-  /** Open host-scoped mirrored attention after the attention.list position `{ raised_at, attention_id }`. */
+  /** Open host-scoped mirrored attention after the attention.list position `{ raised_at, attention_id }`. A record whose raised_at no Date holds has no place in that order. */
   "peer_agents.host_attention": (db, raw) => {
     const p = paramsOf(raw);
     if (mirror(db, "peer_attention") === null) return [];
     const limit = limitOf(p["limit"]);
     const after = p["after"] as { raised_at: number; attention_id: string } | null | undefined;
     const rows = (after === null || after === undefined
-      ? db.all("SELECT * FROM peer_attention WHERE scope = 'host' AND resolved_at IS NULL ORDER BY raised_at, id LIMIT ?", limit)
-      : db.all("SELECT * FROM peer_attention WHERE scope = 'host' AND resolved_at IS NULL AND (raised_at > ? OR (raised_at = ? AND id > ?)) ORDER BY raised_at, id LIMIT ?",
-        after.raised_at, after.raised_at, after.attention_id, limit)) as Row[];
+      ? db.all("SELECT * FROM peer_attention WHERE scope = 'host' AND resolved_at IS NULL AND raised_at BETWEEN 0 AND ? ORDER BY raised_at, id LIMIT ?", MAX_TIME_MS, limit)
+      : db.all("SELECT * FROM peer_attention WHERE scope = 'host' AND resolved_at IS NULL AND raised_at BETWEEN 0 AND ? AND (raised_at > ? OR (raised_at = ? AND id > ?)) ORDER BY raised_at, id LIMIT ?",
+        MAX_TIME_MS, after.raised_at, after.raised_at, after.attention_id, limit)) as Row[];
     return rows.map(attentionOf);
   },
   /** Open mirrored attention of one task's mirrored agents and the task itself (task.get). */

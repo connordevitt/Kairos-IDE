@@ -3,12 +3,14 @@
 // module registered and a SyncFilesService on top. No fake engine: sync_files rows travel as L1
 // change-log entries, and folder moves follow L1's own key-collision rename.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { fileId } from "../dist/sync/files/paths.js";
 import { SyncFilesService } from "../dist/sync/files/service.js";
 import { SYNC_FILES_HANDLER_MODULE } from "../dist/sync/files/store.js";
-import { TestHost, linkPair } from "./sync-helpers.mjs";
+import { ALL, TestHost, linkPair } from "./sync-helpers.mjs";
 
 const filesModule = await import(SYNC_FILES_HANDLER_MODULE);
 
@@ -141,5 +143,143 @@ test("real L1 engine: a task file reaches the other Mac, both-side appends merge
       await h.service.close();
       await h.close();
     }
+  }
+});
+
+/** A project and a task made on A, both kept by B, with content links both ways. */
+async function keptPair() {
+  const base = { ms: Date.parse("2026-12-18T12:00:00Z") };
+  const a = await filesHost("MacBook", () => base.ms);
+  const b = await filesHost("Mac Mini", () => base.ms);
+  const { project_id: projectId } = a.command("project.create", { name: "Kairos", task_prefix: "KAI" });
+  const task = a.createTask(projectId, "one");
+  const link = linkPair(a, b);
+  await link.connect();
+  blobLinks(a, b);
+  return {
+    a, b, base, projectId, task, p: `projects/${projectId}`, k: `tasks/${task.key}`,
+    later: () => (base.ms += 1_000),
+    close: async () => {
+      link.cut();
+      for (const h of [a, b]) {
+        await h.service.close();
+        await h.close();
+      }
+    },
+  };
+}
+
+/** What a kairosd before KAI-193 L7 did: it recorded a starter file whatever its project or origin. */
+async function recordAsBefore(h, { scope, ownerId, projectId, path, relative, text, base = null }) {
+  const sha256 = createHash("sha256").update(text).digest("hex");
+  const id = fileId(scope, ownerId, path);
+  const row = h.db.prepare("SELECT hlc FROM sync_files WHERE id = ?").get(id);
+  write(h, relative, text);
+  await h.storage.apply("sync_files.record", {
+    entries: [{ id, scope, owner_id: ownerId, project_id: projectId, path, sha256, size: Buffer.byteLength(text), hlc: h.engine.now(), origin_host_id: h.hostId, base_sha256: base, disk_size: Buffer.byteLength(text), disk_mtime_ms: 1, expect_hlc: row?.hlc ?? null }],
+  });
+}
+
+test("KAI-193 L7: blanks another Mac recorded later than the real files lose to them on both Macs, with no conflict", async () => {
+  const s = await keptPair();
+  const { a, b, projectId, task, p, k } = s;
+  try {
+    const real = {
+      [`${p}/plan.md`]: "# The real plan\n",
+      [`${p}/prd.md`]: "# The real PRD\n",
+      [`${p}/data.md`]: "- A real fact.\n",
+      [`${p}/dashboard.json`]: `${JSON.stringify({ schema_version: 1, project_id: projectId, tasks: [task.key] }, null, 2)}\n`,
+      [`${k}/plan.md`]: `# ${task.key}: one\n\n- **What:** real\n`,
+      [`${k}/data.md`]: "- A real task fact.\n",
+      "user/data.md": "- Likes tea.\n",
+    };
+    for (const [relative, text] of Object.entries(real)) write(a, relative, text);
+    await a.service.scan();
+    s.later();
+    await b.engine.addProject(projectId);
+    // B's blanks are later than A's files, as on 2026-12-18; plan.md even says it was made from A's.
+    const project = { scope: "project", ownerId: projectId, projectId };
+    const blank = `# ${projectId}: project plan\n\n## Current focus\n`;
+    await recordAsBefore(b, { ...project, path: "plan.md", relative: `${p}/plan.md`, text: blank, base: createHash("sha256").update(real[`${p}/plan.md`]).digest("hex") });
+    await recordAsBefore(b, { ...project, path: "prd.md", relative: `${p}/prd.md`, text: `# ${projectId}: product requirements\n\n## Requirements\n` });
+    await recordAsBefore(b, { ...project, path: "data.md", relative: `${p}/data.md`, text: "" });
+    await recordAsBefore(b, { ...project, path: "dashboard.json", relative: `${p}/dashboard.json`, text: `${JSON.stringify({ schema_version: 1, project_id: projectId, tasks: [] }, null, 2)}\n` });
+    await recordAsBefore(b, { scope: "task", ownerId: task.task_id, projectId, path: "plan.md", relative: `${k}/plan.md`, text: `# ${task.key}: renamed since\n\n- **What:** \n- **Why:** \n- **How:** \n\n## Success criteria\n\n## Progress\n` });
+    await recordAsBefore(b, { scope: "user", ownerId: null, projectId: ALL, path: "data.md", relative: "user/data.md", text: "" });
+    for (let i = 0; i < 4; i += 1) {
+      s.later();
+      await exchange(a, b);
+      for (const [relative, text] of Object.entries(real)) assert.equal(read(a, relative), text, `${relative} never changes on A`);
+    }
+    for (const [relative, text] of Object.entries(real)) assert.equal(read(b, relative), text, `${relative} on B`);
+    assert.deepEqual(manifest(a), manifest(b));
+    for (const h of [a, b]) assert.equal(h.db.prepare("SELECT count(*) AS n FROM sync_file_conflicts").get().n, 0, `no conflict on ${h.label}`);
+  } finally {
+    await s.close();
+  }
+});
+
+test("KAI-193 L7: real edits still count: two first versions keep both, and emptying data.md reaches the other Mac", async () => {
+  const s = await keptPair();
+  const { a, b, projectId, p } = s;
+  try {
+    await b.engine.addProject(projectId);
+    // Both Macs wrote their own first version apart: the later keeps the path, the other is a copy.
+    write(a, `${p}/plan.md`, "# Plan from A\n");
+    await a.service.scan();
+    s.later();
+    write(b, `${p}/plan.md`, "# Plan from B\n");
+    await b.service.scan();
+    for (let i = 0; i < 3; i += 1) await exchange(a, b);
+    for (const h of [a, b]) {
+      const plans = readdirSync(join(h.root, p)).filter((n) => n.startsWith("plan"));
+      assert.deepEqual(plans.map((n) => read(h, `${p}/${n}`)).sort(), ["# Plan from A\n", "# Plan from B\n"], h.label);
+    }
+    for (const h of [a, b]) assert.equal(h.db.prepare("SELECT count(*) AS n FROM sync_file_conflicts").get().n, 1, `one conflict on ${h.label}`);
+    // Someone empties data.md: that is an edit of a version both had, not a starter file.
+    write(a, `${p}/data.md`, "- old fact\n");
+    s.later();
+    await a.service.scan();
+    await exchange(a, b);
+    assert.equal(read(b, `${p}/data.md`), "- old fact\n");
+    write(b, `${p}/data.md`, "");
+    s.later();
+    await b.service.scan();
+    for (let i = 0; i < 2; i += 1) await exchange(a, b);
+    assert.equal(read(a, `${p}/data.md`), "", "the emptied file reaches A");
+    assert.equal(read(b, `${p}/data.md`), "");
+  } finally {
+    await s.close();
+  }
+});
+
+test("KAI-193 L7: files of a project this Mac does not keep are neither recorded nor written, and a blank never brings a deleted file back", async () => {
+  const s = await keptPair();
+  const { a, b, projectId, p } = s;
+  try {
+    write(a, `${p}/plan.md`, "# The real plan\n");
+    await a.service.scan();
+    write(b, `${p}/plan.md`, "# Left here by someone\n");
+    s.later();
+    await b.service.scan();
+    for (let i = 0; i < 2; i += 1) await exchange(a, b);
+    assert.equal(b.db.prepare("SELECT count(*) AS n FROM sync_files WHERE owner_id = ?").get(projectId).n, 0, "B records nothing for it");
+    assert.equal(read(a, `${p}/plan.md`), "# The real plan\n");
+    assert.equal(read(b, `${p}/plan.md`), "# Left here by someone\n");
+
+    write(a, `${p}/prd.md`, "# Short lived\n");
+    s.later();
+    await a.service.scan();
+    rmSync(join(a.root, p, "prd.md"));
+    s.later();
+    await a.service.scan();
+    write(b, `${p}/prd.md`, `# ${projectId}: product requirements\n\n## Requirements\n`);
+    await b.engine.addProject(projectId);
+    s.later();
+    await b.service.scan();
+    for (let i = 0; i < 3; i += 1) await exchange(a, b);
+    assert.equal(existsSync(join(a.root, p, "prd.md")), false, "the deleted file stays deleted on A");
+  } finally {
+    await s.close();
   }
 });

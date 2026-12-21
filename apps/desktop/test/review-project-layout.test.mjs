@@ -14,7 +14,7 @@ import { FakeSurface, FakeTimers, MemoryStore, settle } from "./workbench-fakes.
 const P = "p1";
 const root = { kind: "project", project_id: P };
 const tree = `docs:${P}`; // KAI-241: the Docs tab holds the project folder's tree.
-const tabs = [`branch:${P}`, `files:repository:${P}`, tree];
+const tabs = [`branch:${P}`, `files:repository:${P}`, tree, `vault:${P}`]; // KAI-298: Vault is the fourth tab.
 const docId = (path) => panelSpec(documentParams(root, path)).id;
 
 function setup(opts = {}) {

@@ -2,6 +2,7 @@
 // and the small reveal channel a task chip uses to show its task in the rail
 // (the rail and the workbench are siblings; a chip click is a user action).
 import { useMemo } from "react";
+import { isAppProject } from "@kairos/domain/project-rules";
 import type { KairosBridge } from "../bridge.js";
 import { useListState, useNow } from "../hooks.js";
 import type { ListModel } from "../load.js";
@@ -20,6 +21,20 @@ export function requestReveal(taskKey: string): void {
 export function onReveal(listener: (taskKey: string) => void): () => void {
   revealListeners.add(listener);
   return () => { revealListeners.delete(listener); };
+}
+
+/** Shows a task of any project in the queue rail: its project is selected, or its Completed list loaded, first when needed. */
+export async function revealAnywhere(bridge: KairosBridge, model: ListModel, taskId: string): Promise<void> {
+  const loaded = () => [...model.current.tasks, ...(model.current.closedTasks ?? [])].find((t) => t.task_id === taskId);
+  let task: QueueTask | undefined = loaded();
+  if (task === undefined) {
+    task = (await bridge.ksp.call("task.get", { task_id: taskId }) as { task?: QueueTask }).task;
+    if (task === undefined) return;
+    const shown = model.current.selectedProjectId;
+    if (task.project_id !== shown && !isAppProject(shown)) await model.selectProject(task.project_id);
+    if (loaded() === undefined) await model.expandClosed();
+  }
+  if (typeof task.key === "string" && task.key !== "") requestReveal(task.key);
 }
 
 /** Live queue tasks by uppercase key (open and, once loaded, closed). */

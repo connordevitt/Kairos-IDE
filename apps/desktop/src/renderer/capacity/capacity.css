@@ -17,6 +17,9 @@
 .capacity-dot.readiness-cautious { background: var(--fq-warning); }
 .capacity-dot.readiness-strained { background: var(--fq-danger); }
 .capacity-headline { font-size: 11px; font-weight: 600; white-space: nowrap; }
+/* KAI-191: the cluster node whose load this is. */
+.capacity-node { min-width: 0; font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.capacity-node + .capacity-headline::before { content: "·"; margin-right: 6px; }
 .capacity-panel .fq-scheduled-link { color: var(--fq-text-muted); font-size: 10px; font-weight: 500; white-space: nowrap; background: none; border: none; padding: 0; }
 .capacity-panel button.fq-scheduled-link { text-decoration: underline; cursor: pointer; }
 .capacity-panel button.fq-scheduled-link:hover { color: var(--fq-text); }
@@ -33,7 +36,8 @@
 .capacity-bar-fill.tone-full { background: var(--fq-danger); }
 .capacity-facts { display: flex; flex-wrap: wrap; gap: 10px; }
 .capacity-tip, .capacity-note { margin: 0; font-size: 11px; color: var(--fq-text-muted); }
-.capacity-tip { animation: capacity-fade 0.3s ease-in-out; }
+/* KAI-310: always one line, so cycling tips never change the panel's height. */
+.capacity-tip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: capacity-fade 0.3s ease-in-out; }
 .capacity-loading { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--fq-text-muted); }
 .capacity-spinner {
   width: 10px; height: 10px; border-radius: 50%;

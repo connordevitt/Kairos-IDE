@@ -3,16 +3,17 @@
 // It runs in place, not in a snapshot, and does not take the heavy lock: a
 // two-minute job that queued behind a 15-minute ci:local would defeat its
 // purpose. It bounds its own load instead: at most KAIROS_FAST_WORKERS test
-// files (default 4) at once, and nothing Rust, Tauri, packaging, or flood.
+// files (default 4) at once, and nothing that compiles Rust, no Tauri, packaging, or flood.
 //
 // Jobs run in parallel:
-//   static  pins + toolchain, lint, typecheck   (about 10 s together)
+//   static  pins + toolchain, rustfmt when Rust changed, lint, typecheck   (about 10 s together)
 //   build   tsc -b (incremental), then the test pool starts
 //   tests   the core files in ci-fast-tests.json, plus test files changed
 //           since the merge base, one `node --test` run per file
 // Everything dies at the cap (KAIROS_FAST_CAP_SECONDS, default 120). A run
 // over the cap fails with "over budget", which is distinct from a test failure.
 // Usage: pnpm run ci:fast [--base <ref>] [--plan]
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -148,7 +149,7 @@ async function main() {
   console.log(`ci:fast: merge base ${diff.base} (${options.base}); ${diff.files.length} changed paths; ${run.length} test files, ${workers} workers, ${capMs / 1000}s cap`);
   for (const path of added) console.log(`ci:fast: add ${path}: its inputs changed`);
   for (const { path, reason } of deferred) console.log(`ci:fast: defer changed ${path}: ${reason}; left to ci:quick`);
-  if (diff.rust || diff.desktopRust) console.log("ci:fast: Rust inputs changed; ci:fast runs no Rust, so run ci:quick before pushing");
+  if (diff.rust || diff.desktopRust) console.log("ci:fast: Rust inputs changed; ci:fast checks only their format, so run ci:quick before pushing");
   if (options.plan) return;
   if (!existsSync(join(root, "node_modules"))) throw new Error("dependencies missing; run pnpm install --frozen-lockfile first");
 
@@ -180,11 +181,21 @@ async function main() {
     console.error(`ci:fast: stopped by ${signal}`);
     process.exit(1);
   });
-  const pnpm = (label, script) => job(label, "pnpm", ["--config.verify-deps-before-run=false", "run", "-s", script]);
+  // Windows has no `pnpm` program to spawn, only shims that need a shell (pnpm.cmd, pnpm.ps1). There
+  // pnpm's own script runs under this Node instead: `pnpm run` names it in npm_execpath.
+  const [pnpmCommand, ...pnpmPrefix] = process.platform === "win32" && process.env.npm_execpath ? [process.execPath, process.env.npm_execpath] : ["pnpm"];
+  const pnpmJob = (label, args) => job(label, pnpmCommand, [...pnpmPrefix, "--config.verify-deps-before-run=false", ...args]);
+  const pnpm = (label, script) => pnpmJob(label, ["run", "-s", script]);
 
   const statics = (async () => {
     await pnpm("pins", "check:pins");
     await pnpm("toolchain", "check:toolchain");
+    if (diff.files.some((path) => path.endsWith(".rs") || path === "rustfmt.toml")) {
+      // Formatting compiles nothing and takes under a second. A minimal Rust install has no rustfmt;
+      // .github/workflows/rust.yml still checks those changes.
+      if (spawnSync("cargo", ["fmt", "--version"], { cwd: root, stdio: "ignore" }).status === 0) await job("rustfmt", node, ["scripts/rust-checks.mjs", "fmt"]);
+      else console.log("ci:fast: skip rustfmt: cargo fmt is not installed (rustup component add rustfmt)");
+    }
   })();
   const lint = pnpm("lint", "lint");
   const typecheck = pnpm("typecheck", "typecheck");
@@ -195,7 +206,7 @@ async function main() {
       console.log(`ci:fast: remove ${orphan.slice(root.length)}: its source is gone`);
       rmSync(orphan, { force: true });
     }
-    const build = await job("build", "pnpm", ["--config.verify-deps-before-run=false", "exec", "tsc", "-b"]);
+    const build = await pnpmJob("build", ["exec", "tsc", "-b"]);
     if (!build.ok) return;
     const queue = [...run];
     const one = async (path) => {

@@ -30,10 +30,10 @@ use crate::lifecycle::support::{self, Endpoint};
 use frame::FRAME_CONTROL;
 use policy::{ConnKind, Policy};
 
-#[cfg(unix)]
-use std::os::unix::net::UnixStream as Stream;
 #[cfg(windows)]
 use pipe::PipeStream as Stream;
+#[cfg(unix)]
+use std::os::unix::net::UnixStream as Stream;
 
 pub const E_IPC_DENIED: &str = "E_IPC_DENIED";
 pub const E_IPC_SENDER: &str = "E_IPC_SENDER";
@@ -48,7 +48,9 @@ pub const CREDIT_BOUND: usize = 4 * 1024 * 1024;
 /// connection closes with `limit`: kairosd stopped reading.
 pub const WRITE_QUEUE_BOUND: usize = 4 * 1024 * 1024;
 
-/// Terminal connections one webview may hold at once (M2 `max_sessions`).
+/// Terminal connections one webview may hold at once. A view opens one for each visible pane, not
+/// for each session (M15 section 3.1), so this does not follow M2's `max_sessions` (KAI-178); it is
+/// what kairosd accepts in all (M4 `max_connections`).
 pub const MAX_TERMINALS_PER_WEBVIEW: usize = 64;
 
 /// M2 `hello_timeout_ms`: one deadline for the whole `hello` exchange, from
@@ -147,12 +149,12 @@ impl Conn {
             return;
         }
         let _ = self.stream.shutdown(std::net::Shutdown::Both);
-        self.writer.lock().unwrap_or_else(|e| e.into_inner()).take();
+        self.writer.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
         {
-            let _flow = self.flow.lock().unwrap_or_else(|e| e.into_inner());
+            let _flow = self.flow.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             self.credit_ready.notify_all();
         }
-        let _emit = self.emit.lock().unwrap_or_else(|e| e.into_inner());
+        let _emit = self.emit.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(reason) = reason {
             self.sink.closed(reason);
         }
@@ -175,13 +177,7 @@ impl Relay {
     }
 
     pub fn with_credit_bound(resolve: Resolver, credit_bound: usize) -> Self {
-        Self {
-            resolve,
-            credit_bound,
-            max_terminals: MAX_TERMINALS_PER_WEBVIEW,
-            next_id: AtomicU32::new(1),
-            conns: Mutex::new(HashMap::new()),
-        }
+        Self { resolve, credit_bound, max_terminals: MAX_TERMINALS_PER_WEBVIEW, next_id: AtomicU32::new(1), conns: Mutex::new(HashMap::new()) }
     }
 
     /// A lower terminal cap, so a test can reach it without 64 sockets'
@@ -193,15 +189,13 @@ impl Relay {
     }
 
     fn conns(&self) -> std::sync::MutexGuard<'_, HashMap<u32, Arc<Conn>>> {
-        self.conns.lock().unwrap_or_else(|e| e.into_inner())
+        self.conns.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn take(&self, owner: &Owner, conn_id: u32) -> Result<Arc<Conn>, RelayError> {
         let conn = self.conns().get(&conn_id).cloned();
         match conn {
-            Some(conn) if conn.owner.webview != owner.webview => {
-                Err(RelayError::new(E_IPC_SENDER, "the connection belongs to another webview"))
-            }
+            Some(conn) if conn.owner.webview != owner.webview => Err(RelayError::new(E_IPC_SENDER, "the connection belongs to another webview")),
             Some(conn) if !conn.is_closed() => Ok(conn),
             _ => Err(RelayError::unavailable(format!("no open connection {conn_id}"))),
         }
@@ -246,13 +240,13 @@ impl Relay {
             emit: Mutex::new(()),
         });
         let (tx, rx) = mpsc::channel::<Vec<u8>>();
-        *conn.writer.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
+        *conn.writer.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(tx);
         // Both threads exist before the connection is registered, so a failed
         // start leaves nothing behind. The reader waits for `start`, so it
         // cannot finish (and `forget` the id) before the id is registered.
         let (start, started) = mpsc::channel::<()>();
-        let spawned = spawn_writer(self.clone(), conn.clone(), writer_stream, rx)
-            .and_then(|()| spawn_reader(self.clone(), conn.clone(), stream, leftover, started));
+        let spawned =
+            spawn_writer(self.clone(), conn.clone(), writer_stream, rx).and_then(|()| spawn_reader(self.clone(), conn.clone(), stream, leftover, started));
         if let Err(e) = spawned {
             // The webview never learns this id, so no closed message follows.
             conn.shut(None);
@@ -268,7 +262,7 @@ impl Relay {
                 Vec::new()
             };
             let replaced = old.iter().filter_map(|id| conns.remove(id)).collect();
-            conns.insert(id, conn.clone());
+            conns.insert(id, conn);
             replaced
         };
         for old in replaced {
@@ -281,7 +275,7 @@ impl Relay {
     /// `ksp_send`: checks every frame (rules 2 and 8), then queues all or none.
     pub fn send(&self, owner: &Owner, conn_id: u32, bytes: Vec<u8>) -> Result<(), RelayError> {
         let conn = self.take(owner, conn_id)?;
-        let mut policy = conn.policy.lock().unwrap_or_else(|e| e.into_inner());
+        let mut policy = conn.policy.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         policy.check_batch(&bytes).map_err(|d| RelayError::denied(d.0))?;
         let len = bytes.len();
         if conn.queued.fetch_add(len, Ordering::SeqCst) + len > WRITE_QUEUE_BOUND {
@@ -290,7 +284,7 @@ impl Relay {
             conn.shut(Some(CLOSED_LIMIT));
             return Err(RelayError::unavailable("kairosd is not reading; the connection closed"));
         }
-        let sent = conn.writer.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|tx| tx.send(bytes).is_ok());
+        let sent = conn.writer.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().is_some_and(|tx| tx.send(bytes).is_ok());
         if !sent {
             return Err(RelayError::unavailable(format!("connection {conn_id} closed")));
         }
@@ -301,7 +295,7 @@ impl Relay {
     /// a client cannot pre-pay for bytes it has not received.
     pub fn credit(&self, owner: &Owner, conn_id: u32, bytes: u64) -> Result<(), RelayError> {
         let conn = self.take(owner, conn_id)?;
-        let mut flow = conn.flow.lock().unwrap_or_else(|e| e.into_inner());
+        let mut flow = conn.flow.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         flow.outstanding = flow.outstanding.saturating_sub(usize::try_from(bytes).unwrap_or(usize::MAX));
         conn.credit_ready.notify_all();
         Ok(())
@@ -355,7 +349,7 @@ impl Relay {
     /// confirmed it, for tests.
     pub fn binding(&self, conn_id: u32) -> Option<(policy::Binding, bool)> {
         let conn = self.conns().get(&conn_id).cloned()?;
-        let policy = conn.policy.lock().unwrap_or_else(|e| e.into_inner());
+        let policy = conn.policy.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         policy.binding().cloned().map(|b| (b, policy.attached()))
     }
 
@@ -384,10 +378,9 @@ fn handshake(endpoint: &Endpoint, kind: ConnKind) -> Result<(Stream, Value, Vec<
     let started = Instant::now();
     let timed_out = || RelayError::unavailable(format!("no hello reply within {} ms", HELLO_TIMEOUT.as_millis()));
     let remaining = || HELLO_TIMEOUT.checked_sub(started.elapsed()).filter(|left| !left.is_zero()).ok_or_else(timed_out);
-    let mut stream = connect(&endpoint.socket)
-        .map_err(|e| RelayError::unavailable(format!("cannot connect to kairosd at {}: {e}", endpoint.socket.display())))?;
-    let token = support::read_token(endpoint)
-        .map_err(|e| RelayError::unavailable(format!("cannot read {}: {}", endpoint.token_path.display(), e.kind())))?;
+    let mut stream =
+        connect(&endpoint.socket).map_err(|e| RelayError::unavailable(format!("cannot connect to kairosd at {}: {e}", endpoint.socket.display())))?;
+    let token = support::read_token(endpoint).map_err(|e| RelayError::unavailable(format!("cannot read {}: {}", endpoint.token_path.display(), e.kind())))?;
     let hello = frame::encode_control(&json!({
         "v": 1, "kind": "req", "id": HELLO_ID, "type": "hello",
         "body": {
@@ -519,6 +512,7 @@ thread_local! {
     static FAULT: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
 }
 
+#[cfg_attr(not(test), expect(clippy::unnecessary_wraps, reason = "only tests inject a failure"))]
 fn fault(point: &'static str) -> io::Result<()> {
     #[cfg(test)]
     {
@@ -575,9 +569,9 @@ fn pump(relay: &Relay, conn: &Conn, mut stream: Stream, leftover: Vec<u8>) -> Op
         // Rule 5: a terminal connection out of credit stops being read, so
         // kairosd's own client window resyncs the slow view.
         if conn.kind == ConnKind::Terminal {
-            let mut flow = conn.flow.lock().unwrap_or_else(|e| e.into_inner());
+            let mut flow = conn.flow.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             while flow.outstanding >= relay.credit_bound && !conn.is_closed() {
-                flow = conn.credit_ready.wait(flow).unwrap_or_else(|e| e.into_inner());
+                flow = conn.credit_ready.wait(flow).unwrap_or_else(std::sync::PoisonError::into_inner);
             }
         }
         if conn.is_closed() {
@@ -593,17 +587,14 @@ fn pump(relay: &Relay, conn: &Conn, mut stream: Stream, leftover: Vec<u8>) -> Op
                 Err(_) => return Some(CLOSED_DAEMON_LOST),
             },
         };
-        let (whole, frames) = match splitter.push(&chunk) {
-            Ok(split) => split,
-            Err(_) => return Some(CLOSED_ERROR),
-        };
+        let Ok((whole, frames)) = splitter.push(&chunk) else { return Some(CLOSED_ERROR) };
         if whole.is_empty() {
             continue;
         }
         // Rule 8: kairosd's answer to a pending session.attach confirms or
         // drops the binding before the client sees that answer.
         if conn.kind == ConnKind::Terminal {
-            let mut policy = conn.policy.lock().unwrap_or_else(|e| e.into_inner());
+            let mut policy = conn.policy.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if policy.awaiting_attach() {
                 for (_, range) in frames.into_iter().filter(|(t, _)| *t == FRAME_CONTROL) {
                     if let Some(message) = frame::parse_control_body(&whole[range]) {
@@ -614,13 +605,13 @@ fn pump(relay: &Relay, conn: &Conn, mut stream: Stream, leftover: Vec<u8>) -> Op
         }
         let len = whole.len();
         {
-            let mut flow = conn.flow.lock().unwrap_or_else(|e| e.into_inner());
+            let mut flow = conn.flow.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if conn.kind == ConnKind::Control && flow.outstanding + len > relay.credit_bound {
                 return Some(CLOSED_BUFFER_FULL);
             }
             flow.outstanding += len;
         }
-        let _emit = conn.emit.lock().unwrap_or_else(|e| e.into_inner());
+        let _emit = conn.emit.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if conn.is_closed() {
             return None;
         }

@@ -67,9 +67,17 @@ pnpm --filter @kairos/desktop run ios:renew --force
 
 To have your Mac renew it automatically, run `pnpm --filter @kairos/desktop run ios:renew --install-agent` once. A paid Apple Developer membership avoids the 7-day limit. More detail is in the [developer guide](developer-guide.md#mobile-parity).
 
+## Change the phone's settings from your Mac
+
+1. On the Mac, open **Settings**. The menu beside the title says **This Mac**. Choose your phone in it.
+2. Change line breaks, text size, the terminal renderer, or the phone's theme. A connected phone changes at once.
+3. If the phone is away, the page says so and lists what is waiting. It applies when the phone next connects. If you changed the same setting on the phone in the meantime, the later change wins.
+
+Theme and colors are the phone's own only while **Separate theme** is on. Everything else in the phone's Settings, such as permissions and notifications, is the Mac's: change it on either one. If the page says to update the app, install the current version on the phone.
+
 ## Remove a phone
 
-On the Mac, open the remote access page and choose **Revoke** next to the device. Do this straight away if you lose the phone.
+On the Mac, open the remote access page and choose **Revoke** next to the device. Do this straight away if you lose the phone. Its saved settings are deleted too.
 
 ## Problems
 
@@ -81,3 +89,4 @@ On the Mac, open the remote access page and choose **Revoke** next to the device
 | `No Accounts` during the iPhone build | Sign in to your Apple Account in Xcode again |
 | `Your team has no devices` | Connect and unlock the phone, then run `pnpm --filter @kairos/desktop run ios:renew --profile-only` |
 | "No longer available" on the iPhone | Renew the app, as above |
+| A Copilot, Codex or Kimi agent shows only its current screen | These CLIs keep no scrollback. In the native app, tap **Show earlier output** above the agent's text. It takes the keyboard from the Mac, as sending a message does |

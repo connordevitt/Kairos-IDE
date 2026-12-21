@@ -2,6 +2,6 @@
   "identifier": "probe",
   "description": "Probe builds only (cargo feature `probe`): lets the workbench webview report to $KAIROS_PROBE_OUT. Rust adds it at startup; tauri-build never reads this folder, so a default build has no such capability.",
   "local": true,
-  "webviews": ["workbench"],
+  "webviews": ["workbench", "workbench-*"],
   "permissions": ["allow-probe-report"]
 }

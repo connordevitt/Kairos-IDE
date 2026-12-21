@@ -1,0 +1,394 @@
+{
+  "provider": "antigravity",
+  "adapter": "full",
+  "version_range": ">=1.6.0 <1.6.1",
+  "os": "macos",
+  "version_probe": {
+    "value": [
+      "--version"
+    ],
+    "state": "verified-local",
+    "source": "KAI-305 evidence antigravity-cli-1.6.0-qualification.md B1"
+  },
+  "launch": {
+    "supported": {
+      "value": true,
+      "state": "verified-local",
+      "source": "KAI-305 evidence antigravity-cli-1.6.0-qualification.md B1-B16"
+    },
+    "argv_template": {
+      "value": [
+        "<abs agy path>",
+        "--settings",
+        "<per-run JSON: trustedWorkspaces, agentMode, toolPermission, sharedServer, agentViewOnStart, statusLine>",
+        "--no-server",
+        "--add-dir",
+        "<runtime_dir>/antigravity",
+        "<permission flag>",
+        "<user argv>",
+        "-i",
+        "<first prompt>"
+      ],
+      "state": "verified-local",
+      "source": "KAI-305 evidence antigravity-cli-1.6.0-qualification.md B4-B8"
+    },
+    "forbidden_flags": {
+      "value": [
+        "-c",
+        "--continue",
+        "--conversation",
+        "-r",
+        "--resume",
+        "-i",
+        "--prompt-interactive",
+        "-p",
+        "--print",
+        "--prompt",
+        "--settings",
+        "--mode",
+        "--dangerously-skip-permissions",
+        "--add-dir",
+        "--sandbox",
+        "--remote-agent",
+        "--remote-control",
+        "--server",
+        "--no-server",
+        "--hub",
+        "--hub-port"
+      ],
+      "state": "verified-local",
+      "source": "KAI-305 evidence antigravity-cli-1.6.0-qualification.md B1 (agy --help)",
+      "note": "The adapter also refuses any option outside its reviewed allow-list."
+    },
+    "prerequisites": {
+      "value": [
+        "Google sign-in (agy login)",
+        "agy's first-run setup: color scheme, terms and data use"
+      ],
+      "state": "verified-local",
+      "source": "KAI-305 evidence antigravity-cli-1.6.0-qualification.md B2, B3"
+    },
+    "cwd_flag": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "not applicable: the PTY spawn sets the working directory"
+    },
+    "config_flag": {
+      "value": "--settings",
+      "state": "verified-local",
+      "source": "KAI-305 evidence antigravity-cli-1.6.0-qualification.md B4: JSON for this run only; no settings file was written"
+    },
+    "context_config_key": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "not used: context rides context_file_flag"
+    },
+    "context_file_flag": {
+      "value": "--add-dir",
+      "state": "verified-local",
+      "source": "KAI-305 evidence antigravity-cli-1.6.0-qualification.md B5, B6: the folder's AGENTS.md reached the first request beside the repository's own, with no trust dialog",
+      "note": "agy cuts a rule file at 24,000 bytes, so longer context is split across folders."
+    },
+    "sandbox_flag": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "--sandbox relaunch qualification"
+    },
+    "sandbox_mode": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "native sandbox qualification"
+    },
+    "approval_flag": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "covered by permission_modes"
+    },
+    "approval_policy": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "covered by permission_modes"
+    },
+    "no_alt_screen_flag": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "not applicable"
+    },
+    "home_env": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "agy documents no variable that moves ~/.gemini/antigravity-cli"
+    },
+    "standalone": {
+      "value": {
+        "flags": [
+          "--no-server"
+        ],
+        "settings": {
+          "sharedServer": "off",
+          "agentViewOnStart": false
+        }
+      },
+      "state": "verified-local",
+      "source": "KAI-305 evidence antigravity-cli-1.6.0-qualification.md C1, C2",
+      "note": "New in 1.6. A saved Shared Server auto-start left a server running after the pane closed; a saved Agent View on Start drew a split view in which Kairos finds no prompt. agy 1.5 refuses both settings and the flag."
+    },
+    "permission_modes": {
+      "value": {
+        "ask": [],
+        "acceptEdits": [
+          "--mode",
+          "accept-edits"
+        ],
+        "plan": [
+          "--mode",
+          "plan"
+        ],
+        "auto": [
+          "--mode",
+          "auto"
+        ],
+        "bypass": [
+          "--dangerously-skip-permissions"
+        ]
+      },
+      "state": "verified-local",
+      "source": "KAI-305 evidence antigravity-cli-1.6.0-qualification.md B7 (each mode's footer; a tool run without a prompt under bypass)",
+      "note": "ask has no flag: --settings sets agentMode \"\" and toolPermission request-review. With an API key auto starts in the default mode; signed in, its footer shows auto. In a worktree under the system temp folder no mode asked about edits."
+    }
+  },
+  "identity": {
+    "conversation_id_sources": {
+      "value": [
+        "hook:status_line.conversation_id",
+        "transcript:brain/<id>"
+      ],
+      "state": "verified-local",
+      "source": "KAI-305 evidence antigravity-cli-1.6.0-qualification.md B9, B13"
+    },
+    "id_in_child_env": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "not used: agy has no flag that assigns a new conversation's id"
+    },
+    "transcript_path_pattern": {
+      "value": "~/.gemini/antigravity-cli/brain/<conversation id>/.system_generated/logs/transcript.jsonl",
+      "state": "verified-local",
+      "source": "KAI-305 evidence antigravity-cli-1.6.0-qualification.md B13"
+    },
+    "rollout_session_meta_is_thread_id": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Codex-only field"
+    }
+  },
+  "status_sources": [
+    {
+      "kind": "hook",
+      "rank": 4,
+      "available": {
+        "value": true,
+        "state": "verified-local",
+        "source": "KAI-305 evidence antigravity-cli-1.6.0-qualification.md B9: the statusLine command in --settings ran on every state change"
+      },
+      "maps_to_runtime_states": {
+        "value": {
+          "working": "running",
+          "tool_use": "running",
+          "reviewing": "running",
+          "tool_confirmation_pending": "waiting_approval",
+          "idle": "waiting_input"
+        },
+        "state": "verified-local",
+        "source": "KAI-305 evidence antigravity-cli-1.6.0-qualification.md B9-B12 (reviewing from the documented state list)",
+        "note": "agy runs the command at most every 300 ms, so a short state can be skipped; the newest one always arrives. Esc, a denied command and an API error all end in idle. authenticating and initializing set no state."
+      },
+      "expiry_seconds": {
+        "value": 120,
+        "state": "inferred",
+        "source": "M8 section 8.2",
+        "settle_by": "outline 4.3 re-baseline"
+      },
+      "preconditions": {
+        "value": [
+          "hook client passes the launch checks",
+          "the command replaces the user's own statusLine command for this run"
+        ],
+        "state": "verified-local",
+        "source": "KAI-305 evidence antigravity-cli-1.6.0-qualification.md B9"
+      }
+    },
+    {
+      "kind": "transcript",
+      "rank": 3,
+      "available": {
+        "value": true,
+        "state": "verified-local",
+        "source": "KAI-305 evidence antigravity-cli-1.6.0-qualification.md B13"
+      },
+      "maps_to_runtime_states": {
+        "value": {
+          "user": "running",
+          "tool_calls": "running",
+          "tool_result": "running",
+          "reply": "waiting_input",
+          "cancelled": "waiting_input",
+          "ask_question": "waiting_input"
+        },
+        "state": "verified-local",
+        "source": "KAI-305 evidence antigravity-cli-1.6.0-qualification.md B13, B14; antigravity-transcript.ts keys",
+        "note": "A turn cancelled or failed before its first record leaves none; the status line covers it."
+      },
+      "expiry_seconds": {
+        "value": 300,
+        "state": "inferred",
+        "source": "M8 section 8.2",
+        "settle_by": "not applicable"
+      },
+      "preconditions": {
+        "value": [
+          "the conversation id came from this runtime's status line or an explicit resume",
+          "only records after spawn"
+        ],
+        "state": "verified-local",
+        "source": "KAI-305 evidence antigravity-cli-1.6.0-qualification.md B13"
+      }
+    },
+    {
+      "kind": "process",
+      "rank": 2,
+      "available": {
+        "value": true,
+        "state": "verified-local",
+        "source": "M2 kairos-pty host events, Kairos-owned"
+      },
+      "maps_to_runtime_states": {
+        "value": {},
+        "state": "verified-local",
+        "source": "M8 section 8.3 rule 4"
+      },
+      "expiry_seconds": {
+        "value": 5,
+        "state": "inferred",
+        "source": "M8 section 8.2 (M1 reconnect window)",
+        "settle_by": "outline 4.3 re-baseline"
+      },
+      "preconditions": {
+        "value": [],
+        "state": "verified-local",
+        "source": "M2"
+      }
+    },
+    {
+      "kind": "heuristic",
+      "rank": 1,
+      "available": {
+        "value": true,
+        "state": "verified-local",
+        "source": "M2 session.list head_seq, Kairos-owned"
+      },
+      "maps_to_runtime_states": {
+        "value": {},
+        "state": "verified-local",
+        "source": "M8 section 8.3 rule 5"
+      },
+      "expiry_seconds": {
+        "value": 120,
+        "state": "inferred",
+        "source": "M8 section 8.2",
+        "settle_by": "outline 4.3 re-baseline"
+      },
+      "preconditions": {
+        "value": [],
+        "state": "verified-local",
+        "source": "M2"
+      }
+    }
+  ],
+  "resume": {
+    "supported": {
+      "value": true,
+      "state": "verified-local",
+      "source": "KAI-305 evidence antigravity-cli-1.6.0-qualification.md B15"
+    },
+    "by": {
+      "value": "conversation_id",
+      "state": "verified-local",
+      "source": "KAI-305 evidence antigravity-cli-1.6.0-qualification.md B15"
+    },
+    "argv_template": {
+      "value": [
+        "--conversation",
+        "<exact recorded UUID>"
+      ],
+      "state": "verified-local",
+      "source": "KAI-305 evidence antigravity-cli-1.6.0-qualification.md B15: no prompt replayed; rules are reread before each turn"
+    }
+  },
+  "approvals": {
+    "waiting_observable_via": {
+      "value": [
+        "hook"
+      ],
+      "state": "verified-local",
+      "source": "KAI-305 evidence antigravity-cli-1.6.0-qualification.md B10: tool_confirmation_pending"
+    },
+    "answer_in_terminal": {
+      "value": true,
+      "state": "verified-local",
+      "source": "KAI-305 evidence antigravity-cli-1.6.0-qualification.md B10",
+      "note": "Esc and Ctrl-C do not close an edit approval, and Enter accepts it (C3): Kairos never types a quit over one."
+    }
+  },
+  "sandbox": {
+    "available": {
+      "value": true,
+      "state": "documented",
+      "source": "agy 1.6.0 --help: --sandbox"
+    },
+    "modes": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "native sandbox qualification"
+    },
+    "default_mode": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "provider user settings; no sandbox guarantee"
+    }
+  },
+  "hooks": {
+    "kairos_policy": {
+      "value": "enabled",
+      "state": "verified-local",
+      "source": "KAI-305 evidence antigravity-cli-1.6.0-qualification.md B9"
+    },
+    "config_override_shape": {
+      "value": "settings-json:statusLine.command",
+      "state": "verified-local",
+      "source": "KAI-305 evidence antigravity-cli-1.6.0-qualification.md B4, B9"
+    },
+    "sandbox_reaches_sink": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "sandbox qualification"
+    },
+    "reports_interrupt": {
+      "value": false,
+      "state": "verified-local",
+      "source": "KAI-305 evidence antigravity-cli-1.6.0-qualification.md B14",
+      "note": "Turns on the newer-transcript rule, which an open ask_question needs: the status line shows it as tool_use, the same as a running tool."
+    }
+  },
+  "structured_stream": {
+    "tui_thread_subscription": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "no subscribed native TUI stream qualified"
+    }
+  },
+  "reviewed": {
+    "by_task": "KAI-305",
+    "at": "2026-12-18"
+  }
+}

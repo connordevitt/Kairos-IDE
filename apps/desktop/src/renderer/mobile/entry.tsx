@@ -8,12 +8,15 @@ import { createRoot } from "react-dom/client";
 import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { defaultLabel, IndexedDbDeviceStore, type DeviceStore } from "@kairos/remote-web/client";
 import "../styles.js";
+import { migrateLegacyMobileTheme } from "../theme/appearance-sync.js";
+import { appearancePrefs } from "../theme/appearance-prefs.js";
+import "../theme/appearance-boot.js"; // KAI-161: full Appearance (theme, background, highlight, accent, opaque) before first paint
 import { NativeSession, type DeepLinkSource } from "./native-session.js";
 import { NativeRoot } from "./NativeRoot.js";
-import { applyTheme, readTheme } from "./preferences.js";
 import { trackVisualViewport } from "./viewport.js";
 
-applyTheme(readTheme());
+migrateLegacyMobileTheme();
+appearancePrefs.refresh();
 trackVisualViewport(window.visualViewport, document.documentElement.style);
 
 /** A store that refuses, where the webview has no IndexedDB: the app then stays on demo data and says why. */

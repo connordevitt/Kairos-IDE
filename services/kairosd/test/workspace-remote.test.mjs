@@ -311,7 +311,7 @@ test("cleanup wiring: a squash merge seen only on fetched origin/main integrates
   const c = await wiredCleanup(f);
   const before = await c.preview();
   assert.equal(before.merged, false, "before the fetch, local main and the stale origin/main hold none of the work");
-  assert.deepEqual(before.steps, ["archive", "move_to_trash", "end_sessions"], "an unintegrated branch is archived and kept, locally and on origin");
+  assert.deepEqual(before.steps, ["archive", "remove_worktree", "end_sessions"], "an unintegrated branch is archived and kept, locally and on origin; KAI-317: its clean worktree still goes");
   await f.call("workspace.fetch");
   const item = await c.preview();
   assert.equal(item.merged, true);

@@ -52,8 +52,10 @@ const WHY_OFF: Record<Exclude<NotifyChannel, "os">, string> = {
   imessage: "Set an iMessage address below first.",
 };
 
-export function NotificationSettings(props: { settings: Record<string, unknown> | null; disabled: boolean; change: Change }) {
+/** `device`: the other computer these belong to, named where the card would say this one (KAI-306). */
+export function NotificationSettings(props: { device?: string; settings: Record<string, unknown> | null; disabled: boolean; change: Change }) {
   const s = readNotifySettings(props.settings);
+  const channelLabel = (channel: NotifyChannel) => (channel === "os" && props.device !== undefined ? props.device : NOTIFY_CHANNEL_LABELS[channel]);
   const off = props.disabled || !s["notify.enabled"];
   const port = s["notify.email.port"];
   const autoClearMinutes = s["notify.auto_clear.minutes"];
@@ -67,7 +69,7 @@ export function NotificationSettings(props: { settings: Record<string, unknown> 
         onChange={(next) => props.change({ "notify.enabled": next })} />
       <table className="general-notify-grid">
         <thead>
-          <tr><th scope="col">Event</th>{NOTIFY_CHANNELS.map((channel) => <th key={channel} scope="col">{NOTIFY_CHANNEL_LABELS[channel]}</th>)}</tr>
+          <tr><th scope="col">Event</th>{NOTIFY_CHANNELS.map((channel) => <th key={channel} scope="col">{channelLabel(channel)}</th>)}</tr>
         </thead>
         <tbody>
           {NOTIFY_CLASSES.map((cls) => (
@@ -78,7 +80,7 @@ export function NotificationSettings(props: { settings: Record<string, unknown> 
                 const key = notifyKey(cls, channel);
                 return (
                   <td key={channel}>
-                    <input type="checkbox" aria-label={`${NOTIFY_CLASS_LABELS[cls]}: ${NOTIFY_CHANNEL_LABELS[channel]}`}
+                    <input type="checkbox" aria-label={`${NOTIFY_CLASS_LABELS[cls]}: ${channelLabel(channel)}`}
                       checked={s[key] && ready} disabled={off || !ready} title={ready || channel === "os" ? undefined : WHY_OFF[channel]}
                       onChange={(e) => props.change({ [key]: e.target.checked } as Partial<NotifySettings>)} />
                   </td>
@@ -104,12 +106,12 @@ export function NotificationSettings(props: { settings: Record<string, unknown> 
         </label>
         <TextSetting label="Login" value={s["notify.email.user"]} placeholder="No login" disabled={props.disabled} onSave={(v) => props.change({ "notify.email.user": v })} />
       </div>
-      <SettingCaption>Kairos reads the SMTP password from your Mac&apos;s Keychain item &ldquo;{KEYCHAIN_SMTP_SERVICE}&rdquo; for the login above, and never stores it. Add it once in Terminal: <code className="general-code">security add-generic-password -s &quot;{KEYCHAIN_SMTP_SERVICE}&quot; -a {s["notify.email.user"] ?? "LOGIN"} -w</code></SettingCaption>
+      <SettingCaption>Kairos reads the SMTP password from {props.device ?? "your Mac"}&apos;s Keychain item &ldquo;{KEYCHAIN_SMTP_SERVICE}&rdquo; for the login above, and never stores it. Add it once in Terminal: <code className="general-code">security add-generic-password -s &quot;{KEYCHAIN_SMTP_SERVICE}&quot; -a {s["notify.email.user"] ?? "LOGIN"} -w</code></SettingCaption>
       <h4 className="general-subheading">iMessage</h4>
       <div className="general-notify-fields">
         <TextSetting label="Send iMessages to" value={s["notify.imessage.to"]} placeholder="+1 555 555 0123 or you@icloud.com" inputMode="email" disabled={props.disabled} onSave={(v) => props.change({ "notify.imessage.to": v })} />
       </div>
-      <SettingCaption>Sent from this Mac&apos;s Messages app. macOS asks once whether Kairos may control Messages.</SettingCaption>
+      <SettingCaption>Sent from {props.device ?? "this Mac"}&apos;s Messages app. macOS asks once whether Kairos may control Messages.</SettingCaption>
       <h4 className="general-subheading">Task notices</h4>
       <SettingToggle label="Auto-clear task notices"
         detail="Dismisses kairos notify banners from task cards after the delay below so old notices do not pile up. Agents can override the delay per notice."

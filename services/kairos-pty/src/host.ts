@@ -12,6 +12,7 @@ import {
   FrameDecoder,
   FrameError,
   LIMITS,
+  retainedExits,
   PROTOCOL,
   checkBinaryRules,
   encodeBinaryParts,
@@ -503,7 +504,7 @@ export class Host {
       host_instance_id: this.instanceId,
       host: { impl: "node-pty", version: this.version, pid: process.pid, started_at: this.startedAt, build: `node-${process.versions.node}` },
       capabilities: [],
-      limits: LIMITS,
+      limits: { ...LIMITS, max_sessions: this.config.maxSessions },
       highest_controller_epoch: this.highestEpoch,
       model_state: this.model.state,
     };
@@ -580,7 +581,9 @@ export class Host {
 
   private enforceRetention(): void {
     const ended = [...this.sessions.values()].filter((session) => !session.live).sort((a, b) => a.endedAt - b.endedAt);
-    while (ended.length > LIMITS.max_retained_exits) {
+    // Fewer records while many sessions live, so session.list stays inside one frame (KAI-178).
+    const keep = retainedExits(this.liveCount(), this.config.maxRows);
+    while (ended.length > keep) {
       this.removeRow(ended.shift() as Session, "evicted");
     }
     // Streams are trimmed after the pumps already queued this turn, so a burst of exits
@@ -688,8 +691,8 @@ export class Host {
     if (this.draining !== null) {
       fail("E_DRAINING", "host is draining");
     }
-    if (this.liveCount() >= LIMITS.max_sessions) {
-      fail("E_LIMIT_SESSIONS", `at max_sessions ${LIMITS.max_sessions}`);
+    if (this.liveCount() >= this.config.maxSessions) {
+      fail("E_LIMIT_SESSIONS", `at max_sessions ${this.config.maxSessions}`);
     }
     if (existing !== undefined) {
       this.removeRow(existing, "retry_after_failed");
@@ -712,6 +715,7 @@ export class Host {
     ids.rows.set(key.runtime_epoch, session);
     this.ids.set(key.session_id, ids);
     this.sessions.set(session.keyStr, session);
+    this.enforceRetention(); // One more live row may leave room for one exit record fewer.
     this.log.write("spawn", { session_id: key.session_id, runtime_epoch: key.runtime_epoch, cols: dims.cols, rows: dims.rows, argc: argv.length });
 
     const failSpawn = (osError: string): never => {

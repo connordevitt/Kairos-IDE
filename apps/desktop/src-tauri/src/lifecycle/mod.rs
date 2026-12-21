@@ -40,10 +40,18 @@ async fn blocking(work: impl FnOnce() -> DaemonStatus + Send + 'static) -> Daemo
 }
 
 /// M13 section 8 steps 1 and 2: probe kairosd with KSP `hello`. Starts nothing.
+/// On Windows kairosd is a logon task that may not be up yet when the window opens (logon, an
+/// update), so the window's first check starts it and waits, as Retry does. A Linux package has
+/// installed no unit yet at its first launch, so there too (KAI-290).
 #[tauri::command]
 pub async fn daemon_status(webview: Webview) -> Result<DaemonStatus, IpcError> {
-    check_caller(&webview)?;
-    Ok(blocking(|| daemon::status(&support::endpoint())).await)
+    #[cfg(any(windows, target_os = "linux"))]
+    return daemon_ensure_started(webview).await;
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        check_caller(&webview)?;
+        Ok(blocking(|| daemon::status(&support::endpoint())).await)
+    }
 }
 
 /// M13 section 8 steps 1 to 5: probe, start the unit through the OS service
@@ -55,6 +63,10 @@ pub async fn daemon_ensure_started(webview: Webview) -> Result<DaemonStatus, Ipc
     // `bundle.resources`); a dev run has none and uses the CLI-installed unit.
     let payload = webview.path().resource_dir().ok().map(|dir| dir.join("daemon")).filter(|dir| dir.join("manifest.json").is_file());
     Ok(blocking(move || {
+        // Every window asks. One start at a time: staging deletes the partial copies it finds, so a
+        // second one would delete the first one's. The second then finds kairosd running.
+        static STARTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _one = STARTING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let endpoint = support::endpoint();
         let find = || daemon::starter_for(&endpoint, payload.as_deref(), coordinator_plist(), &staging::NoHooks);
         daemon::ensure_started(&endpoint, find, daemon::Timings::default())

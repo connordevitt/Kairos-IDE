@@ -9,6 +9,7 @@
 // - a re-run is idempotent; an edited Kairos document is kept as a backup before it is replaced;
 // - a key held by another Kairos project is refused; a project with Focus Queue's repository is reused.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -116,6 +117,7 @@ test("a live import needs a rehearsal; the rehearsal runs on copies and leaves l
 
 test("the import stages Focus Queue's process, tasks and documents exactly, and quarantines what it cannot take", async (t) => {
   const { support, fq, repo, all, store, storage, importFq } = await setup(t);
+  execFileSync("git", ["-C", repo.primary, "remote", "add", "origin", "https://github.com/example/alpha.git"]);
   await importFq({ rehearse: true });
   const result = await importFq({});
   const id = result.project_id;
@@ -133,8 +135,8 @@ test("the import stages Focus Queue's process, tasks and documents exactly, and 
   // The project: Focus Queue's name, its repository (reused by the next import), backups named.
   const [project] = await all("SELECT name FROM projects WHERE id = ?", id);
   assert.equal(project.name, "Alpha");
-  const repos = await all("SELECT r.primary_path FROM project_repositories pr JOIN repositories r ON r.id = pr.repository_id WHERE pr.project_id = ?", id);
-  assert.deepEqual(repos.map((r) => r.primary_path), [realpathSync(repo.primary)]);
+  const repos = await all("SELECT r.primary_path, r.origin_url FROM project_repositories pr JOIN repositories r ON r.id = pr.repository_id WHERE pr.project_id = ?", id);
+  assert.deepEqual(repos, [{ primary_path: realpathSync(repo.primary), origin_url: "github.com/example/alpha" }]);
   assert.ok(statSync(result.backups.database).size > 0);
   assert.equal(result.backups.project_folder, null); // the folder did not exist yet
 

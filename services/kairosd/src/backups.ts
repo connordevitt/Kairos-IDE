@@ -1,21 +1,22 @@
 // Outline 2.4 (P8): kairosd's backup schedule and the offline restore command.
 //
-// Schedule: once kairosd is ready (after a short delay, so startup is never slowed), and every hour
-// after, a daily online backup is taken when the newest one is 24 hours old, and a weekly one when the
-// newest weekly is 7 days old. Each tick ends with the retention sweep (M5 section 7.1). A failure is
-// traced and retried at the next tick; it never stops the daemon.
+// Schedule (KAI-317; the maintainer, 2026-12-18): once kairosd is ready (after a short delay, so startup is never
+// slowed), and every hour after, a tick reads the `backups.enabled` setting (default off). On: a daily
+// online backup is taken when the newest one is 24 hours old, and only the newest stays. Off: none is
+// taken and the copies of earlier versions go. A failure is traced and retried at the next tick; it
+// never stops the daemon.
 //
 // Restore: `kairosd restore --from <backup> [--support <dir>]` takes M1's singleton lock itself, so
 // it refuses while a kairosd runs (that lock is the writer fence), then runs storage's restore and
 // prints the restore report. Under launchd, stop the job first (`launchctl bootout`), then restore.
 import { statSync } from "node:fs";
-import { defaultPolicy, newestBackup, restoreDatabase, storagePaths, sweepBackups, type BackupResult, type RestoreReport, type ScheduledBackupReason, type SweepReport } from "@kairos/storage";
+import { newestBackup, restoreDatabase, retentionPolicy, storagePaths, sweepBackups, type BackupResult, type RestoreReport, type ScheduledBackupReason, type SweepReport } from "@kairos/storage";
 import { acquireSingletonLock } from "./lock.js";
 import { ensurePrivateDir } from "./files.js";
 import { layoutFor } from "./paths.js";
 
 const HOUR = 3_600_000;
-export const BACKUP_SCHEDULE = { firstDelayMs: 5 * 60_000, intervalMs: HOUR, dailyAgeMs: 24 * HOUR, weeklyAgeMs: 7 * 24 * HOUR } as const;
+export const BACKUP_SCHEDULE = { firstDelayMs: 5 * 60_000, intervalMs: HOUR, dailyAgeMs: 24 * HOUR } as const;
 
 export interface BackupTick {
   taken: { reason: ScheduledBackupReason; path: string; bytes: number }[];
@@ -34,6 +35,8 @@ export interface BackupScheduleOptions {
   growth?: () => Promise<Record<string, number>>;
   /** Whether the daemon still accepts work; a tick is skipped once it is stopping. */
   live: () => boolean;
+  /** The `backups.enabled` setting, read on every tick so a change applies within the hour. */
+  enabled: () => boolean;
   now?: () => number;
   firstDelayMs?: number;
   intervalMs?: number;
@@ -43,25 +46,22 @@ export function startBackupSchedule(options: BackupScheduleOptions): { tick(): P
   const now = options.now ?? Date.now;
   let running: Promise<BackupTick> | null = null;
   let stopped = false;
-  const due = (reason: ScheduledBackupReason, ageMs: number): boolean => {
-    const newest = newestBackup(options.support, reason);
-    return newest === null || now() - newest.takenAt >= ageMs;
+  const due = (): boolean => {
+    const newest = newestBackup(options.support, "daily");
+    return newest === null || now() - newest.takenAt >= BACKUP_SCHEDULE.dailyAgeMs;
   };
   async function once(): Promise<BackupTick> {
     const result: BackupTick = { taken: [], sweep: null };
-    for (const [reason, age] of [["daily", BACKUP_SCHEDULE.dailyAgeMs], ["weekly", BACKUP_SCHEDULE.weeklyAgeMs]] as const) {
-      if (stopped || !options.live() || !due(reason, age)) continue;
-      const copy = await options.storage.backup(reason);
-      result.taken.push({ reason, path: copy.path, bytes: copy.bytes });
-      options.trace("backup.taken", { reason, path: copy.path, bytes: copy.bytes, sha256: copy.sha256 });
+    const enabled = options.enabled();
+    if (enabled && !stopped && options.live() && due()) {
+      const copy = await options.storage.backup("daily");
+      result.taken.push({ reason: "daily", path: copy.path, bytes: copy.bytes });
+      options.trace("backup.taken", { reason: "daily", path: copy.path, bytes: copy.bytes, sha256: copy.sha256 });
     }
     const { dbPath } = storagePaths(options.support);
-    const policy = defaultPolicy(statSync(dbPath, { throwIfNoEntry: false })?.size ?? 0);
-    result.sweep = sweepBackups(options.support, policy);
-    const { removed, failed, keptBytes, capBytes, overCap } = result.sweep;
-    if (removed.length > 0 || failed.length > 0 || overCap) {
-      options.trace(overCap || failed.length > 0 ? "attention.backup_retention" : "backup.swept", { removed: removed.length, removed_bytes: result.sweep.removedBytes, kept_bytes: keptBytes, cap_bytes: capBytes, over_cap: overCap, failed: failed.length });
-    }
+    result.sweep = sweepBackups(options.support, retentionPolicy(enabled));
+    const { removed, removedBytes, kept, failed } = result.sweep;
+    if (removed.length > 0 || failed.length > 0) options.trace(failed.length > 0 ? "attention.backup_retention" : "backup.swept", { removed: removed.length, removed_bytes: removedBytes, kept, failed: failed.length });
     if (options.growth !== undefined && !stopped) {
       const rows = await options.growth();
       const size = (path: string): number => statSync(path, { throwIfNoEntry: false })?.size ?? 0;

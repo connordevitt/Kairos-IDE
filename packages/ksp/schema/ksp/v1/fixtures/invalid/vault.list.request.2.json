@@ -1,0 +1,12 @@
+{
+  "type": "vault.list",
+  "direction": "request",
+  "body": {
+    "project_id": "bad"
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/project_id",
+    "keyword": "pattern"
+  }
+}

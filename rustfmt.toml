@@ -1,0 +1,4 @@
+# The Rust style this repository already used before it was checked (KAI-290): long lines, few breaks.
+# rustfmt's default width of 100 would rewrite about 1,000 places and conflict with open pull requests.
+max_width = 160
+use_small_heuristics = "Max"

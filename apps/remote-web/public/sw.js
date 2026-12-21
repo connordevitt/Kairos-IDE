@@ -3,7 +3,7 @@
 // touches /api/* (pairing, challenges, tickets), /ksp (the WebSocket), or
 // /.well-known/*, so no credential or live state can land in a cache. Any
 // request it does not recognise goes straight to the network, uncached.
-const CACHE = "kairos-shell-v1";
+const CACHE = "kairos-shell-v2";
 const SHELL = ["./", "./manifest.webmanifest", "./icons/icon.svg", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"];
 
 function isShell(url) {

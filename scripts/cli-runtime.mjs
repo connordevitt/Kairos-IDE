@@ -7,6 +7,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { applyReleaseFlags } from "../services/kairosd/scripts/release-flags.mjs";
 import { LABELS, servicePlist, STABLE_EXEC, stableExecDir, stableProgram } from "./service-units.mjs";
+import { fullVersion, repoVersion } from "./version.mjs";
 
 export { LABELS, servicePlist, STABLE_EXEC, stableExecDir, stableProgram };
 
@@ -67,7 +68,8 @@ export function verifyManifest(root, manifest) {
 // a payload copied into <support>/runtime/<version>/ after assembly (the app).
 // Windows makes a folder symlink only for administrators or in Developer Mode, so a
 // Windows runtime links with junctions. Those hold absolute paths: stage it where it stays.
-export function stageRuntime({ repo, out, runtime = out, commit, node = process.execPath, host, modelEntry, relocatable = false, platform = process.platform }) {
+// `version` is the app's version; by default, the one the Git tags give `commit`.
+export function stageRuntime({ repo, out, runtime = out, commit, version = repoVersion(repo, commit).version, node = process.execPath, host, modelEntry, relocatable = false, platform = process.platform }) {
   if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error("A full source commit is required");
   repo = realpathSync(repo);
   out = resolve(out);
@@ -114,6 +116,12 @@ export function stageRuntime({ repo, out, runtime = out, commit, node = process.
     if (!source) throw new Error(`Missing workspace ${name}`);
     materialize(source);
   }
+  // `kairos --version` and `kairosd --version` read their own package's manifest.
+  const appVersion = fullVersion(version, commit);
+  for (const part of ["apps/cli", "services/kairosd"]) {
+    const file = join(out, part, "package.json");
+    writeFileSync(file, `${JSON.stringify({ ...json(file), version: appVersion }, null, 2)}\n`);
+  }
   cpSync(join(repo, "migrations"), join(out, "migrations"), { recursive: true });
   // M12 (KAI-094): the phone PWA the remote gateway serves, beside kairosd's package, where
   // services/kairosd/src/remote/runtime.ts looks first. Both install-cli and the app payload
@@ -141,7 +149,7 @@ export function stageRuntime({ repo, out, runtime = out, commit, node = process.
     : `#!/bin/sh\n${prelude}exec ${shellQuote(join(runtime, "node/bin/node"))} ${shellQuote(join(runtime, "apps/cli/dist/main.js"))} "$@"\n`;
   writeFileSync(join(out, "bin", "kairos"), wrapper, { mode: 0o755 });
   if (platform === "win32") writeFileSync(join(out, "bin", "kairos.cmd"), '@"%~dp0..\\node\\bin\\node.exe" "%~dp0..\\apps\\cli\\dist\\main.js" %*\r\n');
-  return { version: `cli-${commit}`, source_commit: commit, node_version: NODE_VERSION, host_impl: "portable-pty", ksp_major: 1, pty_ipc_major: 1 };
+  return { version: `cli-${commit}`, app_version: appVersion, source_commit: commit, node_version: NODE_VERSION, host_impl: "portable-pty", ksp_major: 1, pty_ipc_major: 1 };
 }
 
 /** A program's file name on an OS. */

@@ -5,16 +5,19 @@
 // Kairos at all, is not a candidate. M12's gateway filters already limit that route to the same
 // Tailscale owner. Probes run only while sync is on, at most every 30 s, or on a user's request.
 import type { TailnetSource } from "../../launch-devices.js";
+import { peerOrigin, type FarHost } from "./socket.js";
 
 export type WellKnownHost = { host_id: string; label: string; github_user_id: number | null; sync_protocol: number; peer_set_id: string | null };
 
 export type Located = {
   host: WellKnownHost;
-  /** Tailscale's device: its MagicDNS name and online state. */
+  /** Tailscale's device: its MagicDNS name and online state. Empty for a host reached over SSH. */
   dnsName: string;
   online: boolean;
   /** The origin its gateway answers at and peers sign for: `https://<dns-name>:<port>`. */
   origin: string;
+  /** KAI-191: the forwarded socket this host answers on, when SSH carries the link. */
+  socketPath?: string;
   observedAt: number;
 };
 
@@ -62,14 +65,16 @@ export class PeerDiscovery {
   readonly #probe: WellKnownProbe;
   readonly #port: () => number;
   readonly #now: () => number;
+  readonly #far: () => Promise<FarHost[]>;
   #last: DiscoveryReading | null = null;
   #inflight: Promise<DiscoveryReading> | null = null;
 
-  constructor(options: { tailnet: TailnetSource; probe?: WellKnownProbe; port: () => number; now?: () => number }) {
+  constructor(options: { tailnet: TailnetSource; probe?: WellKnownProbe; port: () => number; now?: () => number; far?: () => Promise<FarHost[]> }) {
     this.#tailnet = options.tailnet;
     this.#probe = options.probe ?? fetchWellKnown;
     this.#port = options.port;
     this.#now = options.now ?? Date.now;
+    this.#far = options.far ?? (async () => []);
   }
 
   cached(): DiscoveryReading | null {
@@ -91,7 +96,7 @@ export class PeerDiscovery {
   }
 
   async #read(): Promise<DiscoveryReading> {
-    const read = await this.#tailnet.read();
+    const [read, far] = await Promise.all([this.#tailnet.read(), this.#far().catch(() => [] as FarHost[])]);
     const port = this.#port();
     const desktops = (read.tailnet?.devices ?? []).filter((d) => d.desktop && !d.self && d.dnsName !== null);
     const tailnet = new Map(desktops.map((d) => [d.dnsName!, { online: d.online, dnsName: d.dnsName! }]));
@@ -100,6 +105,13 @@ export class PeerDiscovery {
       const host = await this.#probe(origin);
       return host === null ? null : { host, dnsName: d.dnsName!, online: d.online, origin, observedAt: this.#now() };
     }))).filter((h): h is Located => h !== null);
+    // A Mac on the tailnet as well keeps its Tailscale route: SSH carries only those without one.
+    const direct = new Set(hosts.map((h) => h.host.host_id));
+    for (const { host, socketPath } of far) {
+      if (direct.has(host.host_id)) continue;
+      direct.add(host.host_id);
+      hosts.push({ host, dnsName: "", online: true, origin: peerOrigin(host.host_id), socketPath, observedAt: this.#now() });
+    }
     return { hosts, tailnet, note: read.note, at: this.#now() };
   }
 }

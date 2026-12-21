@@ -1,8 +1,8 @@
 // M1 startup step 4 for kairos.db: assertions, then migrations, then assertions again.
 // Order matters for "data preserved": A1 and A2 run before any open, and A9 to A11 run on a
 // read-only probe before the writer applies WAL, so a refused file keeps its exact bytes.
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { closeSync, existsSync, mkdirSync, openSync, rmSync, statSync } from "node:fs";
+import { join } from "node:path";
 import Database from "better-sqlite3";
 import {
   type AssertionResult,
@@ -18,7 +18,8 @@ import {
   settingsAssertions,
 } from "./assertions.js";
 import { StorageError } from "./errors.js";
-import { type MigrateReport, type Migration, backupName, backupTo, loadMigrations, migrate } from "./migrations.js";
+import { listBackups } from "./backups.js";
+import { type MigrateReport, type Migration, loadMigrations, migrate } from "./migrations.js";
 import { type CaptureSpec, SyncCapture } from "./sync-capture.js";
 import { BUSY_TIMEOUT_MS, type EffectiveSettings, applyPragmas, readSettings, readerPragmas, writerPragmas } from "./settings.js";
 
@@ -93,25 +94,6 @@ function probe(dbPath: string, shipped: readonly Migration[]): AssertionResult[]
   }
 }
 
-/** `<data>/opened-by`: the build that last opened kairos.db, for the pre-upgrade copy. */
-const OPENED_BY = "opened-by";
-
-function readOpenedBy(dataDir: string): string | null {
-  try {
-    const text = readFileSync(join(dataDir, OPENED_BY), "utf8").trim();
-    return text.length > 0 ? text : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeOpenedBy(dataDir: string, appVersion: string): void {
-  if (readOpenedBy(dataDir) === appVersion) return;
-  const temp = join(dataDir, `${OPENED_BY}.tmp`);
-  writeFileSync(temp, `${appVersion}\n`, { mode: 0o600 });
-  renameSync(temp, join(dataDir, OPENED_BY));
-}
-
 export interface OpenedWriter {
   db: Database.Database;
   report: OpenReport;
@@ -170,18 +152,7 @@ export async function openWriterDatabase(options: StorageOptions, trace: Trace =
     }
     const applied = appliedMigrations(db);
     check(assertSchemaVersion(applied, shipped, false));
-    // Outline 2.4 pre-upgrade copy: a different build opening an existing database with no pending
-    // migration (a pending one takes its own pre-migration backup) copies it before writing anything.
     const appliedVersion = applied.at(-1)?.version ?? 0;
-    const previousBuild = readOpenedBy(dataDir);
-    if (!a9.isNew && previousBuild !== null && previousBuild !== options.appVersion && !shipped.some((m) => m.version > appliedVersion)) {
-      try {
-        const copy = await backupTo(db, join(dirname(backupDir), "pre-upgrade", backupName(appliedVersion, appliedVersion, new Date())));
-        trace("storage.pre_upgrade_backup", { ...copy, from: previousBuild, to: options.appVersion });
-      } catch (error) {
-        throw new StorageError("S_IO", `pre-upgrade backup failed; nothing was written: ${(error as Error).message}`);
-      }
-    }
     const capture = new SyncCapture(db, options.hostLabel === undefined ? {} : { label: options.hostLabel });
     const specs = options.syncCapture ?? [];
     // Before and between migrations the registry may name columns a pending migration adds (R1 N6),
@@ -198,7 +169,12 @@ export async function openWriterDatabase(options: StorageOptions, trace: Trace =
     capture.install(specs, after.at(-1)?.version ?? 0);
     assertions.push(check(assertSchemaVersion(after, shipped, true)));
     assertions.push(check(assertIntegrity(db)));
-    writeOpenedBy(dataDir, options.appVersion);
+    // KAI-317: the pre-migration copy is only for a migration that fails. This one passed every check, so
+    // the live database is the one copy again (and an earlier failure's copy has no use either).
+    if (migration.backup !== null) {
+      for (const copy of listBackups(options.supportDir)) if (copy.kind === "pre-migration") rmSync(copy.path, { force: true });
+      trace("migration.backup_removed", { path: migration.backup.path });
+    }
     trace("storage.ready", { schemaVersion: after.at(-1)?.version ?? 0 });
     return { db, capture, report: { assertions, settings: readSettings(db), migration, schemaVersion: after.at(-1)?.version ?? 0 } };
   } catch (error) {

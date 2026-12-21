@@ -253,7 +253,7 @@ test("the New Task sheet is Focus Queue's: a required prompt, optional title, su
 test("New Agent's sheet has the same launch options as New Task, without routing", async () => {
   const { NewAgentSheet, NewTaskSheet: Task } = await import("../dist/renderer/queue/Sheets.js");
   const bridge = new FakeBridge();
-  const agent = renderToStaticMarkup(createElement(NewAgentSheet, { bridge, task: taskView({ task_id: "t1", title: "Login" }), onClose() {}, onLaunched() {}, onPhase() {} }));
+  const agent = renderToStaticMarkup(createElement(NewAgentSheet, { bridge, task: taskView({ task_id: "t1", title: "Login" }), onClose() {}, onLaunched() {} }));
   const task = renderToStaticMarkup(createElement(Task, { bridge, model: new ListModel(bridge), projectId: "p1", projectName: "Kairos", onClose() {} }));
   assert.match(agent, /New agent on Login/);
   assert.match(agent, /aria-label="Agent prompt"/);
@@ -438,7 +438,7 @@ test("agent rename: agent.update with the start revision; a conflict keeps the t
 });
 
 test("New Agent sends a name and description only when filled", async () => {
-  const { sessionCreateBody } = await import("../dist/renderer/queue/NewAgentButton.js");
+  const { sessionCreateBody } = await import("../dist/renderer/queue/placements.js");
   const { agentNaming } = await import("../dist/renderer/api/tasks.js");
   const dims = { cols: 80, rows: 24 };
   assert.deepEqual(sessionCreateBody("c", "t1", "generic", { argv: ["/bin/zsh"] }, dims), { command_id: "c", task_id: "t1", agent_id: null, provider: "generic", provider_options: { argv: ["/bin/zsh"] }, cols: 80, rows: 24 });

@@ -2,8 +2,9 @@
 // provider launch contract. Provider launches carry no client-selected cwd
 // or environment; kairosd provisions the immutable workspace and adapter.
 import { isProviderPermissionMode, permissionModes } from "@kairos/domain/agent-permissions";
-import { isAbsolute } from "node:path";
-import { UsageError } from "./args.js";
+import { isAbsolute, resolve } from "node:path";
+import { isNodeName } from "@kairos/remote";
+import { type Parsed, UsageError } from "./args.js";
 
 export type CreateInput = {
   task: string;
@@ -66,6 +67,10 @@ export type ProviderCreateInput = {
   role?: "engineering" | "orchestrator" | undefined;
   /** KAI-156: provider_options.idle_exit_minutes (`--exit-when-idle N`, `--exit-when-done` = 0). */
   idleExitMinutes?: number | undefined;
+  /** KAI-191: provider_options.node, a cluster node's ssh Host alias. */
+  node?: string | undefined;
+  /** KAI-327: provider_options.worktree and .folder, where a new agent works (environmentFlags). */
+  environment?: { worktree?: boolean; folder?: string };
 };
 
 /** A prompt as the CLI's last words; "--" first when it starts with "-", so it is never read as a flag (the desktop's promptArgs). */
@@ -76,11 +81,20 @@ export function promptArgs(prompt: string, provider?: string): string[] {
   return text.startsWith("-") ? ["--", text] : [text];
 }
 
+/** KAI-327: `--worktree`, `--no-worktree`, or `--folder <dir>` as provider options; none leaves it to the project. */
+export function environmentFlags(args: Pick<Parsed, "has" | "value">, cwd: string): { worktree?: boolean; folder?: string } {
+  const named = ["worktree", "no-worktree", "folder"].filter((flag) => args.has(flag));
+  if (named.length > 1) throw new UsageError(`--${named[0]} and --${named[1]} contradict each other`);
+  if (args.has("folder")) return { folder: resolve(cwd, args.value("folder")!) };
+  return named.length === 0 ? {} : { worktree: args.has("worktree") };
+}
+
 /** Provider-owned option shapes from the launch contract; secrets are never options. */
 export function providerCreateBody(input: ProviderCreateInput): Record<string, unknown> {
   let options: Record<string, unknown>;
   if (input.provider === "generic") {
-    if (input.argv.length === 0) throw new UsageError("--provider generic needs the command to run after --");
+    // With a node, no command means a login shell there.
+    if (input.argv.length === 0 && input.node === undefined) throw new UsageError("--provider generic needs the command to run after --");
     if (input.binary !== undefined || input.codexHome !== undefined) throw new UsageError("--binary and --codex-home need --provider codex, kimi, or claude");
     options = { argv: input.argv };
   } else if (input.provider === "codex") {
@@ -106,6 +120,11 @@ export function providerCreateBody(input: ProviderCreateInput): Record<string, u
   }
   // KAI-156: kairosd ends the session once the agent has been idle this long (0: after its first finished turn).
   if (input.idleExitMinutes !== undefined) options["idle_exit_minutes"] = input.idleExitMinutes;
+  if (input.node !== undefined) {
+    if (!isNodeName(input.node)) throw new UsageError("--node takes a Host name from ~/.ssh/config; kairos node list shows them");
+    options["node"] = input.node;
+  }
+  Object.assign(options, input.environment);
   return {
     ...(input.task === null ? {} : { task_id: input.task }),
     ...(input.placement === undefined ? {} : { placement: input.placement }),

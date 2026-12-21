@@ -3,7 +3,7 @@
 // normalization for "Add to this Mac", and the registry's peer-callable rules.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -13,7 +13,7 @@ import { wellKnownHost } from "../dist/remote/peer/discovery.js";
 import { GhRepoInstaller } from "../dist/remote/peer/repo-installer.js";
 import { PEER_SYNC_TABLES, registerPeerSync } from "../dist/remote/peer/sync-tables.js";
 import { execFileSync } from "node:child_process";
-import { Gh, GitError } from "@kairos/git";
+import { Gh, Git, GitError, locateGit } from "@kairos/git";
 import { installFakeGh } from "../../../packages/git/test/fake-gh.mjs";
 import { fakeHostKey } from "./peer-helpers.mjs";
 
@@ -67,9 +67,13 @@ test("M21 section 9 RepoInstaller: reuse a matching clone, keep a free source pa
   execFileSync("git", ["init", "--quiet", "-b", "main", upstream]);
   execFileSync("git", ["-C", upstream, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--quiet", "--allow-empty", "-m", "first"]);
   const fake = installFakeGh(home, { auth: true, prs: [], user: { login: "fixture", id: 42 }, repos: { "me/free": upstream } });
+  // A registered clone is checked on disk, so it is a real repository with that origin.
+  execFileSync("git", ["init", "--quiet", "-b", "main", join(home, "src", "kept")]);
+  execFileSync("git", ["-C", join(home, "src", "kept"), "remote", "add", "origin", "https://github.com/me/kept"]);
   let ghState = "fake";
   const installer = new GhRepoInstaller({
     home,
+    git: new Git({ gitPath: locateGit(), env: process.env }),
     gh: () => {
       if (ghState === "missing") throw new GitError("E_GH_MISSING", "no gh");
       return new Gh({ ghPath: fake.gh, env: { ...process.env, ...fake.env } });
@@ -81,6 +85,7 @@ test("M21 section 9 RepoInstaller: reuse a matching clone, keep a free source pa
         { origin_url: "https://github.com/me/taken.git", path: join(home, "code", "taken") },
         { origin_url: "https://github.com/me/outside.git", path: "/opt/outside" },
         { origin_url: "https://github.com/me/free", path: join(home, "dupe") },
+        { origin_url: "github.com/me/secret", path: "/opt/secret" },
       ],
       localRepositories: async () => [{ origin_url: "https://github.com/me/kept", path: join(home, "src", "kept") }],
       addRepository: async (project, path) => added.push([project, path]),
@@ -91,6 +96,7 @@ test("M21 section 9 RepoInstaller: reuse a matching clone, keep a free source pa
     { origin_url: "https://github.com/me/free.git", path: join(home, "code", "free"), existing: false },
     { origin_url: "https://github.com/me/taken.git", path: join(home, "Documents", "Github", "taken"), existing: false },
     { origin_url: "https://github.com/me/outside.git", path: join(home, "Documents", "Github", "outside"), existing: false },
+    { origin_url: "github.com/me/secret", path: join(home, "Documents", "Github", "secret"), existing: false }, // The catalog's normalized key.
   ]);
   await installer.install("p", [{ origin_url: "git@github.com:me/kept.git", path: join(home, "src", "kept") }]);
   assert.deepEqual(added, [["p", join(home, "src", "kept")]], "an existing clone is registered, not cloned");
@@ -140,9 +146,10 @@ test("M21 registry: peer.* rows are desktop and cli only, never remote and never
   assert.equal(state.remote_access, null, "peer.state never reaches a phone");
   assert.notEqual(state.peer, true);
   const rows = registry.rows.filter((r) => r.type.startsWith("peer.") && r.class !== "Event");
-  assert.deepEqual(rows.map((r) => r.type).sort(), ["peer.configure", "peer.github", "peer.join_approve", "peer.join_deny", "peer.join_request", "peer.list", "peer.revoke"]);
+  assert.deepEqual(rows.map((r) => r.type).sort(), ["peer.configure", "peer.github", "peer.join_approve", "peer.join_deny", "peer.join_request", "peer.link_setup", "peer.list", "peer.revoke"]);
   for (const row of rows) {
-    assert.deepEqual(row.roles, ["desktop", "cli"]);
+    // KAI-191: link_setup carries a Keychain password, so only the command line that SSH runs may send it.
+    assert.deepEqual(row.roles, row.type === "peer.link_setup" ? ["cli"] : ["desktop", "cli"]);
     assert.equal(row.remote_access, null);
     assert.notEqual(row.peer, true);
   }
@@ -183,7 +190,9 @@ test("M21 GitHub under launchd: ghGithubSource finds gh in a candidate folder wh
     const launchd = { HOME: join(root, "home"), PATH: "/usr/bin:/bin:/usr/sbin:/sbin", ...fake.env };
     assert.deepEqual(await ghGithubSource(launchd, root, [fake.bin]).user(), { login: "fixture", id: 42 }, "found in the candidate folder");
     // Without the candidate folder it is missing (the bug kairosd showed under launchd).
-    await assert.rejects(ghGithubSource(launchd, root, []).user(), (e) => e.code === "E_GH_MISSING");
+    // Some Linux images ship a real gh in /usr/bin: those folders are left out, so "missing" means missing.
+    const bare = { ...launchd, PATH: launchd.PATH.split(":").filter((dir) => !existsSync(join(dir, "gh"))).join(":") };
+    await assert.rejects(ghGithubSource(bare, root, []).user(), (e) => e.code === "E_GH_MISSING");
     // KAIROS_GH still wins.
     assert.deepEqual(await ghGithubSource({ ...launchd, KAIROS_GH: fake.gh }, root, []).user(), { login: "fixture", id: 42 });
   } finally {

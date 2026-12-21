@@ -49,8 +49,9 @@ function explain(state: DrainState, view: UpdatesView): string | null {
   return null;
 }
 
-export function UpdatesCardView(props: { view: UpdatesView; onCheck: () => void; onAsk: () => void; onCancel: () => void; onDrain: () => void }) {
+export function UpdatesCardView(props: { view: UpdatesView; canWrite?: boolean | undefined; onCheck: () => void; onAsk: () => void; onCancel: () => void; onDrain: () => void }) {
   const { view } = props;
+  const canDrain = props.canWrite !== false;
   const { status, phase } = view;
   const state = drainState(view);
   const sentence = explain(state, view);
@@ -91,7 +92,7 @@ export function UpdatesCardView(props: { view: UpdatesView; onCheck: () => void;
         </div>
       ) : (
         <div className="settings-actions">
-          <button type="button" className={state === "needed" ? "updates-drain primary" : "updates-drain"} onClick={props.onAsk} disabled={state !== "needed"}
+          <button type="button" className={state === "needed" && canDrain ? "updates-drain primary" : "updates-drain"} onClick={props.onAsk} disabled={state !== "needed" || !canDrain}
             title={state === "needed" ? DRAIN_WARNING : TITLES[state]}>Drain now…</button>
           <button type="button" className="updates-check" onClick={props.onCheck} disabled={view.checking} title="Compare the last drain with the latest main again">{view.checking ? "Checking…" : "Check again"}</button>
         </div>
@@ -103,11 +104,11 @@ export function UpdatesCardView(props: { view: UpdatesView; onCheck: () => void;
 }
 
 export function UpdatesCard(props: { ctx: SettingsContext }) {
-  const { bridge, updates } = props.ctx;
+  const { bridge, updates, canWrite } = props.ctx;
   const store = useMemo(() => updates ?? new UpdatesStore(bridge), [bridge, updates]);
   const view = useUpdatesView(store);
   useEffect(() => { void store.refresh(0); }, [store]);
-  return <UpdatesCardView view={view} onCheck={() => void store.refresh(0)} onAsk={() => store.ask()} onCancel={() => store.cancel()} onDrain={() => void store.drain()} />;
+  return <UpdatesCardView view={view} canWrite={canWrite} onCheck={() => void store.refresh(0)} onAsk={() => store.ask()} onCancel={() => store.cancel()} onDrain={() => void store.drain()} />;
 }
 
 /** The title-bar pill, beside the sync pill; it opens Settings › Updates. */

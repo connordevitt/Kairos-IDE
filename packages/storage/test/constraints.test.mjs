@@ -100,6 +100,7 @@ const ORPHANS = {
   "project_repositories.repository_id": `INSERT INTO project_repositories VALUES ('${ID.project2}', '${ID.missing}')`,
   "tasks.project_id": `INSERT INTO tasks (id, project_id, key, title, status, order_key, created_at, updated_at) VALUES ('t-x', '${ID.missing}', 'K-X', 't', 's', 'o', 1, 1)`,
   "agents.task_id": `INSERT INTO agents (id, task_id, provider, created_at, updated_at) VALUES ('a-x', '${ID.missing}', 'p', 1, 1)`,
+  "project_folders.project_id": `INSERT INTO project_folders (project_id, path) VALUES ('${ID.missing}', '/notes')`,
   "workspaces.repository_id": `INSERT INTO workspaces (id, repository_id, task_id, kind, machine_id, immutable_path, state, created_at, updated_at) VALUES ('w-x', '${ID.missing}', '${ID.task}', 'linked', 'm', '/x', 'ready', 1, 1)`,
   "workspaces.task_id": `INSERT INTO workspaces (id, repository_id, task_id, kind, machine_id, immutable_path, state, created_at, updated_at) VALUES ('w-y', '${ID.repo}', '${ID.missing}', 'linked', 'm', '/y', 'ready', 1, 1)`,
   "workspace_assignments.agent_id": `INSERT INTO workspace_assignments VALUES ('${ID.missing}', '${ID.workspace2}', 1)`,
@@ -118,6 +119,8 @@ const ORPHANS = {
   "user_prompts.task_id": `INSERT INTO user_prompts (id, session_id, runtime_epoch, agent_id, task_id, project_id, provider, received_at, sha256, bytes, truncated, text) VALUES ('prompt-orphan', '${ID.session}', 1, '${ID.agent}', '${ID.missing}', '${ID.project}', 'fixture', 1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 0, 0, '')`,
   // Migration 0010 (KAI-094, M12): an offer names a real device once consumed.
   "pairing_offers.device_id": `INSERT INTO pairing_offers (offer_id, code_hash, access, project_scope, created_at, expires_at, state, device_id) VALUES ('offer-orphan', 'h', 'respond', '"all"', 't', 't', 'consumed', '${ID.missing}')`,
+  // Migration 0031 (KAI-306, M12): a settings record belongs to a paired device.
+  "device_settings.device_id": `INSERT INTO device_settings (device_id, reported_json, reported_at) VALUES ('${ID.missing}', '{}', 't')`,
   // Migration 0014 (KAI-058, outline 2.2): a fact line links its project or task by ID.
   "scoped_data.project_id": `INSERT INTO scoped_data (path, ordinal, scope, target_id, project_id, fact, source, byte_cost, first_seen_at) VALUES ('projects/x/data.md', 1, 'project', 'x', '${ID.missing}', 'f', 'authored', 4, 1)`,
   "scoped_data.task_id": `INSERT INTO scoped_data (path, ordinal, scope, target_id, task_id, fact, source, byte_cost, first_seen_at) VALUES ('tasks/X/data.md', 1, 'task', 'X', '${ID.missing}', 'f', 'authored', 4, 1)`,
@@ -208,6 +211,8 @@ const DUPLICATES = {
   "devices(device_id)": `INSERT INTO devices (device_id, label, public_key_jwk, key_thumbprint, access, project_scope, created_at) VALUES ('dev-dup', 'a', '{}', 'thumb-a', 'observe', '"all"', 't'), ('dev-dup', 'b', '{}', 'thumb-b', 'observe', '"all"', 't')`,
   "devices(key_thumbprint)": `INSERT INTO devices (device_id, label, public_key_jwk, key_thumbprint, access, project_scope, created_at) VALUES ('dev-a', 'a', '{}', 'thumb-same', 'observe', '"all"', 't'), ('dev-b', 'b', '{}', 'thumb-same', 'observe', '"all"', 't')`,
   "pairing_offers(offer_id)": `INSERT INTO pairing_offers (offer_id, code_hash, access, project_scope, created_at, expires_at, state) VALUES ('offer-dup', 'h1', 'respond', '"all"', 't', 't', 'open'), ('offer-dup', 'h2', 'respond', '"all"', 't', 't', 'open')`,
+  // Migration 0031 (KAI-306, M12): one settings record per device.
+  "device_settings(device_id)": `INSERT INTO devices (device_id, label, public_key_jwk, key_thumbprint, access, project_scope, created_at) VALUES ('dev-set', 'a', '{}', 'thumb-set', 'observe', '"all"', 't'); INSERT INTO device_settings (device_id, reported_json, reported_at) VALUES ('dev-set', '{}', 't'), ('dev-set', '{}', 't')`,
   // Migration 0025 (KAI-193 L2, M21 section 6): one statement, two rows sharing only the key under test.
   "peer_hosts(key_thumbprint)": `INSERT INTO peer_hosts (key_thumbprint, host_id, label, public_key_jwk, github_user_id, peer_set_id, approved_by, approved_at, approver_signature) VALUES ('thumb-same', 'host-a', 'a', '{}', 1, 'set', 'host-a', 't', 's'), ('thumb-same', 'host-b', 'b', '{}', 1, 'set', 'host-a', 't', 's')`,
   "peer_joins(join_id)": `INSERT INTO peer_joins (join_id, direction, host_id, label, public_key_jwk, key_thumbprint, github_user_id, joiner_nonce, member_nonce, member_host_id, member_label, member_key_jwk, peer_set_id, state, created_at, expires_at) VALUES ('join-dup', 'in', 'host-a', 'a', '{}', 'thumb-a', 1, 'n1', 'm1', 'host-m', 'm', '{}', 'set', 'pending', 't', 't'), ('join-dup', 'out', 'host-b', 'b', '{}', 'thumb-b', 1, 'n2', 'm2', 'host-m', 'm', '{}', 'set', 'pending', 't', 't')`,
@@ -249,6 +254,8 @@ const DUPLICATES = {
   "peer_project_repositories(host_id,id)": `INSERT INTO peer_project_repositories (host_id, id) VALUES ('h-a', 'x'), ('h-a', 'x')`,
   "peer_agents(host_id,id)": `INSERT INTO peer_agents (host_id, id) VALUES ('h-a', 'x'), ('h-a', 'x')`,
   "peer_sessions(host_id,id)": `INSERT INTO peer_sessions (host_id, id) VALUES ('h-a', 'x'), ('h-a', 'x')`,
+  // Migration 0032 (KAI-327): one folder per project.
+  "project_folders(project_id)": `INSERT INTO project_folders (project_id, path) VALUES ('${ID.project}', '/a'), ('${ID.project}', '/b')`,
   "peer_workspaces(host_id,id)": `INSERT INTO peer_workspaces (host_id, id) VALUES ('h-a', 'x'), ('h-a', 'x')`,
   "peer_attention(host_id,id)": `INSERT INTO peer_attention (host_id, id) VALUES ('h-a', 'x'), ('h-a', 'x')`,
   "peer_completions(host_id,id)": `INSERT INTO peer_completions (host_id, id) VALUES ('h-a', 'x'), ('h-a', 'x')`,

@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent chat view: prototype (KAI-299)</title>
+<!--
+  KAI-299 prototype: the agent pane's Chat view, next to the Settings › Appearance › Agent view card.
+  Edit anything on the canvas (text, colors, spacing, sizes); the real UI reads the same names:
+    .chat-*                -> apps/desktop/src/renderer/chat/chat.css
+    --chat-font / --chat-size / --chat-leading -> chat-prefs.ts (Settings › Appearance › Agent view)
+  Colors are the app's dark tokens (theme/tokens.css).
+-->
+<style>
+  :root {
+    --fq-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+    --fq-mono: ui-monospace, "SF Mono", Menlo, monospace;
+    --fq-bg: #141816; --fq-surface: #1f2422; --fq-surface-2: #2a302d; --fq-surface-hover: #333a37;
+    --fq-border: rgba(255,255,255,.09); --fq-border-strong: rgba(255,255,255,.16);
+    --fq-text: #f2f5f3; --fq-text-muted: #9ea8a3; --fq-text-faint: #6b7570;
+    --fq-accent: #0a84ff; --fq-accent-text: #4aa3ff; --fq-on-accent: #fff;
+    --fq-warning: #ff9f0a; --fq-warning-soft: rgba(255,159,10,.16);
+    --fq-agent-working: #4aa3ff;
+
+    /* The three Agent view settings. */
+    --chat-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+    --chat-size: 15px;
+    --chat-leading: 1.5;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fq-bg); color: var(--fq-text); font: 13px/1.4 var(--fq-font); display: flex; gap: 16px; padding: 16px; min-height: 100vh; }
+
+  /* ---- The agent pane ---- */
+  .pane { flex: 1; min-width: 0; display: flex; flex-direction: column; border: 1px solid var(--fq-border); border-radius: 12px; overflow: hidden; background: var(--fq-bg); height: calc(100vh - 32px); }
+  .pane-header { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--fq-border); background: var(--fq-surface); }
+  .pane-header h2 { margin: 0; font-size: 13px; font-weight: 600; }
+  .badge { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--fq-surface-2); color: var(--fq-text-muted); }
+  .status { color: var(--fq-agent-working); font-size: 12px; }
+  .spacer { flex: 1; }
+  .view-switch { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--fq-surface-2); }
+  .view-switch button { border: none; background: none; color: var(--fq-text-muted); font: 12px var(--fq-font); padding: 3px 10px; border-radius: 6px; cursor: pointer; }
+  .view-switch button[aria-pressed="true"] { background: var(--fq-surface-hover); color: var(--fq-text); }
+
+  /* ---- Chat view ---- */
+  .chat { flex: 1; min-height: 0; display: flex; flex-direction: column; font-family: var(--chat-font); }
+  .chat-log { flex: 1; overflow-y: auto; padding: 28px 24px 12px; }
+  .chat-column { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+  .chat-user { align-self: flex-end; max-width: 78%; padding: 10px 16px; border-radius: 20px; background: var(--fq-surface-2); font-size: var(--chat-size); line-height: var(--chat-leading); white-space: pre-wrap; }
+  .chat-agent { font-size: var(--chat-size); line-height: var(--chat-leading); color: var(--fq-text); }
+  .chat-agent p { margin: 0 0 .75em; }
+  .chat-agent p:last-child { margin-bottom: 0; }
+  .chat-agent ul, .chat-agent ol { margin: 0 0 .75em; padding-left: 1.4em; }
+  .chat-agent li { margin: .25em 0; }
+  .chat-agent strong { font-weight: 650; }
+  .chat-agent code { font-family: var(--fq-mono); font-size: .88em; padding: .1em .35em; border-radius: 5px; background: var(--fq-surface-2); }
+  .chat-agent pre { font-family: var(--fq-mono); font-size: .85em; line-height: 1.45; margin: 0 0 .75em; padding: 10px 12px; border-radius: 10px; background: var(--fq-surface); border: 1px solid var(--fq-border); overflow-x: auto; }
+  .chat-who { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; font: 600 12px var(--fq-font); color: var(--fq-text-muted); }
+  .chat-who .dot { width: 18px; height: 18px; border-radius: 50%; background: var(--fq-surface-2); border: 1px solid var(--fq-border-strong); }
+  .chat-working { display: flex; align-items: center; gap: 8px; color: var(--fq-text-muted); font: 13px var(--fq-font); }
+  .chat-dots { display: inline-flex; gap: 4px; }
+  .chat-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--fq-text-muted); animation: blink 1.2s infinite; }
+  .chat-dots i:nth-child(2) { animation-delay: .2s; } .chat-dots i:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+
+  .chat-ask { border: 1px solid rgba(255,159,10,.45); background: var(--fq-warning-soft); border-radius: 14px; padding: 12px 14px; font: 13px/1.45 var(--fq-font); }
+  .chat-ask-title { font-weight: 600; margin-bottom: 4px; }
+  .chat-ask-detail { color: var(--fq-text-muted); font-family: var(--fq-mono); font-size: 12px; margin-bottom: 10px; white-space: pre-wrap; }
+  .chat-ask-options { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chat-ask-options button { border: 1px solid var(--fq-border-strong); background: var(--fq-surface); color: var(--fq-text); border-radius: 8px; padding: 5px 10px; font: 12px var(--fq-font); cursor: pointer; }
+  .chat-ask-options button:first-child { background: var(--fq-accent); border-color: var(--fq-accent); color: var(--fq-on-accent); }
+
+  /* ---- Composer: a rounded box, no ">" prompt, an up-arrow send button ---- */
+  .chat-dock { padding: 8px 24px 18px; }
+  .chat-composer { max-width: 760px; margin: 0 auto; display: flex; align-items: flex-end; gap: 8px; padding: 10px 10px 10px 16px; border-radius: 22px; border: 1px solid var(--fq-border-strong); background: var(--fq-surface); }
+  .chat-composer:focus-within { border-color: var(--fq-accent); box-shadow: 0 0 0 1px var(--fq-accent); }
+  .chat-composer textarea { flex: 1; resize: none; border: none; outline: none; background: none; color: var(--fq-text); font: var(--chat-size)/var(--chat-leading) var(--chat-font); min-height: 24px; max-height: 200px; padding: 2px 0; }
+  .chat-composer textarea::placeholder { color: var(--fq-text-faint); }
+  .chat-send { width: 32px; height: 32px; flex-shrink: 0; border-radius: 50%; border: none; background: var(--fq-accent); color: var(--fq-on-accent); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+  .chat-send:disabled { background: var(--fq-surface-hover); color: var(--fq-text-faint); cursor: default; }
+  .chat-send.stop { background: var(--fq-text); color: var(--fq-surface); }
+  .chat-hint { max-width: 760px; margin: 6px auto 0; color: var(--fq-text-faint); font: 11px var(--fq-font); text-align: center; }
+
+  /* ---- Settings card (Settings › Appearance › Agent view) ---- */
+  .settings { width: 330px; flex-shrink: 0; align-self: flex-start; border: 1px solid var(--fq-border); border-radius: 12px; background: var(--fq-surface); padding: 14px 16px; }
+  .settings h3 { margin: 0 0 4px; font-size: 13px; }
+  .settings p { margin: 0 0 12px; color: var(--fq-text-muted); font-size: 12px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0; }
+  .row label { color: var(--fq-text); }
+  .seg { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--fq-surface-2); }
+  .seg button { border: none; background: none; color: var(--fq-text-muted); font: 12px var(--fq-font); padding: 3px 9px; border-radius: 6px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--fq-surface-hover); color: var(--fq-text); }
+  .sample { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--fq-bg); font-family: var(--chat-font); font-size: var(--chat-size); line-height: var(--chat-leading); }
+</style>
+</head>
+<body>
+  <section class="pane" aria-label="Agent pane">
+    <div class="pane-header">
+      <h2>KAI-299 Chat view for agents</h2>
+      <span class="badge">in-progress</span>
+      <span class="status">● Working · 2m</span>
+      <span class="spacer"></span>
+      <div class="view-switch" role="group" aria-label="Agent view">
+        <button aria-pressed="true">Chat</button>
+        <button aria-pressed="false">Terminal</button>
+      </div>
+    </div>
+
+    <div class="chat">
+      <div class="chat-log">
+        <div class="chat-column">
+          <div class="chat-user">Add a chat-style view for the agent terminals: replies only, no commands, a friendlier font with 1.5 line spacing, and a send button shaped like an up arrow.</div>
+
+          <div class="chat-agent">
+            <div class="chat-who"><span class="dot"></span>Claude</div>
+            <p>I'll build it as a layer over the terminal, so the agent keeps running exactly as it does now. The chat reads the screen and keeps only what the agent says to you.</p>
+            <p>Here's the plan:</p>
+            <ol>
+              <li><strong>Parser.</strong> Turns the terminal's lines into your prompts and the agent's replies. Tool calls such as <code>Bash(…)</code> and their output drop out.</li>
+              <li><strong>Chat view.</strong> Replies in a proportional font at 1.5 line spacing, your messages in bubbles, and a composer with an up-arrow send button.</li>
+              <li><strong>Settings.</strong> Appearance › Agent view: Terminal or Chat, plus font, size, and line spacing.</li>
+            </ol>
+            <p>Tables and code keep their monospace layout:</p>
+            <pre>┌──────────┬──────────────┐
+│ Provider │ Reply marker │
+├──────────┼──────────────┤
+│ Claude   │ ⏺            │
+│ Codex    │ •            │
+└──────────┴──────────────┘</pre>
+          </div>
+
+          <div class="chat-ask" role="group" aria-label="Permission request">
+            <div class="chat-ask-title">The agent is asking for permission</div>
+            <div class="chat-ask-detail">Bash: pnpm run ci:fast</div>
+            <div class="chat-ask-options">
+              <button>1. Yes</button>
+              <button>2. Yes, and don't ask again</button>
+              <button>3. No</button>
+            </div>
+          </div>
+
+          <div class="chat-working"><span class="chat-dots"><i></i><i></i><i></i></span>Cogitating · 2m 14s</div>
+        </div>
+      </div>
+
+      <div class="chat-dock">
+        <form class="chat-composer" onsubmit="return false">
+          <textarea rows="1" placeholder="Message the agent" aria-label="Message the agent"></textarea>
+          <button class="chat-send" type="submit" aria-label="Send" title="Send (Return)">
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </form>
+        <div class="chat-hint">Return sends · Shift+Return adds a line · commands and their output stay in Terminal</div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="settings" aria-label="Settings › Appearance › Agent view">
+    <h3>Agent view</h3>
+    <p>How agent panes show their session. Chat shows only what you and the agent say; commands and their output stay in Terminal.</p>
+    <div class="row"><label>View</label>
+      <div class="seg" data-pref="view"><button aria-pressed="false">Terminal</button><button aria-pressed="true">Chat</button></div></div>
+    <div class="row"><label>Font</label>
+      <div class="seg" data-pref="font"><button aria-pressed="true" data-v='-apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif'>System</button><button aria-pressed="false" data-v="Arial, Helvetica, sans-serif">Arial</button><button aria-pressed="false" data-v='Georgia, "Iowan Old Style", "Times New Roman", serif'>Serif</button></div></div>
+    <div class="row"><label>Text size</label>
+      <div class="seg" data-pref="size"><button aria-pressed="false" data-v="13px">13</button><button aria-pressed="false" data-v="14px">14</button><button aria-pressed="true" data-v="15px">15</button><button aria-pressed="false" data-v="16px">16</button><button aria-pressed="false" data-v="18px">18</button></div></div>
+    <div class="row"><label>Line spacing</label>
+      <div class="seg" data-pref="leading"><button aria-pressed="false" data-v="1.3">1.3</button><button aria-pressed="true" data-v="1.5">1.5</button><button aria-pressed="false" data-v="1.75">1.75</button></div></div>
+    <div class="sample">The agent's reply reads like this.</div>
+  </aside>
+
+<script>
+  // Prototype only: the settings card restyles the pane live.
+  const vars = { font: "--chat-font", size: "--chat-size", leading: "--chat-leading" };
+  for (const seg of document.querySelectorAll(".seg, .view-switch")) {
+    seg.addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      for (const x of seg.querySelectorAll("button")) x.setAttribute("aria-pressed", String(x === b));
+      const pref = seg.dataset.pref;
+      if (vars[pref] && b.dataset.v) document.documentElement.style.setProperty(vars[pref], b.dataset.v);
+    });
+  }
+  const ta = document.querySelector(".chat-composer textarea"), send = document.querySelector(".chat-send");
+  const sync = () => { send.disabled = ta.value.trim() === ""; ta.style.height = "auto"; ta.style.height = Math.min(200, ta.scrollHeight) + "px"; };
+  ta.addEventListener("input", sync); sync();
+</script>
+</body>
+</html>

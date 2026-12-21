@@ -1,0 +1,20 @@
+{
+  "type": "node.status",
+  "direction": "response",
+  "body": {
+    "node": "build-2",
+    "note": "no answer",
+    "model": null,
+    "os": null,
+    "arch": null,
+    "disk_free_bytes": null,
+    "jobs": [],
+    "screens": [],
+    "observed_at": "2026-12-17T21:30:00.000Z"
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/reachable",
+    "keyword": "required"
+  }
+}

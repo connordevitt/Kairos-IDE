@@ -444,6 +444,15 @@ export class RemoteService {
     return { devices: devices.map((d) => deviceView(d, connected.has(d.device_id))), offers };
   }
 
+  /**
+   * KAI-306: a phone's settings record changed. `cause` update asks that phone to report, and its
+   * answer carries the change; every cause makes an open Settings page read the record again. Other
+   * phones never see it (remote/scope.ts).
+   */
+  deviceSettingsChanged(deviceId: string, cause: "update" | "report"): void {
+    this.#o.ksp.broadcast("settings.device.changed", { device_id: deviceId, cause });
+  }
+
   connected(deviceId: string): boolean {
     return this.#gateway?.connectedDevices().has(deviceId) ?? false;
   }

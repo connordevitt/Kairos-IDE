@@ -1,0 +1,15 @@
+{
+  "type": "settings.device.report",
+  "direction": "response",
+  "body": {
+    "revision": 1,
+    "changes": {
+      "appearance.theme": "sepia"
+    }
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/changes/appearance.theme",
+    "keyword": "enum"
+  }
+}

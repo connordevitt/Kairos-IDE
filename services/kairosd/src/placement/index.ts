@@ -17,7 +17,7 @@ import { Git, GitError, gitChildEnvironment } from "@kairos/git";
 import { inputHash, kspError, KSP_LIMITS } from "@kairos/ksp/ksp";
 import { STORAGE_CODES, UUID_V7, type CommandMeta, type CommandOutcome } from "@kairos/storage";
 import { failWith, KspFailure } from "../ksp/handlers.js";
-import { choosableRepositories } from "../launch/project-workspace.js";
+import { choosableRepositories, projectFolder, realRepositories } from "../launch/project-workspace.js";
 import type { TaskMatch, TaskMatcher } from "./matcher.js";
 
 export const PLACEMENT_DIR = "placements";
@@ -46,6 +46,8 @@ export interface PlacementRequest {
    * nothing is created, and the record's `match` names the open task the prompt belongs to.
    */
   match?: boolean;
+  /** KAI-327: `cwd` is the folder the agent will work in, with no worktree, so no repository has to match. kairosd sets it. */
+  folder?: boolean;
 }
 
 /** The placement record: Focus Queue's capsule fields, in KSP's snake_case. */
@@ -243,8 +245,15 @@ export function createPlacementService(storage: PlacementStorage, options: Place
     return realpath(path).catch(() => path);
   }
 
-  async function facts(request: PlacementRequest): Promise<{ cwd: string; cwd_repository: CwdRepository | null; repository_origins: Record<string, string | null> }> {
+  async function facts(request: PlacementRequest): Promise<{ cwd: string; cwd_repository: CwdRepository | null; repository_origins: Record<string, string | null>; folder?: true }> {
     const repos = await storage.query<RepoRow[]>("placement.repositories");
+    // KAI-327: a project without a repository places from its folder, which the launch makes if need be.
+    // KAI-152: New Task's question which open task a prompt belongs to needs only the project, whatever its repositories.
+    const asksMatch = request.match === true && !request.create;
+    if (request.cwd === null && request.project_id != null && (asksMatch || realRepositories(repos.filter((r) => r.project_ids.includes(request.project_id!))).length === 0)) {
+      const project = await storage.query<{ project_id: string; folder: string | null } | null>("project.repositories", { project_id: request.project_id });
+      if (project !== null) return { cwd: projectFolder(support, project), cwd_repository: null, repository_origins: {}, folder: true };
+    }
     // N2: a body naming both places from its own cwd; the domain rule checks it belongs to the project.
     const cwd = request.cwd ?? projectCwd(request.project_id!, repos);
     let real: string;
@@ -262,7 +271,7 @@ export function createPlacementService(storage: PlacementStorage, options: Place
         origins[repo.repository_id] = null; // A missing checkout matches by common dir only.
       }
     }
-    return { cwd: real, cwd_repository: await cwdRepository(real), repository_origins: origins };
+    return { cwd: real, cwd_repository: await cwdRepository(real), repository_origins: origins, ...(request.folder === true ? { folder: true as const } : {}) };
   }
 
   async function record(request: PlacementRequest, decision: PlacementDecision, cwd: string | null): Promise<PlacementRecord> {
@@ -333,7 +342,7 @@ export function createPlacementService(storage: PlacementStorage, options: Place
     async resolve(request, role, sent) {
       try {
         // project_id joins the hash only when given, so receipts from cwd placements still replay.
-        const hashed = { cwd: request.cwd, ...(request.project_id == null ? {} : { project_id: request.project_id }), prompt: request.prompt, task_id: request.task, provider_session_id: request.provider_session_id, create: request.create };
+        const hashed = { cwd: request.cwd, ...(request.project_id == null ? {} : { project_id: request.project_id }), prompt: request.prompt, task_id: request.task, provider_session_id: request.provider_session_id, create: request.create, ...(request.folder === true ? { folder: true } : {}) };
         // KAI-156: a client's receipt names the body it sent. The normalized form above (its
         // defaults filled in as null and true) was the hash before, so a receipt stored under it still replays.
         const normalized = inputHash(hashed);

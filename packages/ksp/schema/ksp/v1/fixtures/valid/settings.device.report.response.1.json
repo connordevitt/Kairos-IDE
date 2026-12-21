@@ -1,0 +1,10 @@
+{
+  "type": "settings.device.report",
+  "direction": "response",
+  "body": {
+    "revision": 3,
+    "changes": {
+      "terminal.line_breaks": "mac"
+    }
+  }
+}

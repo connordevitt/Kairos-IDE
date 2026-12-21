@@ -1,17 +1,19 @@
-// KAI-099 (the maintainer, 2026-11-30): a project's repository is optional. Focus Queue starts an agent
-// in the project's folder, or the home directory, when a project has no repository. Kairos keeps
-// every agent in its own worktree instead (M9), so a project with no usable checkout gets a
-// private scratch repository under the support folder, registered to it once through the same
-// `project.add_repository` path the app and CLI use. A launch then provisions a worktree of it.
+// Where a new agent works (M8 section 3.5b). A project's repository is optional (KAI-099, the
+// maintainer, 2026-11-30). An agent gets its own worktree only when its project has a Git
+// repository; in a project without one it works directly in the project's folder (KAI-327, the
+// maintainer, 2026-12-21, replacing KAI-099's silent scratch repository). A launch may choose
+// otherwise with two provider options, which schedules and relaunches keep like the rest:
+//   worktree  true: a worktree even without a repository (of a private scratch repository Kairos
+//             makes under the support folder); false: none, also in a project with a repository
+//   folder    an absolute folder to work in, with no worktree
 //
-// "Usable" means the registered primary checkout still exists on disk. One usable checkout is
-// chosen even when dead registrations sit beside it; several usable ones still need the user's
-// choice (M16 section 5's repository-choice row). KAI-182: the scratch repository only stands in
-// for a missing one, so once a real checkout is registered beside it the scratch one is not a
-// choice; it stays registered for the worktrees already made from it.
+// "Real" means a registered checkout that exists on disk and is not a Kairos scratch repository
+// (KAI-182). One real checkout is chosen even beside dead registrations; several need the caller's
+// `repository_id`.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
+import { samePath } from "@kairos/git";
 import { uuidv7 } from "@kairos/storage";
 
 export const SCRATCH_DIR = "scratch-workspaces";
@@ -25,10 +27,16 @@ export function choosableRepositories<T extends { primary_path: string }>(reposi
   return real.length > 0 ? real : [...repositories];
 }
 
+/** KAI-182, KAI-327: the project's own checkouts on this machine; a scratch stand-in never counts. */
+export const realRepositories = <T extends { primary_path: string }>(repositories: readonly T[]): T[] =>
+  repositories.filter((r) => !isScratchPath(r.primary_path) && isDir(r.primary_path));
+
 export interface ProjectRepositories {
   project_id: string;
   project_name: string;
   repositories: { repository_id: string; primary_path: string }[];
+  /** KAI-327: the folder the project was set up in, when it had no repository. */
+  folder?: string | null;
 }
 
 export interface ProjectWorkspaceDeps {
@@ -41,12 +49,17 @@ export interface ProjectWorkspaceDeps {
   env?: Record<string, string | undefined>;
 }
 
-export type UsableRepository =
-  | { kind: "one"; repository_id: string; primary_path: string; scratch: boolean; project_id: string }
+/** KAI-327: what a launch asked for; every field is optional. */
+export interface EnvironmentChoice { worktree?: boolean; folder?: string; repository_id?: string }
+export type LaunchEnvironment =
+  | { kind: "worktree"; repository_id: string; primary_path: string }
+  | { kind: "folder"; folder: string }
   | { kind: "several" }
   | { kind: "no-project" };
 
-const isDir = (path: string) => { try { return statSync(path).isDirectory(); } catch { return false; } };
+export const SEVERAL_REPOSITORIES = "This project has several repositories. Choose one (repository_id), or a working folder.";
+
+export const isDir = (path: string) => { try { return statSync(path).isDirectory(); } catch { return false; } };
 
 function git(gitPath: string, cwd: string, args: string[]): void {
   const run = spawnSync(gitPath, args, {
@@ -70,37 +83,81 @@ export function ensureScratchRepository(path: string, projectName: string, gitPa
   git(gitPath, path, ["commit", "-q", "-m", "Kairos scratch workspace"]);
 }
 
+/** Why `provider_options.worktree` or `.folder` is unusable, or null (session.create and schedule.add). */
+export function environmentProblem(options: Record<string, unknown>): { field: "worktree" | "folder"; message: string } | null {
+  const { worktree, folder } = options;
+  if (worktree !== undefined && worktree !== null && typeof worktree !== "boolean") return { field: "worktree", message: "worktree must be true or false" };
+  if (folder === undefined || folder === null) return null;
+  if (typeof folder !== "string" || folder.length > 4096 || !isAbsolute(folder) || folder.includes("\0")) return { field: "folder", message: "folder must be an absolute path" };
+  if (worktree === true) return { field: "folder", message: "folder means no worktree; leave out worktree: true" };
+  return null;
+}
+
+/** A checked body's choice (environmentProblem). */
+export function environmentChoice(body: Record<string, unknown>): EnvironmentChoice {
+  const o = (typeof body["provider_options"] === "object" && body["provider_options"] !== null ? body["provider_options"] : {}) as Record<string, unknown>;
+  return {
+    ...(typeof o["worktree"] === "boolean" ? { worktree: o["worktree"] } : {}),
+    ...(typeof o["folder"] === "string" ? { folder: o["folder"] } : {}),
+    ...(typeof body["repository_id"] === "string" ? { repository_id: body["repository_id"] } : {}),
+  };
+}
+
+/** The path of the folder a project without a repository works in: the one it was set up in, else the wizard's managed one. */
+export function projectFolder(support: string, project: Pick<ProjectRepositories, "project_id" | "folder">): string {
+  return typeof project.folder === "string" && isDir(project.folder) ? project.folder : join(support, "projects", project.project_id, "workspace");
+}
+
+/** projectFolder, made when it does not exist yet. */
+export function ensureProjectFolder(support: string, project: Pick<ProjectRepositories, "project_id" | "folder">): string {
+  const path = projectFolder(support, project);
+  mkdirSync(path, { recursive: true, mode: 0o700 });
+  return realpathSync(path);
+}
+
 /**
- * The repository a launch in this project (named by project_id or task_id) uses: its one usable
- * checkout, else a scratch repository made and registered now. Idempotent: a retry finds the
- * scratch checkout already registered.
+ * Where a new agent of this project (named by project_id or task_id) works, by the rule above. The
+ * caller has checked a chosen `folder`. Idempotent: a retry finds the same folder or repository.
  */
-export async function usableRepository(deps: ProjectWorkspaceDeps, target: { project_id?: string; task_id?: string }): Promise<UsableRepository> {
+export async function launchEnvironment(deps: ProjectWorkspaceDeps, target: { project_id?: string; task_id?: string }, choice: EnvironmentChoice = {}): Promise<LaunchEnvironment> {
   const project = await deps.query("project.repositories", target);
   if (project === null) return { kind: "no-project" };
-  const usable = choosableRepositories(project.repositories.filter((r) => isDir(r.primary_path)));
-  if (usable.length > 1) return { kind: "several" };
-  if (usable.length === 1) {
-    const scratch = isScratchPath(usable[0]!.primary_path);
-    if (scratch && deps.env !== undefined) ensureClaudeTrusted(usable[0]!.primary_path, deps.env);
-    return { kind: "one", ...usable[0]!, scratch, project_id: project.project_id };
+  if (choice.folder !== undefined) return { kind: "folder", folder: choice.folder };
+  const real = realRepositories(project.repositories);
+  // A repository_id the project does not have goes on unchanged: the launch refuses it by name.
+  const chosen = choice.repository_id === undefined ? undefined : project.repositories.find((r) => r.repository_id === choice.repository_id) ?? { repository_id: choice.repository_id, primary_path: "" };
+  if (chosen === undefined && real.length > 1) return { kind: "several" };
+  const repository = chosen ?? real[0];
+  if (repository !== undefined) {
+    if (choice.worktree === false && isDir(repository.primary_path)) return { kind: "folder", folder: realpathSync(repository.primary_path) };
+    if (deps.env !== undefined && isScratchPath(repository.primary_path)) ensureClaudeTrusted(repository.primary_path, deps.env);
+    return { kind: "worktree", ...repository };
   }
+  if (choice.worktree === true) return scratchRepository(deps, project);
+  const folder = ensureProjectFolder(deps.support, project);
+  // Only a folder Kairos made is trusted for the user; in one of theirs, Claude asks them once.
+  if (deps.env !== undefined && samePath(folder, join(deps.support, "projects", project.project_id, "workspace"))) ensureClaudeTrusted(folder, deps.env);
+  return { kind: "folder", folder };
+}
+
+/** The project's private scratch repository, made and registered the first time a launch asks for a worktree. */
+async function scratchRepository(deps: ProjectWorkspaceDeps, project: ProjectRepositories): Promise<LaunchEnvironment> {
   const path = join(deps.support, SCRATCH_DIR, project.project_id);
   ensureScratchRepository(path, project.project_name, deps.gitPath);
   // Claude keys folder trust on a worktree's main repository and checks no parent folders
   // (observed with Claude Code 2.1.332), so the scratch repository itself is trusted.
   if (deps.env !== undefined) ensureClaudeTrusted(path, deps.env);
   const real = realpathSync(path);
-  const known = project.repositories.find((r) => r.primary_path === real || r.primary_path === path);
-  if (known !== undefined) return { kind: "one", repository_id: known.repository_id, primary_path: known.primary_path, scratch: true, project_id: project.project_id };
+  const known = project.repositories.find((r) => samePath(r.primary_path, real) || samePath(r.primary_path, path));
+  if (known !== undefined) return { kind: "worktree", repository_id: known.repository_id, primary_path: known.primary_path };
   const added = await deps.addRepository({ command_id: uuidv7(Date.now()), project_id: project.project_id, path: real, integration_ref: "refs/heads/main" });
-  return { kind: "one", repository_id: added.repository_id, primary_path: real, scratch: true, project_id: project.project_id };
+  return { kind: "worktree", repository_id: added.repository_id, primary_path: real };
 }
 
 /**
  * Claude asks "do you trust this folder?" in every folder it has not seen, and its default answer
  * exits. Focus Queue marks its own support folder trusted (ClaudeFolderTrust.ensureTrusted); Kairos
- * does the same for the scratch-workspaces folder it owns, so agents in scratch worktrees start.
+ * does the same for the scratch repositories and project folders it owns, so agents there start.
  * Worktrees of a user's repository inherit the trust the user gave that repository. A missing or
  * unreadable config is left alone (Claude's first-run onboarding owns it). Best effort. Claude
  * 2.1.332 matches a worktree to its main repository's entry, so the scratch repository is the key.

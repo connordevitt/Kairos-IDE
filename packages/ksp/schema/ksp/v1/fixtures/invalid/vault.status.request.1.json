@@ -1,0 +1,12 @@
+{
+  "type": "vault.status",
+  "direction": "request",
+  "body": {
+    "project_id": "not-a-uuid"
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/project_id",
+    "keyword": "pattern"
+  }
+}

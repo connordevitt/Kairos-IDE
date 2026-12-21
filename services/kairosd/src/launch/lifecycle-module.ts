@@ -199,11 +199,11 @@ function idleCandidates(db: QueryDb, raw: unknown): unknown[] {
     const own = found.source?.provider_options["idle_exit_minutes"];
     const launchOwn = typeof own === "number" && Number.isInteger(own) && own >= 0;
     const s = found.session as RuntimeRow & { revision: number; updated_at: number; task_id: string | null };
-    // KAI-189: a resolved or cancelled task's idle agent in a ready linked worktree exits when done,
+    // KAI-189: a resolved, cancelled or archived (KAI-317) task's idle agent in a ready linked worktree exits when done,
     // so the worktree cleanup can run. Only `waiting_input` qualifies (a turn ended); the watcher
     // re-checks state and revision before typing the quit, so a session mid-turn is never ended.
     const closedTask = s.state === "waiting_input" && s.task_id !== null && db.get(
-      "SELECT 1 FROM tasks t JOIN workspaces w ON w.id = ? WHERE t.id = ? AND t.status IN ('resolved','cancelled') AND w.kind = 'linked' AND w.state = 'ready'",
+      "SELECT 1 FROM tasks t JOIN workspaces w ON w.id = ? WHERE t.id = ? AND (t.status IN ('resolved','cancelled') OR t.archived = 1) AND w.kind = 'linked' AND w.state = 'ready'",
       s.workspace_id, s.task_id,
     ) !== undefined;
     if (!closedTask && !launchOwn && (fallback === null || found.session.state !== "waiting_input" || !settingApplies(found))) continue;

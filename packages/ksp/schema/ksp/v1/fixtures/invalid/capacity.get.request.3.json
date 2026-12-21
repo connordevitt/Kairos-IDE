@@ -1,0 +1,12 @@
+{
+  "type": "capacity.get",
+  "direction": "request",
+  "body": {
+    "node": "a b"
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/node",
+    "keyword": "pattern"
+  }
+}

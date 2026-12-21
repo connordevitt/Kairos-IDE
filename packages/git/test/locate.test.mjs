@@ -26,3 +26,9 @@ test("Windows searches PATH, then Git for Windows's own folders", () => {
   assert.equal(locateGit({ platform: "win32", env: { ...env, kairos_git: String.raw`E:\g.exe` }, isFile: () => true }), String.raw`E:\g.exe`);
   assert.equal(locateGit({ platform: "win32", env: {}, isFile: () => false }), String.raw`C:\Program Files\Git\cmd\git.exe`);
 });
+
+test("a Mac without Apple's developer tools names its own Git by absolute path", () => {
+  assert.equal(locateGit({ platform: "darwin", env: { KAIROS_MACOS_GIT: "/opt/kairos/git/bin/git" } }), "/opt/kairos/git/bin/git");
+  assert.equal(locateGit({ platform: "darwin", env: { KAIROS_MACOS_GIT: "git/bin/git" } }), "/usr/bin/git");
+  assert.equal(locateGit({ platform: "linux", env: { KAIROS_MACOS_GIT: "/x/git" }, isFile: () => false }), "/usr/bin/git");
+});

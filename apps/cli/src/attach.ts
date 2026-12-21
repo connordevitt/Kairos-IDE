@@ -17,7 +17,8 @@ import { type BinaryFrame, type KspEvent } from "@kairos/ksp/ksp";
 import { open, type Connection } from "./connect.js";
 import { AttachOutput } from "./attach-output.js";
 import type { Endpoint } from "./endpoint.js";
-import { EXIT, type ExitCode, KspRequestError, TransportError, describeError } from "./errors.js";
+import { EXIT, OWNER_CODES, type ExitCode, KspRequestError, TransportError, describeError, explainError } from "./errors.js";
+import { THIS_HOST } from "@kairos/domain/host";
 
 export type Key = { session_id: string; runtime_epoch: number };
 
@@ -38,6 +39,11 @@ export type AttachOptions = {
   detachByte?: number;
   /** For tests: resolves with the connection once attached. */
   onAttached?: (connection: Connection) => void;
+  /**
+   * KAI-193 L6: another of the user's Macs runs the session, and this Mac's kairosd relays its
+   * terminal. Its link can drop while attached; the view then says so instead of a bare code.
+   */
+  host?: { label: string };
 };
 
 /** M4 section 4.3: one `input` payload is at most 65,536 B and is never split by kairosd. */
@@ -50,6 +56,9 @@ const DETACH_KEY = 0x64;
 
 export async function attach(options: AttachOptions): Promise<ExitCode> {
   const { key, viewId, stdin, stdout, err } = options;
+  const remote = options.host?.label ?? null;
+  /** KAI-193 L6: an owner refusal (the other Mac is offline) is a failure with its reason, exit 1. */
+  const refusedCode = (error: unknown): ExitCode => error instanceof TransportError ? EXIT.unavailable : error instanceof KspRequestError && OWNER_CODES.has(error.error.code) ? EXIT.failed : EXIT.refused;
   const detachByte = options.detachByte ?? 0x1d;
   const note = (text: string) => err(`\r\n[kairos: ${text}]\r\n`);
 
@@ -114,7 +123,9 @@ export async function attach(options: AttachOptions): Promise<ExitCode> {
     }
     const lost = (inFlight === null ? 0 : 1) + queued.length;
     dropInput();
-    if (error === "E_LEASE_FENCED") {
+    if (error === "E_HOST_LOST" && remote !== null) {
+      note(`input refused: the link to ${remote}, which runs this session, closed${lost > 0 ? `, so ${lost} pending input frame${lost === 1 ? " was" : "s were"} not sent` : ""}. The session keeps running there`);
+    } else if (error === "E_LEASE_FENCED") {
       note(`input refused (E_LEASE_FENCED): another view took the input lease${lost > 0 ? `, so ${lost} pending input frame${lost === 1 ? " was" : "s were"} not sent` : ""}. This view is read-only now; detach and attach again with --takeover to type`);
     } else {
       note(`input refused (${error}); this view is read-only now`);
@@ -131,7 +142,9 @@ export async function attach(options: AttachOptions): Promise<ExitCode> {
       output?.end(Number(body["seq"]), () => finish(EXIT.ok, `session ended (${exit.reason ?? "exited"}${exit.signal ? `, signal ${exit.signal}` : exit.exit_code === null || exit.exit_code === undefined ? "" : `, exit ${exit.exit_code}`})`));
     } else if (event.type === "terminal.resized") output?.resized(Number(body["seq"]));
     else if (event.type === "terminal.resync") {
-      note(`this view fell behind and missed output ${String(body["lost_from_seq"])} to ${String(body["lost_through_seq"])}; attaching again`);
+      note(remote !== null && body["lost_from_seq"] === body["lost_through_seq"]
+        ? `output from ${remote} stopped (its link may have closed); attaching again`
+        : `this view fell behind and missed output ${String(body["lost_from_seq"])} to ${String(body["lost_through_seq"])}; attaching again`);
       void reattach();
     }
   };
@@ -152,7 +165,8 @@ export async function attach(options: AttachOptions): Promise<ExitCode> {
         pump(); resize();
       }
     } catch (error) {
-      finish(error instanceof TransportError ? EXIT.unavailable : EXIT.refused, `could not attach again: ${error instanceof KspRequestError ? describeError(error.error) : (error as Error).message}`);
+      const lostLink = remote !== null && error instanceof KspRequestError && OWNER_CODES.has(error.error.code);
+      finish(refusedCode(error), lostLink ? `lost the link to ${remote}: ${explainError((error as KspRequestError).error)}` : `could not attach again: ${error instanceof KspRequestError ? explainError(error.error) : (error as Error).message}`);
     } finally { attaching = false; }
   };
 
@@ -300,7 +314,7 @@ export async function attach(options: AttachOptions): Promise<ExitCode> {
     if (needsAttach) await reattach();
     if (ended) return done;
   } catch (error) {
-    finish(error instanceof TransportError ? EXIT.unavailable : EXIT.refused, `attach refused: ${error instanceof KspRequestError ? describeError(error.error) : (error as Error).message}`);
+    finish(refusedCode(error), `attach ${error instanceof KspRequestError && OWNER_CODES.has(error.error.code) ? "not sent" : "refused"}: ${error instanceof KspRequestError ? explainError(error.error) : (error as Error).message}`);
     return done;
   }
   const state = String(attached["state"]);
@@ -308,7 +322,7 @@ export async function attach(options: AttachOptions): Promise<ExitCode> {
     if (await output.drain() && !ended) finish(EXIT.ok, `session is ${state}; showed its retained output`);
     return done;
   }
-  err(`[kairos: attached to ${key.session_id} epoch ${key.runtime_epoch} (${state}); detach with Ctrl-b then d (or Ctrl-])]\r\n`);
+  err(`[kairos: attached to ${key.session_id} epoch ${key.runtime_epoch} (${state})${remote === null ? "" : ` on ${remote}, through this ${THIS_HOST}`}; detach with Ctrl-b then d (or Ctrl-])]\r\n`);
 
   if (!options.readOnly) {
     try {
@@ -319,7 +333,7 @@ export async function attach(options: AttachOptions): Promise<ExitCode> {
       if (error instanceof KspRequestError && error.error.code === "E_LEASE_HELD") {
         note("another view holds the input lease, so this view is read-only. Attach with --takeover to take it");
       } else if (error instanceof KspRequestError) {
-        note(`input lease refused: ${describeError(error.error)}; this view is read-only`);
+        note(`input lease refused: ${explainError(error.error)}; this view is read-only`);
       } else {
         finish(EXIT.unavailable, (error as Error).message);
         return done;

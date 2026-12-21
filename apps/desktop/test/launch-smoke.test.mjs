@@ -9,9 +9,12 @@ const passing = () => ({
   security_report: { step: "security_report", ok: true, value: { webview: "workbench", window: "workbench", webviewPlugins: [], csp: "default-src 'none'; script-src 'self'", sandboxDisabled: false, permissions: ["allow-daemon-status"] } },
   ungranted_plugin: { step: "ungranted_plugin", ok: false, error: "app.version not allowed" },
   daemon_status: { step: "daemon_status", ok: true, value: { state: "absent" } },
-  daemon_ensure_started: { step: "daemon_ensure_started", ok: true, value: { state: "recovering", startedBy: "launchd", hello: { protocol: { major: 1, minor: 0 } } } },
+  daemon_ensure_started: { step: "daemon_ensure_started", ok: true, value: { state: "recovering", startedBy: "launchd", hello: { protocol: { major: 1, minor: 0 }, daemon_epoch: "e1" } } },
   security_report_final: { step: "security_report_final", ok: true, value: { firstPaintMs: 731 } },
   done: { step: "done" },
+  second_window_closed: { step: "second_window_closed", open: ["workbench"], front: "workbench" },
+  new_window_menu: { step: "new_window_menu", item: { menu: "File", index: 0, key: "n" }, shown: true, front: "workbench-2" },
+  second_window: { step: "second_window", label: "workbench-2", statusBar: "Coordinator ready · 0 open tasks · live", security: { ok: true, value: { webview: "workbench-2", window: "workbench-2" } }, ungranted: { ok: false }, daemon: { ok: true, value: { state: "ready", hello: { daemon_epoch: "e1" } } } },
 });
 
 test("a complete, healthy launch report passes", () => {
@@ -30,6 +33,12 @@ test("each baseline breach is reported", () => {
     [(s) => (s.security_report_final.value.firstPaintMs = null), /window_ready/],
     [(s) => (s.security_report_final.value.firstPaintMs = VISIBLE_BY_MS + 1), /became visible after/],
     [(s) => delete s.done, /done/],
+    [(s) => (s.new_window_menu.item = { error: "no New Window item" }), /New Window/],
+    [(s) => (s.new_window_menu.shown = false), /never showed/],
+    [(s) => delete s.second_window, /did not load its tasks/],
+    [(s) => (s.second_window_closed = { open: [], front: null }), /leave just the first/],
+    [(s) => (s.second_window.ungranted.ok = true), /in the second window/],
+    [(s) => (s.second_window.daemon.value.hello.daemon_epoch = "e2"), /another kairosd/],
   ];
   for (const [breach, message] of cases) {
     const steps = passing();

@@ -10,6 +10,7 @@ import { type Parsed, UsageError } from "./args.js";
 import type { Connection } from "./connect.js";
 import type { Endpoint } from "./endpoint.js";
 import { EXIT, type ExitCode } from "./errors.js";
+import { hostOf } from "./hosts.js";
 import { type Io, printResult } from "./render.js";
 import { runMutation, type RunOptions } from "./runner.js";
 
@@ -84,14 +85,43 @@ async function filterOf(args: Parsed, endpoint: Endpoint, io: Io, deps: Approval
   }));
 }
 
+/**
+ * KAI-193 L6: kairosd reads only this Mac's screens, so prompts of agents another Mac runs never show
+ * here. For named agents and a named task, say which Mac reads them instead of a silent empty list.
+ */
+export async function elsewhereLines(c: Connection, filter: Row): Promise<string[]> {
+  const ids = (filter["agent_ids"] ?? []) as string[];
+  const byHost = new Map<string, string[]>();
+  const add = (label: string, agentId: string) => byHost.set(label, [...(byHost.get(label) ?? []), agentId]);
+  for (const id of ids) {
+    try {
+      const host = hostOf((await c.call("agent.get", { agent_id: id }))["agent"] as Row);
+      if (host !== null) add(host.label, id);
+    } catch { /* an unknown agent is kairosd's to report */ }
+  }
+  if (typeof filter["task_id"] === "string") {
+    try {
+      const agents = (((await c.call("task.get", { task_id: filter["task_id"] }))["task"] as Row)["agents"] ?? []) as Row[];
+      for (const agent of agents) {
+        const host = hostOf(agent);
+        if (host !== null && agent["resolution"] == null && !ids.includes(String(agent["agent_id"]))) add(host.label, String(agent["agent_id"]));
+      }
+    } catch { /* the task's own read failed; the scan above still answered */ }
+  }
+  return [...byHost].map(([label, agents]) => `elsewhere   ${agents.length === 1 ? `${agents[0]} runs on ${label}; its screen is read there` : `${agents.length} agents run on ${label}; their screens are read there`}: run kairos agent approvals on ${label}`);
+}
+
 export async function agentApprovals(argv: string[], io: Io, deps: ApprovalsDeps): Promise<ExitCode> {
   const args = deps.parse(argv, { value: ["task", "project"] });
   const endpoint = deps.endpointOf(args);
   const filter = await filterOf(args, endpoint, io, deps);
   if (typeof filter === "number") return filter;
-  const body = await deps.query(endpoint, io, (c) => c.call("approval.list", filter, ANSWER_TIMEOUT_MS));
-  if (typeof body === "number") return body;
-  io.out(args.has("json") ? `${JSON.stringify(body)}\n` : `${listLines(body).join("\n")}\n`);
+  const read = await deps.query(endpoint, io, async (c) => {
+    const body = await c.call("approval.list", filter, ANSWER_TIMEOUT_MS);
+    return { body, elsewhere: args.has("json") ? [] : await elsewhereLines(c, filter) };
+  });
+  if (typeof read === "number") return read;
+  io.out(args.has("json") ? `${JSON.stringify(read.body)}\n` : `${[...listLines(read.body), ...read.elsewhere].join("\n")}\n`);
   return EXIT.ok;
 }
 
@@ -110,6 +140,9 @@ export async function agentApprove(argv: string[], io: Io, deps: ApprovalsDeps):
   const filter = await filterOf(args, endpoint, io, deps);
   if (typeof filter === "number") return filter;
   const options = deps.runOptions(args, endpoint);
+  // KAI-193 L6: named agents another Mac runs are approved on that Mac; say so before the answer.
+  const elsewhere = named ? await deps.query(endpoint, io, (c) => elsewhereLines(c, filter)) : [];
+  if (Array.isArray(elsewhere) && elsewhere.length > 0) io.err(`${elsewhere.map((l) => l.replace("approvals on", "approve on")).join("\n")}\n`);
   const result = await runMutation("approval.answer", { ...filter, ...(scoped ? {} : { all: true }), choice: args.has("always") ? "always" : "once", ...(args.has("risky") ? { risky: true } : {}) },
     { ...options, timeoutMs: options.timeoutMs ?? ANSWER_TIMEOUT_MS });
   return printResult(io, result, args.has("json"), answerLines);

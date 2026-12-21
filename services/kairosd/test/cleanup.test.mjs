@@ -3,23 +3,23 @@
 // scripted PTY host, so every workspace is provisioned exactly as production provisions it.
 // Covered: every refusal, preview without effects, drift and plan checks, receipts, a dirty
 // worktree archived and restorable from its ref, ancestor and squash-merged branches deleted
-// and unmerged ones kept, recovery after an injected kill at every journal point, and the
-// purge hold with an injected clock. KAI-189's rule (M9 section 6.4) is in cleanup-hold.test.mjs:
-// integrated, clean worktrees are removed at once; the rest wait 48 hours, then 5 days in the trash.
+// and unmerged ones kept, recovery after an injected kill at every journal point, and the purge of
+// the trash folder Kairos used before KAI-317. What a finished task keeps (M9 section 6.4) is in
+// cleanup-finish.test.mjs.
 //
 // Cost: the file's time is Git process spawns. The kill points share one fixture: each run is
 // killed at the next journal point and the next run, a restarted kairosd's recovery, resumes it.
 // Each case has its own database and repository, so CONCURRENCY cases run at once.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import { DOMAIN_HANDLER_MODULE } from "@kairos/domain";
-import { RepoMutex, branchName, taskSlug, trashManifestPath, worktreePath } from "@kairos/git";
+import { RepoMutex, branchName, taskSlug, trashManifestPath, trashPath, utcStamp, worktreePath } from "@kairos/git";
 import { UUID_V7, openStorage, uuidv7 } from "@kairos/storage";
-import { CLEANUP_HANDLER_MODULE, CleanupRuntime, InjectedCrash, TRASH_HOLD_MS } from "../dist/cleanup/runtime.js";
+import { CLEANUP_HANDLER_MODULE, CleanupRuntime, InjectedCrash } from "../dist/cleanup/runtime.js";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
 import { MACHINE, TEST_MODULE, meta } from "./identity-helpers.mjs";
 import { createBody, fakeHost, kspCode, makePipeline, migrationsWithPending, seedRepo } from "./launch-helpers.mjs";
@@ -73,8 +73,10 @@ function cleanupCase(name, fn) {
 
 function runtime(st, extra = {}) {
   const traces = [];
-  const rt = new CleanupRuntime({ storage: st.storage, git: testGit(), mutex: new RepoMutex(), installId: INSTALL, newId: uuidv7, trace: (event, fields) => traces.push({ event, ...fields }), ...extra });
-  return Object.assign(rt, { traces });
+  const trashDir = mkdtempSync(join(st.dir, "mac-trash-"));
+  const trash = async (path) => renameSync(path, join(trashDir, basename(path)));
+  const rt = new CleanupRuntime({ storage: st.storage, git: testGit(), mutex: new RepoMutex(), installId: INSTALL, newId: uuidv7, trace: (event, fields) => traces.push({ event, ...fields }), trash, ...extra });
+  return Object.assign(rt, { traces, trashDir });
 }
 
 /** One scratch repository, a project, a task, and `agents` launched agents whose sessions have exited. */
@@ -181,11 +183,10 @@ cleanupCase("dirty and unmerged: archived first, restorable byte for byte from t
   assert.equal(item.disposal, "trash");
   const out = await exec(rt, plan);
   assert.equal(out.items[0].outcome, "done");
-  assert.equal((await wsRow(st, a.workspace_id)).state, "trashed");
-  const manifest = JSON.parse(readFileSync(trashManifestPath(item.trash_path), "utf8"));
-  assert.equal(manifest.workspace_id, a.workspace_id);
-  assert.equal(Date.parse(manifest.purge_after) - Date.parse(manifest.staged_at), TRASH_HOLD_MS, "KAI-189: purged 5 days after trashing");
-  assert.equal(TRASH_HOLD_MS, 5 * 24 * 3_600_000);
+  assert.equal(item.trash_path, null, "the Mac Trash names its own copy");
+  assert.equal((await wsRow(st, a.workspace_id)).state, "purged");
+  assert.equal(existsSync(a.path), false);
+  const trashed = join(rt.trashDir, basename(a.path));
   const archived = git(f.repo.primary, "rev-parse", item.archive_ref);
   assert.equal(git(f.repo.primary, "rev-parse", `${archived}^`), tip, "the snapshot sits on the branch tip");
   assert.equal(git(f.repo.primary, "show", "-s", "--format=%an", archived), "Kairos archive");
@@ -199,7 +200,8 @@ cleanupCase("dirty and unmerged: archived first, restorable byte for byte from t
   assert.equal(readFileSync(join(restored, "feature.txt"), "utf8"), "feature\n");
   assert.deepEqual(readFileSync(join(restored, "bin", "blob")), Buffer.from([0, 255, 10, 13]));
   assert.equal(existsSync(join(restored, "dist", "out.js")), false, "ignored files are not archived");
-  assert.equal(readFileSync(join(item.trash_path, "dist", "out.js"), "utf8"), "ignored\n", "ignored files stay in the trash for the hold");
+  assert.equal(readFileSync(join(trashed, "notes.md"), "utf8"), "untracked notes\n", "the folder is in the Trash");
+  assert.equal(existsSync(join(trashed, "dist")), false, "KAI-317: build output is deleted, not trashed");
   git(f.repo.primary, "worktree", "remove", "--force", restored);
 });
 
@@ -319,15 +321,9 @@ cleanupCase("preview has no effects; execute refuses an unknown, mismatched, or 
 async function assertRetired(st, f, plan) {
   for (const item of plan.items) {
     const ws = await wsRow(st, item.workspace_id);
-    if (item.disposal === "remove") {
-      assert.equal(ws.state, "purged", `${item.workspace_id} removed`);
-      assert.equal(existsSync(item.path), false);
-      assert.equal((await testGit().worktreeList(f.repo.commonDir)).some((w) => w.path === item.path), false);
-    } else {
-      assert.equal(ws.state, "trashed", `${item.workspace_id} trashed`);
-      assert.ok(existsSync(item.trash_path));
-      assert.ok(existsSync(trashManifestPath(item.trash_path)), "manifest written");
-    }
+    assert.equal(ws.state, "purged", `${item.workspace_id} gone`);
+    assert.equal(existsSync(item.path), false);
+    assert.equal((await testGit().worktreeList(f.repo.commonDir)).some((w) => w.path === item.path), false);
     if (item.archive_ref !== null) assert.ok(git(f.repo.primary, "rev-parse", item.archive_ref).length === 40);
     const branch = await testGit().refOid(f.repo.primary, `refs/heads/${item.branch}`);
     assert.equal(branch === null, item.steps.includes("delete_branch"), "the branch is deleted exactly when planned");
@@ -337,7 +333,7 @@ async function assertRetired(st, f, plan) {
 }
 
 // The dirty item's steps, its item_done, then the clean merged item's removal (KAI-189), then the parent's finish.
-const POINTS = ["intent", "before:archive", "after:archive", "before:move_to_trash", "after:move_to_trash", "before:detach", "after:detach", "before:delete_branch", "after:delete_branch", "before:item_done", "before:remove_worktree", "after:remove_worktree", "before:finish"];
+const POINTS = ["intent", "before:archive", "after:archive", "before:move_to_trash", "after:move_to_trash", "before:delete_branch", "after:delete_branch", "before:item_done", "before:remove_worktree", "after:remove_worktree", "before:finish"];
 
 cleanupCase("recovery after a kill at every journal point resumes forward to the same end state (M9-C13)", async (st, t) => {
   const f = await fixture(st, { agents: 2 });
@@ -355,7 +351,7 @@ cleanupCase("recovery after a kill at every journal point resumes forward to the
   };
   const first = crashAt(POINTS[0]);
   const plan = await first.preview({ task_id: f.seeded.task_id });
-  assert.equal(plan.items.find((i) => i.workspace_id === dirty.workspace_id).steps.length, 5);
+  assert.equal(plan.items.find((i) => i.workspace_id === dirty.workspace_id).steps.length, 4);
   assert.deepEqual(plan.items.find((i) => i.workspace_id === merged.workspace_id).steps, ["remove_worktree", "delete_branch", "end_sessions"]);
   const commandId = uuidv7();
   const openExecutes = async () => (await st.all("SELECT id, phase FROM operations WHERE kind = 'cleanup.execute' AND phase IN ('intended','applying','compensating','review')"));
@@ -390,61 +386,71 @@ cleanupCase("recovery after a kill at every journal point resumes forward to the
   assert.ok(merged);
 });
 
-cleanupCase("recovery stops for review when someone moved the branch after the preview", async (st) => {
-  const f = await fixture(st);
-  const a = f.agents[0];
-  // Squash-merged with uncommitted work: KAI-189 trashes it (not clean), so it reaches detach.
-  commit(a.path, "w.txt", "w\n");
-  git(f.repo.primary, "merge", "-q", "--squash", a.branch);
-  git(f.repo.primary, "commit", "-q", "-m", "squash");
-  writeFileSync(join(a.path, "pending.txt"), "uncommitted\n");
-  const crashing = runtime(st, { faultPoint: (at) => { if (at === "before:detach") throw new InjectedCrash(at); } });
-  const plan = await crashing.preview({ task_id: f.seeded.task_id });
-  await assert.rejects(exec(crashing, plan), InjectedCrash);
-  const trash = plan.items[0].trash_path;
-  commit(trash, "late.txt", "a commit in the trash\n");
-  await runtime(st).recover();
-  const [child] = await st.all("SELECT phase, outcome_json FROM operations WHERE kind = 'workspace.cleanup' AND resource_id = ?", a.workspace_id);
-  assert.equal(child.phase, "review");
-  assert.equal(JSON.parse(child.outcome_json).code, "R_DRIFT");
-  assert.ok((await testGit().refOid(f.repo.primary, `refs/heads/${a.branch}`)) !== null, "nothing deleted after review");
-  const [parent] = await st.all("SELECT phase FROM operations WHERE kind = 'cleanup.execute' AND resource_id = ?", plan.plan_id);
-  assert.equal(parent.phase, "applied", "the parent ends once every child is terminal or in review");
+cleanupCase("recovery stops for review when someone committed after the preview: before the trash, or to the branch after it", async (st) => {
+  const f = await fixture(st, { agents: 2 });
+  for (const a of f.agents) {
+    // Squash-merged with uncommitted work: archived, trashed, then its branch deleted.
+    commit(a.path, `${a.agent_id}.txt`, "w\n");
+    git(f.repo.primary, "merge", "-q", "--squash", a.branch);
+    git(f.repo.primary, "commit", "-q", "-m", "squash");
+    writeFileSync(join(a.path, "pending.txt"), "uncommitted\n");
+  }
+  for (const [a, point, code] of [[f.agents[0], "before:move_to_trash", "R_DRIFT"], [f.agents[1], "before:delete_branch", "R_BRANCH_MOVED"]]) {
+    const crashing = runtime(st, { faultPoint: (at) => { if (at === point) throw new InjectedCrash(at); } });
+    const plan = await crashing.preview({ workspace_ids: [a.workspace_id] });
+    await assert.rejects(exec(crashing, plan), InjectedCrash);
+    if (point === "before:move_to_trash") commit(a.path, "late.txt", "a commit after the preview\n");
+    else git(f.repo.primary, "update-ref", `refs/heads/${a.branch}`, git(f.repo.primary, "rev-parse", "HEAD"));
+    await runtime(st).recover();
+    const [child] = await st.all("SELECT phase, outcome_json FROM operations WHERE kind = 'workspace.cleanup' AND resource_id = ?", a.workspace_id);
+    assert.equal(child.phase, "review");
+    assert.equal(JSON.parse(child.outcome_json).code, code);
+    assert.ok((await testGit().refOid(f.repo.primary, `refs/heads/${a.branch}`)) !== null, "nothing deleted after review");
+    assert.equal(existsSync(a.path), point === "before:move_to_trash", "a worktree with a late commit stays");
+    const [parent] = await st.all("SELECT phase FROM operations WHERE kind = 'cleanup.execute' AND resource_id = ?", plan.plan_id);
+    assert.equal(parent.phase, "applied", "the parent ends once every child is terminal or in review");
+  }
 });
 
-cleanupCase("purge: held for 5 days (KAI-189); then removed when the archive verifies; kept for review when it does not (M9-C16)", async (st) => {
+/** What a cleanup before KAI-317 left: the worktree detached in `.worktrees/.trash`, a manifest, and a `trashed` row. */
+async function legacyTrash(st, f, a) {
+  const repo = { primary: f.repo.primary, commonDir: f.repo.commonDir };
+  const head = git(a.path, "rev-parse", "HEAD");
+  const now = Date.now();
+  const planId = uuidv7();
+  const archive = `refs/kairos/archive/${f.slug}/${a.agent_id}/${utcStamp(now)}-${planId}`;
+  const oid = (await testGit().snapshot(a.path, "kairos archive: legacy")).oid;
+  await testGit().createRef(repo, archive, oid);
+  const to = trashPath(f.repo.primary, f.slug, a.agent_id, utcStamp(now));
+  mkdirSync(dirname(to), { recursive: true });
+  await testGit().worktreeMove(repo, a.path, to);
+  await testGit().detach(to);
+  writeFileSync(trashManifestPath(to), "{}\n");
+  await st.sql("UPDATE workspaces SET state = 'trashed', trash_path = ? WHERE id = ?", to, a.workspace_id);
+  await st.sql("INSERT INTO operations (id, kind, phase, step, resource_id, recovery_payload, outcome_json, created_at, updated_at, finished_at) VALUES (?, 'workspace.cleanup', 'applied', 'end_sessions', ?, ?, ?, ?, ?, ?)",
+    uuidv7(), a.workspace_id, JSON.stringify({ workspace_id: a.workspace_id, trash_path: to }), JSON.stringify({ archive_ref: archive, archive_oid: oid, head_oid: head }), now, now, now);
+  return { path: to, archive };
+}
+
+cleanupCase("purge (KAI-317): trash from before is emptied with no hold when its archive verifies; kept for review when it does not (M9-C16)", async (st) => {
   const f = await fixture(st, { agents: 2 });
   const [keep, gone] = f.agents;
-  writeFileSync(join(keep.path, "w.txt"), "dirty\n");
-  writeFileSync(join(gone.path, "w.txt"), "dirty\n");
-  let clock = Date.now();
-  const rt = runtime(st, { now: () => clock });
-  const plan = await rt.preview({ task_id: f.seeded.task_id });
-  await exec(rt, plan);
-  const trashed = Object.fromEntries(plan.items.map((i) => [i.workspace_id, i]));
-  // finished_at comes from the storage clock; the hold is measured from it.
-  const mine = (rows) => rows.filter((r) => r.workspace_id in trashed).map((r) => r.outcome);
-  assert.deepEqual(mine(await rt.purgeExpired()), ["held", "held"]);
-  clock += TRASH_HOLD_MS - 60_000;
-  assert.deepEqual(mine(await rt.purgeExpired()), ["held", "held"], "0 purges before 5 days");
-
-  git(f.repo.primary, "update-ref", "-d", trashed[gone.workspace_id].archive_ref);
-  clock += 120_000;
-  const crash = runtime(st, { now: () => clock, faultPoint: (at, p) => { if (at === "before:remove" && p?.workspace_id === keep.workspace_id) throw new InjectedCrash(at); } });
+  for (const a of f.agents) writeFileSync(join(a.path, "w.txt"), "dirty\n");
+  const trashed = { [keep.workspace_id]: await legacyTrash(st, f, keep), [gone.workspace_id]: await legacyTrash(st, f, gone) };
+  git(f.repo.primary, "update-ref", "-d", trashed[gone.workspace_id].archive);
+  const crash = runtime(st, { faultPoint: (at, p) => { if (at === "before:remove" && p?.workspace_id === keep.workspace_id) throw new InjectedCrash(at); } });
   await assert.rejects(crash.purgeExpired(), InjectedCrash);
-  await runtime(st, { now: () => clock }).recover();
+  await runtime(st).recover();
   // The crashed run either reached `gone` (now in review, so no longer a candidate) or stopped first.
-  const done = await rt.purgeExpired();
-  assert.ok(done.filter((d) => d.workspace_id in trashed).every((d) => d.workspace_id === gone.workspace_id && d.outcome === "review"), JSON.stringify(done.filter((d) => d.workspace_id in trashed)));
-  const keepRow = await wsRow(st, keep.workspace_id, st);
-  const goneRow = await wsRow(st, gone.workspace_id, st);
-  assert.equal(keepRow.state, "purged");
-  assert.equal(existsSync(trashed[keep.workspace_id].trash_path), false);
-  assert.equal(existsSync(trashManifestPath(trashed[keep.workspace_id].trash_path)), false);
-  assert.equal((await testGit().worktreeList(f.repo.commonDir)).some((w) => w.path === trashed[keep.workspace_id].trash_path), false);
-  assert.ok(git(f.repo.primary, "rev-parse", trashed[keep.workspace_id].archive_ref), "the archive ref outlives the purge");
-  assert.equal(goneRow.state, "trashed", "a missing archive keeps the trash");
-  assert.ok(existsSync(trashed[gone.workspace_id].trash_path), "nothing removed without its archive");
+  const done = await runtime(st).purgeExpired();
+  assert.ok(done.every((d) => d.workspace_id === gone.workspace_id && d.outcome === "review"), JSON.stringify(done));
+  assert.equal((await wsRow(st, keep.workspace_id)).state, "purged");
+  assert.equal(existsSync(trashed[keep.workspace_id].path), false);
+  assert.equal(existsSync(trashManifestPath(trashed[keep.workspace_id].path)), false);
+  assert.equal((await testGit().worktreeList(f.repo.commonDir)).some((w) => w.path === trashed[keep.workspace_id].path), false);
+  assert.ok(git(f.repo.primary, "rev-parse", trashed[keep.workspace_id].archive), "the archive ref outlives the purge");
+  assert.equal((await wsRow(st, gone.workspace_id)).state, "trashed", "a missing archive keeps the trash");
+  assert.ok(existsSync(trashed[gone.workspace_id].path), "nothing removed without its archive");
   const [review] = await st.all("SELECT phase, outcome_json FROM operations WHERE kind = 'workspace.purge' AND resource_id = ?", gone.workspace_id);
   assert.equal(review.phase, "review");
   assert.equal(JSON.parse(review.outcome_json).code, "R_ARCHIVE_MISSING");
@@ -461,7 +467,7 @@ cleanupCase("task trigger: cleanupTask previews and executes; the sweep finds a 
   const run = mutex.run.bind(mutex);
   mutex.run = (key, fn) => (held.push(key), run(key, fn));
   const idle = runtime(st, { mutex });
-  assert.deepEqual(await idle.sweep({ uuid: uuidv7, pattern: UUID_V7 }), { swept: 0, purged: 0, next_due: null });
+  assert.deepEqual(await idle.sweep({ uuid: uuidv7, pattern: UUID_V7 }), { swept: 0, strays: 0, purged: 0 });
   assert.deepEqual(held, [], "an idle sweep never takes the repository mutex");
   const [task] = await st.all("SELECT revision FROM tasks WHERE id = ?", f.seeded.task_id);
   await st.run("task.update", { task_id: f.seeded.task_id, status: "resolved" }, { expected_revision: task.revision });

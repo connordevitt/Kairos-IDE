@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "workbench-canvas",
-  "description": "The M19 canvas commands (KAI-116): the workbench webview, and only it, may show a mockup on the preview surface, place it, send the in-page editor a fixed uc: message, and hide it. Runtime-added in builds with the `preview` feature, so a build without it has no such capability. The preview webview itself still holds nothing (preview.json).",
+  "description": "The M19 canvas commands (KAI-116): a workbench webview, and nothing else, may show a mockup on the preview surface, place it, send the in-page editor a fixed uc: message, and hide it. Runtime-added in builds with the `preview` feature, so a build without it has no such capability. The preview webview itself still holds nothing (preview.json).",
   "local": true,
-  "webviews": ["workbench"],
+  "webviews": ["workbench", "workbench-*"],
   "permissions": ["allow-preview-canvas-show", "allow-preview-canvas-bounds", "allow-preview-canvas-send", "allow-preview-canvas-hide"]
 }

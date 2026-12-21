@@ -1,0 +1,36 @@
+{
+  "type": "cleaner.decide",
+  "direction": "response",
+  "body": {
+    "running": false,
+    "started_at": "2026-12-17T21:40:00.000Z",
+    "finished_at": "2026-12-17T21:41:10.000Z",
+    "model": "claude-sonnet-5-5",
+    "checked": 96,
+    "held_back": 2,
+    "error": null,
+    "items": [
+      {
+        "task_id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708193",
+        "key": "KAI-251",
+        "title": "Add README licence line",
+        "project_name": "Kairos",
+        "outcome": "kept",
+        "reason": "A commit on 2026-12-16 added the licence line."
+      },
+      {
+        "task_id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708192",
+        "key": "KAI-158",
+        "title": "Fix terminal formatting",
+        "project_name": "Kairos",
+        "outcome": "ask",
+        "reason": "KAI-126 changed the same borders."
+      }
+    ]
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/items/0/outcome",
+    "keyword": "enum"
+  }
+}

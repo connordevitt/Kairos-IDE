@@ -136,7 +136,7 @@ impl Server {
         loop {
             match self.stream.read(&mut b) {
                 Ok(0) => return true,
-                Ok(_) => continue,
+                Ok(_) => {}
                 Err(e) if e.kind() == io::ErrorKind::ConnectionReset => return true,
                 Err(_) => return false,
             }
@@ -259,7 +259,10 @@ fn rule_1_relay_sends_hello_and_the_token_never_reaches_the_webview() {
     assert!(!contains(&relayed, TOKEN.as_bytes()));
 
     // The webview cannot send hello itself.
-    let hello = req("hello", json!({ "token": TOKEN, "role": "desktop", "capabilities": [], "protocol": { "major": 1, "minor": 0 }, "client": { "name": "x", "version": "0" } }));
+    let hello = req(
+        "hello",
+        json!({ "token": TOKEN, "role": "desktop", "capabilities": [], "protocol": { "major": 1, "minor": 0 }, "client": { "name": "x", "version": "0" } }),
+    );
     assert_eq!(relay.send(&workbench(), opened.conn_id, hello).unwrap_err().code(), E_IPC_DENIED);
     assert!(server.silent(), "a refused hello never reaches kairosd");
 
@@ -431,7 +434,7 @@ fn rule_6_a_lost_webview_or_window_closes_its_connections() {
     let mut s_t = daemon.server();
     let other_owner = Owner { webview: "queue".into(), window: "queue".into() };
     let rec_o = Arc::new(Rec::default());
-    relay.open(other_owner, ConnKind::Control, rec_o.clone()).unwrap();
+    relay.open(other_owner, ConnKind::Control, rec_o).unwrap();
     let mut s_o = daemon.server();
 
     assert_eq!(relay.close_webview("workbench"), 2);
@@ -517,7 +520,9 @@ fn rule_8_a_terminal_connection_is_bound_to_its_first_attach() {
 
     relay.send(&workbench(), id, early.clone()).unwrap();
     assert_eq!(server.expect(early.len()), early);
-    let ack = encode_control(&json!({ "v": 1, "kind": "evt", "type": "terminal.ack", "body": { "session_id": S1, "runtime_epoch": 2, "view_id": "v1", "through_seq": 4 } }));
+    let ack = encode_control(
+        &json!({ "v": 1, "kind": "evt", "type": "terminal.ack", "body": { "session_id": S1, "runtime_epoch": 2, "view_id": "v1", "through_seq": 4 } }),
+    );
     relay.send(&workbench(), id, ack.clone()).unwrap();
     assert_eq!(server.expect(ack.len()), ack);
 
@@ -567,7 +572,9 @@ fn frames_of(bytes: &[u8]) -> Vec<(u8, Vec<u8>)> {
 fn wait_response(rec: &Rec, id: &str) -> Value {
     let msgs = rec.wait_until(|msgs| {
         let bytes: Vec<u8> = msgs.iter().filter_map(|m| if let Msg::Bytes(b) = m { Some(b.clone()) } else { None }).collect::<Vec<_>>().concat();
-        frames_of(&bytes).iter().any(|(t, body)| *t == FRAME_CONTROL && serde_json::from_slice::<Value>(body).is_ok_and(|v| v["kind"] == "res" && v["id"] == id))
+        frames_of(&bytes)
+            .iter()
+            .any(|(t, body)| *t == FRAME_CONTROL && serde_json::from_slice::<Value>(body).is_ok_and(|v| v["kind"] == "res" && v["id"] == id))
     });
     let bytes: Vec<u8> = msgs.iter().filter_map(|m| if let Msg::Bytes(b) = m { Some(b.clone()) } else { None }).collect::<Vec<_>>().concat();
     frames_of(&bytes)
@@ -633,11 +640,8 @@ fn real_kairosd_control_and_terminal_through_the_relay() {
     relay.send(&workbench(), terminal.conn_id, encode_binary(BIN_INPUT, 0, &session_id, epoch as u32, 1, lease_gen, marker)).unwrap();
     let echoed = term.wait_until(|msgs| {
         let bytes: Vec<u8> = msgs.iter().filter_map(|m| if let Msg::Bytes(b) = m { Some(b.clone()) } else { None }).collect::<Vec<_>>().concat();
-        let out: Vec<u8> = frames_of(&bytes)
-            .into_iter()
-            .filter(|(t, _)| *t == frame::FRAME_BINARY)
-            .flat_map(|(_, body)| body[frame::BIN_HEADER..].to_vec())
-            .collect();
+        let out: Vec<u8> =
+            frames_of(&bytes).into_iter().filter(|(t, _)| *t == frame::FRAME_BINARY).flat_map(|(_, body)| body[frame::BIN_HEADER..].to_vec()).collect();
         contains(&out, b"kai080-relay-echo")
     });
     let relayed: Vec<u8> = echoed.iter().filter_map(|m| if let Msg::Bytes(b) = m { Some(b.clone()) } else { None }).collect::<Vec<_>>().concat();
@@ -878,7 +882,7 @@ fn rule_8_a_refused_attach_unbinds_and_an_accepted_one_confirms() {
 #[test]
 fn a_webview_holds_at_most_its_terminal_cap() {
     let daemon = Daemon::start();
-    assert_eq!(daemon.bare_relay(CREDIT_BOUND).max_terminals, 64, "M2 max_sessions");
+    assert_eq!(daemon.bare_relay(CREDIT_BOUND).max_terminals, 64, "M4 max_connections");
     let relay = Arc::new(daemon.bare_relay(CREDIT_BOUND).with_max_terminals(3));
     let held: Vec<(Opened, Arc<Rec>)> = (0..3).map(|_| open(&relay, ConnKind::Terminal)).collect();
     let servers: Vec<Server> = (0..3).map(|_| daemon.server()).collect();

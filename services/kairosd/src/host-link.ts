@@ -226,14 +226,18 @@ export function spawnDevHost(bin: string, args: { endpoint: string; tokenFile: s
  * coordinator stop never reaches it (M13 section 6.1). `kickstart` without
  * `-k` leaves a running host alone. Opt-in by label for now
  * (`KAIROS_PTY_LAUNCHD_LABEL`); the product label comes with the installer.
+ * On a Mac without a desktop login the unit sets `KAIROS_PTY_LAUNCHD_DOMAIN=user` (KAI-191): both
+ * services then live in `user/<uid>`, because there is no `gui/<uid>`.
  */
+export const hostLaunchdDomain = (env: NodeJS.ProcessEnv = process.env): "gui" | "user" => (env["KAIROS_PTY_LAUNCHD_DOMAIN"] === "user" ? "user" : "gui");
+
 export function kickstartHost(label: string): Promise<{ ok: true } | { ok: false; message: string }> {
   return new Promise((resolve) => {
     if (process.platform !== "darwin" || typeof process.getuid !== "function") {
       resolve({ ok: false, message: "launchd is macOS only" });
       return;
     }
-    execFile("launchctl", ["kickstart", `gui/${process.getuid()}/${label}`], { timeout: 5_000 }, (error, _stdout, stderr) => {
+    execFile("launchctl", ["kickstart", `${hostLaunchdDomain()}/${process.getuid()}/${label}`], { timeout: 5_000 }, (error, _stdout, stderr) => {
       resolve(error ? { ok: false, message: `launchctl kickstart ${label} failed: ${String(stderr).trim() || error.message}` } : { ok: true });
     });
   });

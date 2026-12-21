@@ -358,6 +358,11 @@
           "type": ["string", "null"],
           "enum": ["appointed", "stepped_down", "follow", null]
         },
+        "node": {
+          "$comment": "KAI-307: the cluster node (an ssh Host name) the agent's latest launch named (provider_options.node, KAI-191), or null when it works on this Mac. An agent runs on this Mac and sends its heavy work there; a generic terminal runs there. Absent from older daemons and for another Mac's agent.",
+          "type": ["string", "null"],
+          "minLength": 1
+        },
         "end_cause": {
           "$ref": "common.schema.json#/$defs/SessionEndCause",
           "$comment": "KAI-220: why kairosd ended the generation status_runtime names (a pause, an idle exit), as SessionView.end_cause. Present only once that generation has ended and while it is the agent's current one."

@@ -7,6 +7,7 @@ export * from "./porcelain.js";
 export * from "./names.js";
 export * from "./environment.js";
 export * from "./git.js";
+export * from "./paths.js";
 export * from "./locate.js";
 export * from "./workspace.js";
 export * from "./remote.js";

@@ -97,11 +97,47 @@ Mutation commands (`project create`, `project add-repository`, `task create`, `s
 | Code | Meaning |
 |---|---|
 | 0 | OK. |
-| 1 | The command ran and failed; the failure is receipted. |
+| 1 | The command ran and failed; the failure is receipted. Also: the Mac that runs the agent or session is offline (`E_OWNER_UNAVAILABLE`, nothing sent; see Across your Macs). |
 | 2 | Usage error (bad flags); nothing was sent. |
 | 3 | Refused before any effect (for example, no such session). |
 | 4 | Outcome unknown (answer lost); run `kairos retry <command_id>`. |
 | 5 | kairosd unreachable. |
+
+## Across your Macs (M21)
+
+When this Mac syncs with your other Macs (`kairos peer list`), the CLI still talks only to this
+Mac's kairosd. Agents and sessions another Mac runs show up here once sync brings them over, tagged
+with the Mac that runs them; kairosd forwards what you do to that Mac and passes its answer back.
+
+- Lists and gets that can show another Mac's record say which Mac runs it: `session list` prints
+  `on Mac Mini: running (Mac Mini's last report, 14:05 UTC)` in the status column (size `-`), and
+  `agent get` prints a `host` line. While that Mac is offline they add kairosd's reason, for example
+  `Mac Mini offline, last seen 14:02 UTC; actions on it are refused until it is back`. Rows of this
+  Mac print as before. `--json` passes kairosd's `host` object through unchanged (`host_id`,
+  `label`, `online`, `last_seen`, `state`, `state_at`, `disabled_reason`); rows of this Mac have none.
+- `kairos agent message`, `agent update` (including `--resolve` and `--reopen`), `session attach`,
+  `session terminate` and `session resume` work on another Mac's agent through this Mac. The message
+  answer adds `sent to     Mac Mini, which runs the agent`; an attach banner ends with
+  `on Mac Mini, through this Mac`.
+- When the Mac that runs it is offline, the command exits 1 at once, with no retry, and says so in
+  words: `schedule.add not sent: Mac Mini offline, last seen 14:02 UTC; that Mac runs it. Try again
+  once Mac Mini is online (kairos peer list shows it) (E_OWNER_UNAVAILABLE)`. If the link drops
+  after the command reached that Mac, the outcome is unknown, and the line says to check `kairos
+  agent get` or `session list` before trying again. An attach whose link drops says `lost the link to
+  Mac Mini`; typed input it refuses says the link to that Mac closed.
+- `kairos session list --host <host_id|label|this>` lists only one Mac's sessions. A label matches in
+  any case; `this` means this Mac. A name that matches none of your Macs, or several, is a usage
+  error (exit 2) that lists your Macs.
+- `kairos session create --task <key> --provider <name> --host <host_id|label> [--prompt <text>]`
+  launches on another of your Macs that has the project. kairosd sends the launch (and the first
+  prompt) there through `owner.request`, and the receipt is that Mac's. It is refused, exit 1 with
+  nothing sent, for the reason New Task's Device box gives (`launch.devices`), for example
+  `Kairos project isn't on Mac Mini` or `Offline`. `--host` needs `--task` and `--provider`, and does
+  not combine with `--node`.
+- `kairos peer list` adds a line under each Mac: `1 live agent, 0 open attention items`.
+  `--json` adds `activity`, keyed by host_id (`this` for this Mac).
+- Approval prompts are read from the screen on the Mac that runs the agent. `kairos agent approvals`
+  and `agent approve` name such agents and the Mac to run them on.
 
 ## project
 
@@ -198,34 +234,32 @@ Lists tasks with id, key, status, and title.
 ### `kairos task status <task_id|key> <status>`
 
 Sets a task's status (`task.update`, with the task's current revision). Setting `resolved` or
-`cancelled` also retires the task's agent worktrees under the rule the maintainer set on 2026-12-11
-([M9](modules/m9-workspace-git.md) section 6.4), and prints one `cleanup` line per worktree:
+`cancelled`, or archiving the task, also deletes its agent worktrees at once under the rule
+the maintainer set on 2026-12-18 ([M9](modules/m9-workspace-git.md) section 6.4), and prints one `cleanup`
+line per worktree:
 
-- A worktree whose work is integrated (into `main`, or `origin/main` after a fetch when `origin`
-  is reachable) and that has no uncommitted or untracked changes is **removed at once**: `git
-  worktree remove`, branch deleted, nothing in the trash.
-- Any other worktree **stays in place for 48 hours** after the task closed (`skipped R_HELD`).
-  Reopening the task within them cancels it; closing it again restarts the 48 hours. After
-  that, kairosd archives it under `refs/kairos/archive/<task-slug>/<agent-id>/<utc>-<plan-id>`,
-  moves it to `<repo>/.worktrees/.trash/<task-slug>/<agent-id>-<utc>/` with a `.manifest.json`
-  beside it, and purges it 5 days later.
+- A worktree with no uncommitted or untracked changes is **removed**. Commits that are not in
+  `main` (or `origin/main`, after a fetch when `origin` is reachable) stay on their branch and under
+  `refs/kairos/archive/<task-slug>/<agent-id>/<utc>-<plan-id>`.
+- A worktree with changes is saved to such an archive ref first, its build output is deleted, and
+  the folder goes to the **Mac Trash**.
+- Moving the task back to the queue restores each worktree whose work was not integrated, at the
+  same path, with its changes uncommitted again.
 - Integrated work that is not an ancestor (a squash merge or cherry-pick) is archived first, so
   its commits stay reachable.
 - A branch is deleted only when its work is integrated (an ancestor, every `git cherry` line `-`,
   or a squash merge whose tree equals the target's). Unintegrated branches are kept.
 - A worktree whose agent session is still live is skipped (`R_LIVE_SESSION`). An agent of a
-  closed task that sits waiting for input exits on its own (never mid-turn), and kairosd then
-  cleans up its worktree; a kairosd restart also sweeps it.
+  finished task that sits waiting for input exits on its own (never mid-turn), and kairosd cleans up
+  its worktree about 10 seconds after any agent leaves.
 
 ## cleanup
 
 ### `kairos cleanup preview (--task <task_id|key> | --repository <repository_id>)`
 
 Shows what cleanup would do, changing nothing: per worktree, its steps (`remove_worktree` for
-integrated, clean work; `move_to_trash` otherwise), branch integration, archive ref, trash path,
-or the refusal (`R_PRIMARY`, `R_LIVE_SESSION`, `R_OWNERSHIP`, `R_OPEN_OPERATION`, `R_LOCKED`,
-`R_SUBMODULES`, `R_MISSING`). The plan lives 10 minutes. A manual preview never holds anything;
-only the automatic cleanup on task completion answers `R_HELD` with `held_until`.
+a worktree without changes; `move_to_trash` otherwise), branch integration, archive ref, or the refusal (`R_PRIMARY`, `R_LIVE_SESSION`, `R_OWNERSHIP`, `R_OPEN_OPERATION`, `R_LOCKED`,
+`R_SUBMODULES`, `R_MISSING`). The plan lives 10 minutes.
 
 Integrated means in the local integration branch or in its last fetched `origin` copy (`kairos
 workspace fetch`; preview never fetches). The step `delete_remote_branch` appears when the
@@ -236,14 +270,12 @@ cleanup commits, leased at that remote-tracking commit; a remote that moved sinc
 
 Previews, then executes that plan; or executes a plan you previewed. An item that changed since
 its preview is skipped with `R_DRIFT`. Mutation flags apply (`--command-id`, retries, receipt).
-This is the manual override of the 48-hour hold: held worktrees are archived and trashed now.
+Worktrees removed this way do not come back when the task is moved.
 
 ### `kairos cleanup purge`
 
-Removes trashed worktrees 5 days after trashing whose archive ref still verifies; younger ones
-are listed as `held` with their purge time. Trash staged before 2026-12-11 keeps its 7 days,
-except work that was merged and clean, which goes at once. kairosd also runs this at startup,
-once a day, and at the next hold or purge deadline.
+Removes what cleanups before 2026-12-18 left in `<repo>/.worktrees/.trash`, when its archive ref still
+verifies. kairosd also does this at startup, once a day, and after an agent exits.
 
 ### QA: task-completion cleanup end to end on a throwaway kairosd
 
@@ -253,10 +285,9 @@ pnpm exec node scripts/qa/cleanup-e2e.mjs         # add --keep to inspect the ro
 ```
 
 It launches four generic agents (merged, dirty and unmerged, squash-merged, still running),
-resolves the task with `kairos task status` (merged and squash-merged are removed at once, the
-dirty one is held), ends the live agent, runs `kairos cleanup execute --task` (no hold), restores
-the dirty agent's work from its archive ref, shows the 5-day hold, restarts kairosd, and prints
-the SQLite rows. Expected last line: `35/35 checks passed`.
+resolves the task with `kairos task status` (the first three go at once, the dirty one to the Trash),
+ends the live agent, whose worktree kairosd then cleans by itself, reopens the task, which restores the
+dirty agent's worktree, archives it, which cleans it again, restarts kairosd, and prints the SQLite rows. Expected last line: `35/35 checks passed`.
 
 ## session
 
@@ -292,14 +323,18 @@ creates a new agent; the text output prints its `agent` line. `--task` takes the
 | `--provider claude` | Claude Code agent (KAI-105). `--binary <absolute-path>` is optional; without it kairosd runs the installed `claude`. Status comes from Kairos-owned hooks and Claude's transcript. Resume is a labeled relaunch. |
 | `--provider copilot` | GitHub Copilot CLI (KAI-148), discovered automatically or selected with an absolute `--binary`. Managed worktree/context, version-qualified native status and exact conversation resume. |
 | `--provider gemini` | Google Gemini CLI 0.73 (KAI-218), discovered automatically or selected with an absolute `--binary`. Kairos context in its own `GEMINI.md` outside the worktree, status from Gemini's chat file, and exact conversation resume (`-r <uuid>`). Gemini CLI serves Code Assist Standard/Enterprise, Vertex AI and paid API keys, not personal Google accounts (free, AI Pro or Ultra), which Google moved to Antigravity. |
-| `--provider antigravity` | Google Antigravity CLI 1.5 (`agy`, KAI-218), discovered automatically or selected with an absolute `--binary`. It serves personal Google accounts; sign in once from the walkthrough. Kairos context in its own `AGENTS.md` outside the worktree, status from a per-run status line command and Antigravity's transcript, and exact conversation resume. |
+| `--provider antigravity` | Google Antigravity CLI 1.5.30 to 1.6.0 (`agy`, KAI-218, KAI-305), discovered automatically or selected with an absolute `--binary`. It serves personal Google accounts; sign in once from the walkthrough. Kairos context in its own `AGENTS.md` outside the worktree, status from a per-run status line command and Antigravity's transcript, and exact conversation resume. |
 | `--agent <id>` | Run as an existing agent instead of creating one. |
 | `--repository <id>` | Choose the repository when the project has several. |
+| `--worktree`, `--no-worktree`, `--folder <dir>` | KAI-327: where a new agent works. With none, it gets its own Git worktree when the project has a repository, and otherwise works directly in the project's folder. `--worktree` in a project without one uses a private repository Kairos keeps; `--no-worktree` works in the project's checkout or folder itself; `--folder` works in that folder. `kairos schedule add` takes them too. |
 | `--base <ref>` | Base commit or ref for the worktree (default: the repository's integration ref). |
 | `--prompt <text>` | Claude, Codex, Copilot, Gemini and Antigravity: the new agent's first prompt, sent on this launch only (never on resume or relaunch). The task placement agent then names the agent and records its role, as the desktop's New Agent sheet does. |
+| `--host <host_id\|label>` | Launch on another of your Macs that has the project (M21): sent there through this Mac, refused with the Device box's reason when it cannot launch there. Needs `--task` and `--provider`; `--binary` and `--codex-home` then name paths on that Mac. See Across your Macs. |
 | `--role engineering\|orchestrator` | The project contract the agent gets. Omitted: the placement agent's recorded role, else orchestrator when the first prompt asks for other agents, else engineering. |
 | `--exit-when-idle <minutes>` | KAI-156: kairosd ends the session once the agent has been idle this long (0 to 1440). Idle means its turn ended (status `waiting_input`, not a question), no `kairos agent message` or other resume schedule for it is pending or being delivered, and nobody typed into it. A new turn, a delivered message, or typed input restarts the clock. kairosd types the provider's own quit (`/quit` for Codex, Gemini and Antigravity, `/exit` for Claude and Copilot; Kimi and generic commands have none), waits up to 15 s, then uses the terminate path. Stored as `provider_options.idle_exit_minutes`, so a resume of the session keeps it. `session list` and the agent pane then say the session ended for idle. |
 | `--exit-when-done` | `--exit-when-idle 0`: end after the first finished turn with nothing pending (typed input in the last minute still holds it). |
+
+**How many agents can run (KAI-178).** This computer runs at most as many agents at once as Settings › General › Maximum agents (`sessions.max_agents`, 1 to 400) allows; Auto, the default, is 4 per GB of memory and at least 64. An agent launched with `--node` runs on this computer and counts too. At the cap, `session create` and `session resume` fail with `E_LIMIT_SESSIONS` and start nothing.
 
 **Options that will not apply (KAI-156).** When the installed provider CLI is a version Kairos has not reviewed (no entry in `packages/providers/manifest`), Kairos adds no permission flags and cannot see the agent's turns end. The command still succeeds, and prints one `WARNING:` line on stderr for each of `--permissions`, `--exit-when-idle`, `--exit-when-done`, or a permission mode from Settings that will not apply. With `--json` the same text is in `response.body.warnings`. The idle warning also appears on a reviewed Codex when this launch's Kairos hooks are off.
 
@@ -333,7 +368,7 @@ also names the user, project and task `data.md` files. With a nonblank prompt an
 matching task it creates `<PREFIX>-NNN` (turn that off with `--no-create`); a retry with the
 same `--command-id` replays it. Exit 1 on `blocked-conflict`: stop source edits.
 
-### `kairos session list [--task <task_id|key>] [--state <state>]... [--limit N] [--cursor C] [--all]`
+### `kairos session list [--task <task_id|key>] [--state <state>]... [--host <host_id|label|this>] [--limit N] [--cursor C] [--all]`
 
 Lists sessions with id, epoch, size, and live status (plus remediation when a launch failed, and an `ended: idle exit ...` line when kairosd ended the session because it sat idle; `--json` carries it as `end_cause`).
 
@@ -341,6 +376,7 @@ Lists sessions with id, epoch, size, and live status (plus remediation when a la
 |---|---|
 | `--task <task_id\|key>` | Only this task's sessions. Takes the task_id or its key in any case (`kai-7` finds `KAI-7`), as `kairos schedule` does; an unknown key exits 1. |
 | `--state <state>` | Filter; repeatable. States: `starting`, `running`, `terminating`, `exited`, `failed`, `orphaned`, `unmanaged`. |
+| `--host <host_id\|label\|this>` | Only the sessions one of your Macs runs (M21); `this` is this Mac. Another Mac's rows show `on <Mac>: <its last report>`; see Across your Macs. |
 | `--limit`, `--cursor`, `--all` | Paging, as in `project list`. |
 
 ### `kairos session attach <session_id> [--epoch N] [--read-only] [--takeover] [--view-id ID]`
@@ -357,6 +393,9 @@ ends the session; there is no shell layer underneath to fall back to).
 | `--read-only` | Watch output; input is not sent. |
 | `--takeover` | Take input control from another attached view. |
 | `--view-id ID` | Name this view; a random `cli-<uuid>` when omitted. |
+
+A session another of your Macs runs attaches through this Mac (M21); the banner names that Mac, and
+a dropped link to it ends the view with exit 1 and `lost the link to <Mac>`.
 
 ### `kairos session resume <session_id>`
 
@@ -440,7 +479,9 @@ Terminates a session's runtime.
 ### `kairos agent get <agent_id> [--json]`
 
 Prints one agent: id, title, task key and id, provider (with model and effort when known), role,
-state, revision, resolution, and current session (id, epoch, and its state). The role is the
+state, revision, resolution, and current session (id, epoch, and its state). An agent another of
+your Macs runs adds `host  on <Mac>` (or why that Mac is offline) and shows that Mac's last reported
+state (M21). The role is the
 contract role its current runtime launched with and where it came from: `appointed` (you gave it
 the role, below), `explicit` (`--role`),
 `placement` (the task placement model's answer), `prompt` (the first prompt asks for other
@@ -656,6 +697,26 @@ JSON. Inside an agent's tool shell (`KAIROS_REPORT_TOKEN`) `--task` defaults to 
 | `kairos canvas end <file.html> [--task <KEY>]` | Ends the canvas from the agent's side. |
 | `kairos canvas list \| pending [--task <KEY>]` | Lists canvases, or only those with feedback waiting. |
 | `kairos canvas browser <file.html> [--task <KEY>] [--no-open]` | Prints a `http://127.0.0.1:<port>/canvas/b/<token>/` link to the canvas editor that kairosd serves, and opens it in the default browser unless `--no-open`. The page keeps working while Kairos.app is quit. Its edits, viewport, and unsent message autosave to the canvas's draft, which the desktop panel and the phone restore too. The link is a 7-day capability for that canvas only; anyone on this Mac who has it can edit the canvas. |
+
+## node
+
+A **node** is a computer reached only over SSH: a `Host` in your `~/.ssh/config`. Name it with `--node <n>`, or set `KAIROS_NODE`. `kairos node --help` lists the job commands. Design: M12 section 13 (`docs/modules/m12-remote.md`).
+
+### `kairos node accounts [--node <n>] [--json]`
+
+Shows each agent CLI on the node: signed in, signed out, setup unfinished, not installed, or could not check with the reason, plus its version. It reads only. It never shows an account name.
+
+### `kairos node sign-in <codex|claude|kimi|copilot|antigravity> [--node <n>]`
+
+Runs that CLI's own login on the node, in this terminal. Open the link it shows on this computer, then do what it asks. Exit 0 means the CLI now reports that it is signed in.
+
+- The sign-in is stored on the node. Whoever administers that computer could use it.
+- It is for a person at a terminal. It refuses an agent's shell, a pipe, and `--json`.
+- Codex needs device codes turned on in ChatGPT's security settings.
+
+### `kairos node configure <n> [--queue <dir> | --no-queue] [--proxy http://<host>:<port> | --no-proxy]`
+
+`--queue` uses the job folder the node's owner set up. `--proxy` names the web proxy the node needs for sign-ins and their checks; your own shell profile there wins if it sets one. A proxy with a user name or password is refused.
 
 ## schedule
 

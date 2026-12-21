@@ -36,6 +36,11 @@ export function extractionFallback(settings: Settings): { provider: CoreProvider
   return { provider, model, effort: sameModel ? settings?.["placement.effort"] ?? placement.effort : CORE_DEFAULT_EFFORTS[provider] };
 }
 
+/** KAI-295: what the task cleaner runs on until its own pickers are set (kairosd's CLEANER_MODELS). */
+export const CLEANER_DEFAULTS: Readonly<Record<CoreProvider, { model: string; effort: string }>> = {
+  claude: { model: "claude-sonnet-5-5", effort: "medium" }, codex: { model: "gpt-6-luna", effort: "medium" }, copilot: { model: "claude-sonnet-5.5", effort: "medium" },
+};
+
 /** The provider's small-model list plus any saved or fallback model it lacks, labelled by the model name. */
 export function coreModelChoices(provider: CoreProvider, extra: readonly (string | null | undefined)[]): { label: string; model: string }[] {
   // KAI-242: Copilot's whole list is offered, so it is the CLI's own; Claude and Codex keep the small-model picks.
@@ -61,7 +66,7 @@ export function coreStartEffort(provider: CoreProvider, model: string): string |
  * Update model and effort together, so a model switch never submits stale flags (KAI-184: nor leaves a
  * Copilot model that has efforts on the CLI's default effort).
  */
-export function coreModelPatch(purpose: "placement" | "extraction", provider: CoreProvider, model: string | null, currentEffort: string | null, fallbackModel: string): Partial<CoreSettings> {
+export function coreModelPatch(purpose: "placement" | "extraction" | "cleaner", provider: CoreProvider, model: string | null, currentEffort: string | null, fallbackModel: string): Partial<CoreSettings> {
   if (provider !== "copilot") return { [`${purpose}.model`]: model };
   const next = model ?? fallbackModel;
   const fits = currentEffort !== null && coreEffortChoices(provider, next).includes(currentEffort);

@@ -1,0 +1,436 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vault.schema.json",
+  "$comment": "Vault group (KAI-298): per-project AES-256-GCM encrypted secrets and environment variables, stored under <support>/vault/<project_id>.vault.json outside SQLite, backups, sync, and project files. Agents (hook role with report token) may query status/list metadata, execute commands inside kairosd with secrets injected and outputs scrubbed (vault.exec), and request missing keys (vault.request), scoped strictly to their own project. Plaintext reveal (vault.reveal) and writes are desktop-only and never remote or peer-callable.",
+  "$defs": {
+    "VaultKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+    },
+    "VaultEntryKind": {
+      "type": "string",
+      "enum": ["secret", "env"]
+    },
+    "VaultProtectionMode": {
+      "type": "string",
+      "enum": ["standard", "passphrase", "system_password"]
+    },
+    "VaultAuditAction": {
+      "type": "string",
+      "enum": [
+        "exec",
+        "exec_denied",
+        "reveal",
+        "set",
+        "delete",
+        "import",
+        "unlock",
+        "lock",
+        "configure",
+        "request",
+        "dismiss_request"
+      ]
+    },
+    "VaultEntryMeta": {
+      "type": "object",
+      "$comment": "Metadata for one vault entry. Never contains the decrypted value.",
+      "properties": {
+        "key": { "$ref": "#/$defs/VaultKey" },
+        "kind": { "$ref": "#/$defs/VaultEntryKind" },
+        "description": { "type": "string", "maxLength": 500 },
+        "has_value": { "type": "boolean" },
+        "value_length": { "type": "integer", "minimum": 0, "maximum": 65536 },
+        "created_at": { "$ref": "common.schema.json#/$defs/Timestamp" },
+        "updated_at": { "$ref": "common.schema.json#/$defs/Timestamp" },
+        "last_used_at": {
+          "anyOf": [{ "$ref": "common.schema.json#/$defs/Timestamp" }, { "type": "null" }]
+        },
+        "use_count": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+      },
+      "required": [
+        "key",
+        "kind",
+        "description",
+        "has_value",
+        "value_length",
+        "created_at",
+        "updated_at",
+        "last_used_at",
+        "use_count"
+      ]
+    },
+    "VaultSecretRequest": {
+      "type": "object",
+      "$comment": "A pending request from an agent or user asking to add a missing key to the project vault.",
+      "properties": {
+        "request_id": { "$ref": "common.schema.json#/$defs/Uuid" },
+        "key": { "$ref": "#/$defs/VaultKey" },
+        "kind": { "$ref": "#/$defs/VaultEntryKind" },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "agent_id": {
+          "anyOf": [{ "$ref": "common.schema.json#/$defs/Uuid" }, { "type": "null" }]
+        },
+        "task_key": {
+          "anyOf": [{ "type": "string", "minLength": 1, "maxLength": 64 }, { "type": "null" }]
+        },
+        "requested_at": { "$ref": "common.schema.json#/$defs/Timestamp" }
+      },
+      "required": ["request_id", "key", "kind", "reason", "agent_id", "task_key", "requested_at"]
+    },
+    "VaultStatus": {
+      "type": "object",
+      "properties": {
+        "project_id": { "$ref": "common.schema.json#/$defs/Uuid" },
+        "protection": { "$ref": "#/$defs/VaultProtectionMode" },
+        "locked": { "type": "boolean" },
+        "unlocked_until": {
+          "anyOf": [{ "$ref": "common.schema.json#/$defs/Timestamp" }, { "type": "null" }]
+        },
+        "auto_lock_minutes": { "type": "integer", "minimum": 0, "maximum": 1440 },
+        "entry_count": { "type": "integer", "minimum": 0, "maximum": 500 },
+        "secret_count": { "type": "integer", "minimum": 0, "maximum": 500 },
+        "env_count": { "type": "integer", "minimum": 0, "maximum": 500 },
+        "system_password_supported": { "type": "boolean" },
+        "pending_requests": {
+          "type": "array",
+          "maxItems": 50,
+          "items": { "$ref": "#/$defs/VaultSecretRequest" }
+        }
+      },
+      "required": [
+        "project_id",
+        "protection",
+        "locked",
+        "unlocked_until",
+        "auto_lock_minutes",
+        "entry_count",
+        "secret_count",
+        "env_count",
+        "system_password_supported",
+        "pending_requests"
+      ]
+    },
+    "VaultAuditEntry": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/Uuid" },
+        "at": { "$ref": "common.schema.json#/$defs/Timestamp" },
+        "action": { "$ref": "#/$defs/VaultAuditAction" },
+        "actor_role": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "agent_id": {
+          "anyOf": [{ "$ref": "common.schema.json#/$defs/Uuid" }, { "type": "null" }]
+        },
+        "task_key": {
+          "anyOf": [{ "type": "string", "minLength": 1, "maxLength": 64 }, { "type": "null" }]
+        },
+        "keys": {
+          "type": "array",
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/VaultKey" }
+        },
+        "command": {
+          "anyOf": [{ "type": "string", "maxLength": 512 }, { "type": "null" }]
+        },
+        "exit_code": {
+          "anyOf": [{ "type": "integer", "minimum": -256, "maximum": 256 }, { "type": "null" }]
+        },
+        "redactions": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "denied_reason": {
+          "anyOf": [{ "type": "string", "maxLength": 500 }, { "type": "null" }]
+        }
+      },
+      "required": [
+        "id",
+        "at",
+        "action",
+        "actor_role",
+        "agent_id",
+        "task_key",
+        "keys",
+        "command",
+        "exit_code",
+        "redactions",
+        "denied_reason"
+      ]
+    },
+    "VaultImportItem": {
+      "type": "object",
+      "properties": {
+        "key": { "$ref": "#/$defs/VaultKey" },
+        "value": { "type": "string", "maxLength": 65536 },
+        "kind": { "$ref": "#/$defs/VaultEntryKind" },
+        "description": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["key", "value"]
+    },
+    "vault.status.request": {
+      "type": "object",
+      "$comment": "project_id is optional for a bound hook connection, which defaults to and is confined to its own project.",
+      "properties": {
+        "project_id": { "$ref": "common.schema.json#/$defs/Uuid" }
+      }
+    },
+    "vault.status.response": {
+      "type": "object",
+      "properties": {
+        "status": { "$ref": "#/$defs/VaultStatus" }
+      },
+      "required": ["status"]
+    },
+    "vault.list.request": {
+      "type": "object",
+      "properties": {
+        "project_id": { "$ref": "common.schema.json#/$defs/Uuid" },
+        "kind": { "$ref": "#/$defs/VaultEntryKind" }
+      }
+    },
+    "vault.list.response": {
+      "type": "object",
+      "properties": {
+        "status": { "$ref": "#/$defs/VaultStatus" },
+        "entries": {
+          "type": "array",
+          "maxItems": 500,
+          "items": { "$ref": "#/$defs/VaultEntryMeta" }
+        }
+      },
+      "required": ["status", "entries"]
+    },
+    "vault.set.request": {
+      "type": "object",
+      "properties": {
+        "command_id": { "$ref": "common.schema.json#/$defs/CommandId" },
+        "project_id": { "$ref": "common.schema.json#/$defs/Uuid" },
+        "key": { "$ref": "#/$defs/VaultKey" },
+        "value": { "type": "string", "maxLength": 65536 },
+        "kind": { "$ref": "#/$defs/VaultEntryKind" },
+        "description": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["command_id", "project_id", "key"]
+    },
+    "vault.set.response": {
+      "type": "object",
+      "properties": {
+        "status": { "$ref": "#/$defs/VaultStatus" },
+        "entry": { "$ref": "#/$defs/VaultEntryMeta" }
+      },
+      "required": ["status", "entry"]
+    },
+    "vault.delete.request": {
+      "type": "object",
+      "properties": {
+        "command_id": { "$ref": "common.schema.json#/$defs/CommandId" },
+        "project_id": { "$ref": "common.schema.json#/$defs/Uuid" },
+        "key": { "$ref": "#/$defs/VaultKey" }
+      },
+      "required": ["command_id", "project_id", "key"]
+    },
+    "vault.delete.response": {
+      "type": "object",
+      "properties": {
+        "status": { "$ref": "#/$defs/VaultStatus" },
+        "deleted": { "type": "boolean" }
+      },
+      "required": ["status", "deleted"]
+    },
+    "vault.reveal.request": {
+      "type": "object",
+      "$comment": "Desktop-only reveal of one vault value after explicit user action (the View button).",
+      "properties": {
+        "project_id": { "$ref": "common.schema.json#/$defs/Uuid" },
+        "key": { "$ref": "#/$defs/VaultKey" }
+      },
+      "required": ["project_id", "key"]
+    },
+    "vault.reveal.response": {
+      "type": "object",
+      "properties": {
+        "key": { "$ref": "#/$defs/VaultKey" },
+        "kind": { "$ref": "#/$defs/VaultEntryKind" },
+        "value": { "type": "string", "maxLength": 65536 },
+        "reveal_seconds": { "type": "integer", "minimum": 5, "maximum": 300 }
+      },
+      "required": ["key", "kind", "value", "reveal_seconds"]
+    },
+    "vault.import_env.request": {
+      "type": "object",
+      "properties": {
+        "command_id": { "$ref": "common.schema.json#/$defs/CommandId" },
+        "project_id": { "$ref": "common.schema.json#/$defs/Uuid" },
+        "entries": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/VaultImportItem" }
+        },
+        "overwrite": { "type": "boolean" }
+      },
+      "required": ["command_id", "project_id", "entries"]
+    },
+    "vault.import_env.response": {
+      "type": "object",
+      "properties": {
+        "status": { "$ref": "#/$defs/VaultStatus" },
+        "imported": { "type": "integer", "minimum": 0, "maximum": 200 },
+        "skipped": { "type": "integer", "minimum": 0, "maximum": 200 },
+        "entries": {
+          "type": "array",
+          "maxItems": 500,
+          "items": { "$ref": "#/$defs/VaultEntryMeta" }
+        }
+      },
+      "required": ["status", "imported", "skipped", "entries"]
+    },
+    "vault.configure.request": {
+      "type": "object",
+      "properties": {
+        "command_id": { "$ref": "common.schema.json#/$defs/CommandId" },
+        "project_id": { "$ref": "common.schema.json#/$defs/Uuid" },
+        "protection": { "$ref": "#/$defs/VaultProtectionMode" },
+        "password": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "current_password": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "auto_lock_minutes": { "type": "integer", "minimum": 0, "maximum": 1440 }
+      },
+      "required": ["command_id", "project_id", "protection"]
+    },
+    "vault.configure.response": {
+      "type": "object",
+      "properties": {
+        "status": { "$ref": "#/$defs/VaultStatus" }
+      },
+      "required": ["status"]
+    },
+    "vault.unlock.request": {
+      "type": "object",
+      "properties": {
+        "command_id": { "$ref": "common.schema.json#/$defs/CommandId" },
+        "project_id": { "$ref": "common.schema.json#/$defs/Uuid" },
+        "password": { "type": "string", "minLength": 1, "maxLength": 512 }
+      },
+      "required": ["command_id", "project_id", "password"]
+    },
+    "vault.unlock.response": {
+      "type": "object",
+      "properties": {
+        "status": { "$ref": "#/$defs/VaultStatus" }
+      },
+      "required": ["status"]
+    },
+    "vault.lock.request": {
+      "type": "object",
+      "properties": {
+        "command_id": { "$ref": "common.schema.json#/$defs/CommandId" },
+        "project_id": { "$ref": "common.schema.json#/$defs/Uuid" }
+      },
+      "required": ["command_id", "project_id"]
+    },
+    "vault.lock.response": {
+      "type": "object",
+      "properties": {
+        "status": { "$ref": "#/$defs/VaultStatus" }
+      },
+      "required": ["status"]
+    },
+    "vault.exec.request": {
+      "type": "object",
+      "$comment": "Runs a subprocess inside kairosd with requested project vault keys injected and stdout/stderr scrubbed of every secret.",
+      "properties": {
+        "project_id": { "$ref": "common.schema.json#/$defs/Uuid" },
+        "keys": {
+          "type": "array",
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/VaultKey" }
+        },
+        "all": { "type": "boolean" },
+        "argv": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "items": { "type": "string", "maxLength": 8192 }
+        },
+        "shell_command": { "type": "string", "minLength": 1, "maxLength": 16384 },
+        "cwd": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "timeout_ms": { "type": "integer", "minimum": 1000, "maximum": 600000 }
+      }
+    },
+    "vault.exec.response": {
+      "type": "object",
+      "properties": {
+        "exit_code": {
+          "anyOf": [{ "type": "integer", "minimum": -256, "maximum": 256 }, { "type": "null" }]
+        },
+        "signal": {
+          "anyOf": [{ "type": "string", "minLength": 1, "maxLength": 32 }, { "type": "null" }]
+        },
+        "timed_out": { "type": "boolean" },
+        "stdout": { "type": "string", "maxLength": 1048576 },
+        "stderr": { "type": "string", "maxLength": 1048576 },
+        "truncated": { "type": "boolean" },
+        "keys_used": {
+          "type": "array",
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/VaultKey" }
+        },
+        "redactions": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+      },
+      "required": ["exit_code", "signal", "timed_out", "stdout", "stderr", "truncated", "keys_used", "redactions"]
+    },
+    "vault.request.request": {
+      "type": "object",
+      "$comment": "Allows an agent to request a missing secret/env key without asking for plaintext in chat.",
+      "properties": {
+        "command_id": { "$ref": "common.schema.json#/$defs/CommandId" },
+        "project_id": { "$ref": "common.schema.json#/$defs/Uuid" },
+        "key": { "$ref": "#/$defs/VaultKey" },
+        "kind": { "$ref": "#/$defs/VaultEntryKind" },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 500 }
+      },
+      "required": ["command_id", "key", "reason"]
+    },
+    "vault.request.response": {
+      "type": "object",
+      "properties": {
+        "request": { "$ref": "#/$defs/VaultSecretRequest" },
+        "notified": { "type": "boolean" }
+      },
+      "required": ["request", "notified"]
+    },
+    "vault.dismiss_request.request": {
+      "type": "object",
+      "properties": {
+        "command_id": { "$ref": "common.schema.json#/$defs/CommandId" },
+        "project_id": { "$ref": "common.schema.json#/$defs/Uuid" },
+        "request_id": { "$ref": "common.schema.json#/$defs/Uuid" }
+      },
+      "required": ["command_id", "project_id", "request_id"]
+    },
+    "vault.dismiss_request.response": {
+      "type": "object",
+      "properties": {
+        "status": { "$ref": "#/$defs/VaultStatus" }
+      },
+      "required": ["status"]
+    },
+    "vault.audit.request": {
+      "type": "object",
+      "properties": {
+        "project_id": { "$ref": "common.schema.json#/$defs/Uuid" },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 200 }
+      },
+      "required": ["project_id"]
+    },
+    "vault.audit.response": {
+      "type": "object",
+      "properties": {
+        "entries": {
+          "type": "array",
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/VaultAuditEntry" }
+        }
+      },
+      "required": ["entries"]
+    }
+  }
+}

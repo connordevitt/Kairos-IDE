@@ -1,0 +1,13 @@
+{
+  "type": "peer.link_setup",
+  "direction": "response",
+  "body": {
+    "peer_socket": "/support/run/peer.sock",
+    "far_socket": "/support/run/peer-0123456789ab.sock"
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/host_id",
+    "keyword": "required"
+  }
+}

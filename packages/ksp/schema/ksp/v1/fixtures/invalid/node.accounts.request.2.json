@@ -1,0 +1,13 @@
+{
+  "type": "node.accounts",
+  "direction": "request",
+  "body": {
+    "node": "build-2",
+    "provider": "claude; id"
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/provider",
+    "keyword": "enum"
+  }
+}

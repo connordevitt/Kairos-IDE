@@ -574,6 +574,51 @@ test("KAI-176: the input row is the cursor's row after a prompt marker (Claude C
   for (const t of [claude, draft, busy, kimi]) t.dispose();
 });
 
+test("KAI-158: an empty prompt's own hint is no draft typed on the Mac", async () => {
+  const input = async (line, col) => {
+    const term = await screenWithCursor(line, 60, 4, [1, col]);
+    const found = findInputRow(term.buffer.active);
+    term.dispose();
+    return found?.draft;
+  };
+  // Codex 0.177 draws its hint dim, Antigravity 1.5 in gray; the cursor waits before it.
+  assert.equal(await input("\x1b[1m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m", 3), "");
+  assert.equal(await input("\x1b[34m>\x1b[0m \x1b[90mAuto mode: edits & safe commands auto-approved\x1b[0m", 3), "");
+  // Typed text has the terminal's own color, also with the cursor moved back to its start.
+  assert.equal(await input("\x1b[1m›\x1b[0m fix the build", 16), "fix the build");
+  assert.equal(await input("\x1b[1m›\x1b[0m fix the build", 3), "fix the build");
+});
+
+test("KAI-158: list items that wrap left of their text join (Antigravity bullets, Codex's two-digit numbers)", () => {
+  // Antigravity 1.5 at 64 columns: a bullet's next row starts under the bullet, two columns short of the edge.
+  assert.deepEqual(reflowText([
+    "  • No release notes: the pull request description leaves out",
+    "  the section the template asks every author to fill in.",
+    "  • Next item",
+    "      • A nested item keeps its own indent and runs right up to",
+    "      somewhere near the edge of the pane.",
+  ], 64), [
+    "  • No release notes: the pull request description leaves out the section the template asks every author to fill in.",
+    "  • Next item",
+    "      • A nested item keeps its own indent and runs right up to somewhere near the edge of the pane.",
+  ]);
+  // Codex 0.177 at 60 columns: rows after "10." start where those after "1." do, and "• 1." is one marker.
+  assert.deepEqual(reflowText([
+    "• 1. Alpha boats carry timber up the river and come back,",
+    "     loaded with salt.",
+    "  10. Beta boats wait in the harbour until the tide turns,",
+    "     then follow.",
+  ], 60), [
+    "• 1. Alpha boats carry timber up the river and come back, loaded with salt.",
+    "  10. Beta boats wait in the harbour until the tide turns, then follow.",
+  ]);
+  // Copilot 1.0.121 at 60 columns: a prompt's time stays at the end of its row.
+  assert.deepEqual(reflowText([" ❯ list the files that changed since the last build   16:46", "   and say why"], 60, []),
+    [" ❯ list the files that changed since the last build   16:46", "   and say why"]);
+  // A short item ends where it ends.
+  assert.deepEqual(reflowText(["  • Done", "  Next, the report."], 64), ["  • Done", "  Next, the report."]);
+});
+
 test("KAI-176: the wrap layer marks the input row, keeps it at the prompt's height, and reports moves", async () => {
   const term = await screenWithCursor(CLAUDE_BOTTOM, 42, 12, [6, 3]);
   const doc = { createElement: () => new FakeNode(doc) };

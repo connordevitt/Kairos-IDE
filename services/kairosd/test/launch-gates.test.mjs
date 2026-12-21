@@ -5,6 +5,7 @@
 // every mutating request to GATE_HOST_LOG, so "no duplicate effect" is proven from
 // the host's own record, not from daemon output. The prose spec these tests pin is
 // docs/gates-1.7-1.10-black-box-spec.md.
+import { localComputerName } from "../dist/launch-devices.js";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -236,8 +237,8 @@ test("G-KAI-166: a launch while every host slot is taken is refused with E_LIMIT
   assert.equal(refused.ok, false);
   assert.equal(refused.error.code, "E_LIMIT_SESSIONS");
   assert.equal(refused.error.retryable, true);
-  assert.deepEqual(refused.error.details, { used: 1, max: 1 });
-  assert.match(refused.error.message, /^The terminal host is full: 1 of 1 agent sessions are running, so nothing was started\./);
+  assert.deepEqual(refused.error.details, { used: 1, max: 1, computer: localComputerName() });
+  assert.ok(refused.error.message.startsWith(`${localComputerName()} is full: 1 of 1 agent sessions are running on it, so nothing was started.`), refused.error.message);
   assert.equal(hostLog(logFile).filter((e) => e.type === "pty.spawn").length, spawnsBefore, "no pty.spawn reached the host");
   assert.ok(proc.trace().some((l) => l.event === "launch.host_full" && l.used === 1 && l.max === 1));
   assert.equal(proc.trace().some((l) => l.event === "launch.intent"), false, "no launch intent");

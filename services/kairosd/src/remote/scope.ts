@@ -64,6 +64,7 @@ function targetOf(type: string, body: Record<string, unknown>): Ref | null | "no
     case "terminal.resize":
     case "lease.acquire":
       return str(body["session_id"]) === null ? null : { kind: "session", id: body["session_id"] as string };
+    case "project.repositories": // KAI-327: New Task's worktree field reads one project's checkouts.
     case "task.create":
       // KAI-094 round 2: a device creates tasks only in a project it may see.
       return str(body["project_id"]) === null ? null : { kind: "project", id: body["project_id"] as string };
@@ -104,6 +105,16 @@ function targetOf(type: string, body: Record<string, unknown>): Ref | null | "no
       if (str(filter["project_id"]) !== null) return { kind: "project", id: filter["project_id"] as string };
       return null;
     }
+    // KAI-161: host-wide reports span every project, so project-scoped devices cannot call them.
+    case "report.schedules":
+    case "report.list":
+    case "report.get":
+    case "report.generate":
+    case "report.cancel":
+    case "report.mark_read":
+    case "report.schedule_set":
+    case "report.schedule_delete":
+      return null;
     default:
       if (CANVAS_KEYED.has(type)) {
         // A key alone makes kairosd search every task's canvases, so a scoped device names the task.
@@ -197,6 +208,8 @@ export class RemoteProjectScope implements RemoteScope {
   event(grant: RemoteGrant, type: string, body: object): boolean {
     const b = body as Record<string, unknown>;
     if (type === "event") return typeof b["type"] === "string" && !ADMIN_EVENT.test(b["type"]);
+    // KAI-306: a phone hears only about its own settings record.
+    if (type === "settings.device.changed") return b["device_id"] === grant.device_id;
     if (grant.project_scope === "all") return true;
     if (type === "session.state") {
       const id = str(b["session_id"]);

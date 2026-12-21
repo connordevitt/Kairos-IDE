@@ -186,18 +186,27 @@ export class CapacityMonitor {
 /** KAI-166: the PTY host's session slots (launch/slots.ts), or null when no host is attached. */
 export type SessionSlotsSource = () => Promise<{ used: number; max: number } | null>;
 
+/** KAI-191: the load of an SSH node (nodes/service.ts). It refuses a name it does not know and a node that does not answer. */
+export interface NodeCapacitySource { sample(node: unknown): Promise<CapacityReading> }
+
 /**
  * `capacity.get`. The monitor reads one CPU tick baseline at registration, so the first reading
  * spans the time since startup; it samples memory and swap only when a request arrives.
  * KAI-166: `session_slots` (the host's occupied slots and its cap) is read fresh on every request,
  * whatever max_age_ms says, and left out when no host is attached.
+ * KAI-191: with `node`, the reading is that SSH node's (nodes/load.ts). Its stream sets the pace, about
+ * two seconds, so max_age_ms does not apply, and session_slots, which are this Mac's, are left out.
  */
-export function registerCapacity(handlers: HandlerRegistry, liveAgents: () => number, make: (live: () => number) => CapacityMonitor = (live) => new CapacityMonitor({ liveAgents: live }), slots?: SessionSlotsSource): void {
+export function registerCapacity(handlers: HandlerRegistry, liveAgents: () => number, make: (live: () => number) => CapacityMonitor = (live) => new CapacityMonitor({ liveAgents: live }), slots?: SessionSlotsSource, nodes?: NodeCapacitySource): void {
   const monitor = make(liveAgents);
   handlers.register("capacity.get", async (_request, body) => {
     const maxAge = body["max_age_ms"];
     if (maxAge !== undefined && !(Number.isSafeInteger(maxAge) && (maxAge as number) >= 0 && (maxAge as number) <= 60_000)) {
       failWith(kspError("E_INVALID_ARGUMENT", "max_age_ms must be an integer from 0 to 60000"));
+    }
+    if (body["node"] !== undefined) {
+      if (nodes === undefined) return failWith(kspError("E_NODE_UNREACHABLE", "this kairosd has no cluster nodes"));
+      return await nodes.sample(body["node"]);
     }
     const [reading, sessionSlots] = await Promise.all([monitor.sample(typeof maxAge === "number" ? maxAge : undefined), slots === undefined ? null : slots().catch(() => null)]);
     return sessionSlots === null ? reading : { ...reading, session_slots: sessionSlots };

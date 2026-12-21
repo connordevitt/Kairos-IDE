@@ -8,11 +8,12 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import {
   antigravityAdapter, antigravityContextParts, antigravityResumedSessionId, antigravityTranscriptPath, antigravityUserText, CODEX_HOOK_CLIENT_SHA256, CODEX_HOOK_CLIENT_SOURCE,
-  isRefusal, isRejection, launchPromptText, loadManifest, resolveLaunch, statusPolicyFor, storedArgv,
+  isRefusal, isRejection, launchPromptText, loadManifest, resolveLaunch, reviewedVersions, selectEntry, statusPolicyFor, storedArgv,
 } from "@kairos/providers";
 import { recordObservation, startTracker, applyProcessTrigger, viewAt } from "@kairos/domain";
 
 const manifest = () => loadManifest().find((e) => e.provider === "antigravity");
+const manifest16 = () => selectEntry(loadManifest(), "antigravity", "1.6.0", "macos");
 const rt = "/Users/test/Library/Application Support/Kairos/runtimes/r1";
 const dirs = [{ path: "/", uid: 0, mode: 0o755 }];
 const client = {
@@ -26,14 +27,41 @@ const conversation = "512d7d63-e859-4442-a954-30b77cfd8f75";
 const settingsOf = (spec) => { const argv = storedArgv(spec); return JSON.parse(argv[argv.indexOf("--settings") + 1]); };
 const probe = (stdout, extra = {}) => antigravityAdapter.probe({ os: "macos", binary: req.binary, run: async () => ({ code: 0, stdout, stderr: "", timedOut: false, ...extra }) });
 
-test("Antigravity matches only the reviewed 1.5 binary", async () => {
-  assert.equal((await probe("1.5.30\n")).matched, true);
-  for (const out of ["1.5.29\n", "1.6.0\n", "agy 1.5.30\n", ""]) {
+test("Antigravity matches only the reviewed versions, and a refusal names them (KAI-305)", async () => {
+  for (const out of ["1.5.30\n", "1.5.32\n", "1.6.0\n"]) assert.equal((await probe(out)).matched, true, out);
+  assert.equal((await probe("1.5.30\n")).entry.reviewed.by_task, "KAI-218");
+  assert.equal((await probe("1.6.0\n")).entry.reviewed.by_task, "KAI-305");
+  for (const out of ["1.5.29\n", "1.6.1\n", "1.7.0\n", "agy 1.5.30\n", ""]) {
     const p = await probe(out);
     assert.equal(p.matched, false, out);
-    assert.equal(antigravityAdapter.launchSpec(req, p.entry).code, "E_LAUNCH_UNSUPPORTED");
+    const refused = antigravityAdapter.launchSpec({ ...req, runtime_version: p.version }, p.entry);
+    assert.equal(refused.code, "E_LAUNCH_UNSUPPORTED");
+    assert.equal(refused.reason, p.notice);
+    assert.equal(p.notice, `Kairos supports Antigravity CLI 1.5.30 to 1.6.0 on macOS; ${p.version === null ? "this binary's version could not be read" : `this one is ${p.version}`}.`);
   }
   assert.equal((await probe("1.5.30\n", { timedOut: true })).matched, false);
+});
+
+test("the supported versions come from the manifest ranges, adjoining ones joined", () => {
+  const of = (...ranges) => reviewedVersions(ranges.map((version_range) => ({ provider: "p", os: "macos", version_range })), "p", "macos");
+  assert.equal(of(">=1.6.0 <1.6.1", ">=1.5.30 <1.6.0"), "1.5.30 to 1.6.0");
+  assert.equal(of(">=1.5.30 <1.6.0"), "1.5.30 or later, before 1.6.0");
+  assert.equal(of(">=1.0.2 <1.0.3", ">=2.0.0 <2.0.2"), "1.0.2 and 2.0.0 to 2.0.1");
+  assert.equal(of("*"), "none");
+});
+
+test("1.6 launches and resumes stay one plain session whatever the user saved; 1.5, which refuses those settings, gets none (KAI-305)", () => {
+  const resume = { ...withContext, provider_session_id: conversation };
+  for (const spec of [antigravityAdapter.launchSpec(withContext, manifest16()), antigravityAdapter.resumeSpec(resume, manifest16())]) {
+    assert.equal(isRefusal(spec), false);
+    assert.equal(storedArgv(spec).filter((a) => a === "--no-server").length, 1);
+    assert.deepEqual([settingsOf(spec).sharedServer, settingsOf(spec).agentViewOnStart], ["off", false]);
+  }
+  for (const spec of [antigravityAdapter.launchSpec(withContext, manifest()), antigravityAdapter.resumeSpec(resume, manifest())]) {
+    assert.equal(storedArgv(spec).includes("--no-server"), false);
+    assert.equal("sharedServer" in settingsOf(spec) || "agentViewOnStart" in settingsOf(spec), false);
+  }
+  for (const flag of ["--server", "--no-server", "--hub", "--hub-port=1"]) assert.equal(antigravityAdapter.launchSpec({ ...req, argv: [flag] }, manifest16()).code, "E_FORBIDDEN_FLAG", flag);
 });
 
 test("a launch trusts the worktree and Kairos's folder for this run, passes context outside the worktree, and keeps a dash prompt whole", () => {

@@ -13,9 +13,11 @@
 // KAI-157: full-screen agent TUIs reflow too. Codex 0.165 and Kimi Code 2.9
 // draw on the alternate screen (?1049h / ?1047h), where Claude Code draws on
 // the normal one; the grid fallback showed them at the Mac's columns, shrunk
-// to the 5 px floor. The alternate screen has no scrollback, so the layer shows
-// that one screen re-wrapped, with runs of blank rows (the padding between a
-// transcript and a bottom-docked input box) cut to one.
+// to the 5 px floor. The layer re-wraps that screen, with runs of blank rows (the
+// padding between a transcript and a bottom-docked input box) cut to one.
+//
+// KAI-158: the alternate screen has no scrollback, so terminal-alt-history.ts keeps the
+// rows that scroll off it and drops the scrollbar a CLI draws in its last column.
 //
 // Rows become logical lines before rendering (joinRows):
 // - Rows xterm itself wrapped (isWrapped) always join.
@@ -26,6 +28,8 @@
 //   scrolls sideways (the .art class), so a panel or input box drawn at the
 //   Mac's width does not turn into stacks of broken rules.
 import { remoteHost } from "@kairos/domain/host";
+
+import { AltHistory, withoutScrollbar } from "./terminal-alt-history.js";
 
 /** The parts of an xterm IBufferCell this reads (@xterm/xterm 6). */
 export type CellLike = {
@@ -58,6 +62,8 @@ export type BufferLike = {
 export type TerminalLike = {
   readonly cols: number;
   readonly buffer: { readonly active: BufferLike };
+  /** xterm's modes; synchronizedOutputMode is on while a program is in the middle of drawing a frame (?2026h). */
+  readonly modes?: { readonly synchronizedOutputMode: boolean };
 };
 
 /** A styled piece of one row: its text and the CSS for it ("" for the terminal's defaults). */
@@ -189,11 +195,12 @@ const DIFF_START = /^(?:@@|\+\+\+ |--- |diff --git |[+-]\S)/u;
 /** A numbered code or diff line as Claude Code shows edits: "  12 +  code", "  13    code". */
 const NUMBERED_CODE = /^\s*\d+ (?:[+-] | {2})/u;
 
-/** Where continuation text of a row starts: its indent plus any list or tool marker. */
+/** Where continuation text of a row starts: its indent plus any list or tool marker, and a number after it ("• 1. "). */
 export function continuationIndent(text: string): number {
   const lead = text.length - text.replace(/^ +/u, "").length;
-  const marker = MARKER.exec(text.slice(lead));
-  return lead + (marker === null ? 0 : [...marker[0]].length);
+  const marker = MARKER.exec(text.slice(lead))?.[0] ?? "";
+  const number = /^\d/u.test(marker) ? "" : /^\d{1,3}[.)][ \u00a0]+/u.exec(text.slice(lead + marker.length))?.[0] ?? "";
+  return lead + [...marker].length + (marker === "" ? 0 : number.length);
 }
 
 function firstWordLength(text: string): number {
@@ -214,7 +221,10 @@ export function isArt(text: string): boolean {
  */
 const WORD_BREAK = /[\p{L}\p{N}_.)\]][-/]$/u;
 
-type Open = { line: LogicalLine; lead: number; contIndent: number; numbered: boolean; toolOutput: boolean; last: Row };
+/** A time set against the right edge, apart from the text: "fix the build      16:24". */
+const RIGHT_TIME = /\S {2,}\d{1,2}:\d{2}$/u;
+
+type Open = { line: LogicalLine; lead: number; contIndent: number; listItem: boolean; toolOutput: boolean; last: Row };
 
 /**
  * Whether hard row `next` continues the logical line whose last row is
@@ -222,32 +232,39 @@ type Open = { line: LogicalLine; lead: number; contIndent: number; numbered: boo
  * - N reaches far enough right that N+1's first word would not have fit:
  *   trimmed width >= cols - (first word of N+1) - 1, where tool output (⎿)
  *   counts cols less its indent, the right margin Claude Code gives that box;
- * - N+1 is not blank and starts at the line's continuation indent (or, after
- *   a number marker, at the number's own indent, as Claude Code wraps a bold "1." paragraph);
+ * - N+1 is not blank and starts at the line's continuation indent, or, after a number or "•",
+ *   between it and the marker's own: Claude Code wraps a bold "1." paragraph at the marker, as
+ *   Antigravity does every list item, whose rows it also ends that much short of the edge, and
+ *   Codex wraps "10." where it wraps "1." (KAI-158);
  * - neither row is box-drawing, table, or rule art, or a numbered code line;
- * - N does not end in an ellipsis (a TUI's truncation, KAI-157);
+ * - N does not end in an ellipsis (a TUI's truncation, KAI-157) or a time at the right edge;
  * - N+1 does not start a list item, prompt, status line, heading, or diff line.
  */
-export function continues(open: { last: Row; lead: number; contIndent: number; numbered: boolean; toolOutput?: boolean }, next: Row, cols: number): boolean {
+export function continues(open: { last: Row; lead: number; contIndent: number; listItem: boolean; toolOutput?: boolean }, next: Row, cols: number): boolean {
   const prev = open.last;
   if (prev.width === 0 || next.width === 0) return false;
   if (isArt(prev.text) || isArt(next.text)) return false;
   if (NUMBERED_CODE.test(prev.text) || NUMBERED_CODE.test(next.text)) return false;
   // A row the TUI cut short with an ellipsis (Codex's footer, a long prompt) was truncated, not wrapped.
   if (prev.text.endsWith("…")) return false;
-  if (next.lead !== open.contIndent && !(open.numbered && next.lead === open.lead)) return false;
+  // Copilot sets a prompt's time at the right edge of its first row: joined, it would stand in mid-sentence.
+  if (RIGHT_TIME.test(prev.text)) return false;
+  // How far left of the item's own text its next row starts (0 for anything but a list item).
+  const back = open.contIndent - next.lead;
+  if (back !== 0 && !(open.listItem && back > 0 && next.lead >= open.lead)) return false;
   const body = next.text.slice(next.lead);
   if (MARKER.test(body) || HEADING.test(body) || DIFF_START.test(body)) return false;
   // Claude Code's tool output (⎿) box ends as far from the right edge as its text is indented.
-  const right = open.toolOutput === true ? cols - open.contIndent : cols;
+  const right = open.toolOutput === true ? cols - open.contIndent : cols - back;
   return prev.width >= right - firstWordLength(body) - 1;
 }
 
 /**
  * Joins buffer rows into logical lines at `cols` columns. `first` is the
  * buffer index of rows[0]; each line records the index of its first row.
+ * `right` is the column the program wraps its own text at, when that is less than `cols`.
  */
-export function joinRows(rows: readonly Row[], cols: number, first = 0): LogicalLine[] {
+export function joinRows(rows: readonly Row[], cols: number, first = 0, right = cols): LogicalLine[] {
   const lines: LogicalLine[] = [];
   let open: Open | null = null;
   let inDiff = false;
@@ -256,7 +273,7 @@ export function joinRows(rows: readonly Row[], cols: number, first = 0): Logical
     const line: LogicalLine = { runs: row.runs.map((r) => ({ ...r })), text: row.text, indent: contIndent, row: first + index, art: isArt(row.text) };
     lines.push(line);
     const body = row.text.slice(row.lead);
-    open = { line, lead: row.lead, contIndent, numbered: /^\d/u.test(body) && contIndent > row.lead, toolOutput: body.startsWith("⎿"), last: row };
+    open = { line, lead: row.lead, contIndent, listItem: /^[\d•]/u.test(body) && contIndent > row.lead, toolOutput: body.startsWith("⎿"), last: row };
   };
   const append = (line: LogicalLine, runs: readonly Run[], text: string) => {
     for (const run of runs) {
@@ -283,7 +300,7 @@ export function joinRows(rows: readonly Row[], cols: number, first = 0): Logical
       current.last = row;
       return;
     }
-    if (current !== null && !inDiff && continues(current, row, cols)) {
+    if (current !== null && !inDiff && continues(current, row, right)) {
       // Drop the continuation's indent. Prose wraps at a space the TUI removed,
       // so a space goes back; Claude Code's tool output (⎿) breaks mid-word
       // when a row is full, and a break after a hyphen or slash (WORD_BREAK)
@@ -365,6 +382,7 @@ export type ReflowHost = {
   readonly clientHeight: number;
   hidden: boolean;
   readonly firstChild: ChildNode | null;
+  readonly classList: Pick<DOMTokenList, "add" | "remove">;
   appendChild<T extends Node>(node: T): T;
   insertBefore<T extends Node>(node: T, ref: Node | null): T;
   addEventListener(type: string, listener: () => void, options?: AddEventListenerOptions): void;
@@ -382,7 +400,9 @@ function lineKey(line: LogicalLine): string {
  * KAI-176: the agent's own input row. Claude Code, Codex and Kimi park the terminal cursor
  * in their prompt (Claude Code "❯ ", Codex "› ", Kimi "│ > " inside a box), so the input row
  * is the cursor's row when it starts with a prompt marker and the cursor sits after it.
- * `draft` is what the row holds after the marker: text typed on the Mac, not yet sent.
+ * `draft` is what the row holds after the marker: text typed on the Mac, not yet sent. An empty
+ * prompt's own hint (Codex "Ask Codex to do anything", Antigravity's mode line) is not a draft: it
+ * is dim or gray, and the cursor sits before it (KAI-158).
  */
 export const INPUT_MARKER = /^(\s*[│┃|]?\s*)([❯›>])(?=\s|$)/u;
 
@@ -393,12 +413,36 @@ export function findInputRow(buffer: BufferLike): { row: number; draft: string }
   if (match === null) return null;
   const markerEnd = match[0].length;
   if (!(buffer.cursorX >= markerEnd)) return null;
-  const draft = text.slice(markerEnd).replace(/[│┃|]\s*$/u, "").trim();
+  const rest = text.slice(markerEnd).replace(/[│┃|]\s*$/u, "").trimEnd();
+  const draft = rest.trim();
+  if (draft !== "" && buffer.cursorX <= markerEnd + 1 && isHint(buffer, row, markerEnd + rest.length - 1)) return { row, draft: "" };
   return { row, draft };
 }
 
+/** Whether a cell is drawn as a prompt's hint is: dim, or in a color. Typed text has the terminal's own color. */
+function isHint(buffer: BufferLike, row: number, x: number): boolean {
+  const cell = buffer.getLine(row)?.getCell(x);
+  return cell !== undefined && (cell.isDim() !== 0 || cell.isFgPalette() || cell.isFgRGB());
+}
+
+/** Columns a full-screen agent keeps free at the right edge, for its scrollbar. */
+const ALT_MARGIN = 2;
+
+/** The rows the layer draws from: the normal buffer as it is, or the alternate screen with the rows that scrolled off it. */
+type Source = {
+  length: number;
+  row(y: number): Row;
+  wrapped(y: number): boolean;
+  blank(y: number): boolean;
+  /** The cursor's row among these, and the agent's input row. */
+  cursor: number;
+  input: { row: number; draft: string } | null;
+};
+/** One whole frame of the alternate screen; rows count from its top. */
+type Frame = { rows: Row[]; cursor: number; input: { row: number; draft: string } | null };
+
 /**
- * Renders the terminal's normal buffer as wrapped text in `host` (a scroll
+ * Renders the terminal's active buffer as wrapped text in `host` (a scroll
  * box). The font size is the setting's and nothing else changes it: not the
  * Mac's columns, not scrolling, not new output.
  */
@@ -415,6 +459,8 @@ export class ReflowLayer {
   /** The first buffer row rendered while scrolled up; null while following. */
   private from: number | null = null;
   private start = 0;
+  /** Rows from the first rendered one to the end. */
+  private drawn = 0;
   private byKey = new Map<string, HTMLElement[]>();
   private cell: CellLike | null = null;
   private palette: ReflowPalette;
@@ -422,6 +468,11 @@ export class ReflowLayer {
   private readonly onLayout: () => void;
   private inputAt: { el: HTMLElement; draft: string } | null = null;
   private inputHeight = 0;
+  /** KAI-158: what scrolled off the alternate screen. */
+  readonly history = new AltHistory();
+  private shown: Frame | null = null;
+  private held = false;
+  private topEl: HTMLElement | null = null;
 
   constructor(o: {
     host: ReflowHost; terminal: TerminalLike; fontSize: number; palette?: ReflowPalette;
@@ -456,10 +507,74 @@ export class ReflowLayer {
   setPalette(palette: ReflowPalette): void {
     if (palette === this.palette) return;
     this.palette = palette;
+    this.history.clear(); // Its rows are drawn in the old colors.
+    this.shown = null;
     if (this.active) this.render();
   }
 
-  /** Shown or not; a hidden layer reads nothing. */
+  /** Shown above the first row, and only there: the control that loads earlier output. */
+  setTop(el: HTMLElement | null): void {
+    if (el === this.topEl) return;
+    this.topEl?.remove();
+    this.topEl = el;
+    if (this.active) this.render();
+  }
+
+  /**
+   * A whole frame is on the alternate screen: the layer shows it, and keeps the rows it scrolled off.
+   * Returns the rows it scrolled by (AltHistory.update), or 0 on the normal screen.
+   */
+  capture(): number | null {
+    const buffer = this.terminal.buffer.active;
+    if (this.disposed || buffer.type !== "alternate") return 0;
+    const cols = this.terminal.cols, rows: Row[] = [];
+    const cell = (this.cell ??= buffer.getNullCell());
+    for (let y = buffer.baseY; y < buffer.length; y += 1) {
+      const line = buffer.getLine(y);
+      rows.push(line === undefined ? rowFromText("") : readRow(line, cols, cell, this.palette));
+    }
+    const screen = withoutScrollbar(rows, cols);
+    const input = this.findInput ? findInputRow(buffer) : null;
+    this.shown = { rows: screen, cursor: buffer.cursorY, input: input === null ? null : { ...input, row: input.row - buffer.baseY } };
+    return this.history.update(screen, cols);
+  }
+
+  /** While held, the text stays as it is: the agent's view is being scrolled to read earlier output. */
+  hold(held: boolean): void {
+    if (held === this.held) return;
+    this.held = held;
+    if (held || !this.active) return;
+    const before = this.host.scrollHeight, rows = this.drawn;
+    this.from = this.pinned ? null : Math.max(0, this.source(this.terminal.buffer.active).length - rows - REFLOW_STEP);
+    this.render();
+    // The rows read before stay where they were on the phone; the earlier ones are above them.
+    if (!this.pinned) this.host.scrollTop += this.host.scrollHeight - before;
+  }
+
+  private source(buffer: BufferLike): Source {
+    if (buffer.type === "alternate") {
+      // Between a frame's start and its end the screen is half drawn: the last whole one shows.
+      if (this.shown === null || this.terminal.modes?.synchronizedOutputMode !== true) this.capture();
+      const { rows: screen, cursor, input } = this.shown!;
+      const { rows, screenRow } = this.history.compose(screen);
+      return {
+        length: rows.length, row: (y) => rows[y]!, wrapped: (y) => rows[y]?.wrapped === true, blank: (y) => rows[y]?.width === 0,
+        cursor: screenRow(cursor), input: input === null ? null : { ...input, row: screenRow(input.row) },
+      };
+    }
+    this.shown = null;
+    const cols = this.terminal.cols;
+    const cell = (this.cell ??= buffer.getNullCell());
+    return {
+      length: buffer.length,
+      row: (y) => { const line = buffer.getLine(y); return line === undefined ? rowFromText("") : readRow(line, cols, cell, this.palette); },
+      wrapped: (y) => buffer.getLine(y)?.isWrapped === true,
+      blank: (y) => (buffer.getLine(y)?.translateToString(true) ?? "") === "",
+      cursor: buffer.baseY + buffer.cursorY, input: this.findInput ? findInputRow(buffer) : null,
+    };
+  }
+
+  /** Shown or not; a hidden layer draws nothing. */
   setActive(active: boolean): void {
     if (this.disposed || active === this.active) return;
     this.active = active;
@@ -512,33 +627,40 @@ export class ReflowLayer {
   }
 
   render(): void {
-    if (!this.active || this.disposed) return;
+    if (!this.active || this.disposed || this.held) return;
     const buffer = this.terminal.buffer.active;
     const alternate = buffer.type === "alternate";
     const cols = this.terminal.cols;
-    const end = this.contentEnd(buffer);
-    let start = this.from ?? Math.max(0, end - REFLOW_ROWS);
+    const source = this.source(buffer);
+    // One past the last row worth showing: the cursor row or the last non-blank row, whichever is lower.
+    let end = source.length;
+    while (end - 1 > source.cursor && source.blank(end - 1)) end -= 1;
+    let start = Math.min(this.from ?? Infinity, Math.max(0, end - REFLOW_ROWS));
     // Start at the first row of a soft-wrapped line, so it is not cut in two.
-    while (start > 0 && buffer.getLine(start)?.isWrapped === true) start -= 1;
+    while (start > 0 && source.wrapped(start)) start -= 1;
     this.start = start;
-    this.cell ??= buffer.getNullCell();
+    this.drawn = source.length - start;
     const rows: Row[] = [];
     const firsts: number[] = [];
     for (let y = start; y < end; y += 1) {
-      const line = buffer.getLine(y);
-      const row = line === undefined ? rowFromText("") : readRow(line, cols, this.cell, this.palette);
+      const row = source.row(y);
       // A full-screen TUI pads the space between its transcript and its input box with blank rows.
       if (alternate && row.width === 0 && rows.length > 0 && rows[rows.length - 1]?.width === 0) continue;
       rows.push(row);
       firsts.push(y);
     }
-    const lines = joinRows(rows, cols, 0);
+    const lines = joinRows(rows, cols, 0, alternate ? cols - ALT_MARGIN : cols);
     for (const line of lines) line.row = firsts[line.row] ?? line.row;
+    if (alternate) this.host.classList.add("docked"); else this.host.classList.remove("docked");
+    if (this.topEl !== null) {
+      if (start > 0) this.topEl.remove();
+      else if (this.host.firstChild !== this.topEl) this.host.insertBefore(this.topEl, this.host.firstChild);
+    }
     const elements = this.reconcile(lines);
     let input: { el: HTMLElement; draft: string } | null = null;
-    const found = this.findInput ? findInputRow(buffer) : null;
+    const found = source.input;
     if (found !== null && found.row >= start && found.row < end) {
-      // The rendered line holding that buffer row: the last line starting at or before it.
+      // The rendered line holding that row: the last line starting at or before it.
       let at = -1;
       for (let i = 0; i < lines.length; i += 1) if ((lines[i]?.row ?? Infinity) <= found.row) at = i;
       const el = at >= 0 ? elements[at] : undefined;
@@ -554,14 +676,6 @@ export class ReflowLayer {
     this.host.removeEventListener("scroll", this.onScroll);
     this.host.removeEventListener("touchmove", this.onGesture);
     this.host.removeEventListener("wheel", this.onGesture);
-  }
-
-  /** One past the last row worth showing: the cursor row or the last non-blank row, whichever is lower. */
-  private contentEnd(buffer: BufferLike): number {
-    const cursor = buffer.baseY + buffer.cursorY;
-    let last = buffer.length - 1;
-    while (last > cursor && (buffer.getLine(last)?.translateToString(true) ?? "") === "") last -= 1;
-    return Math.min(buffer.length, last + 1);
   }
 
   /**
@@ -583,6 +697,7 @@ export class ReflowLayer {
     }
     for (const pool of this.byKey.values()) for (const el of pool) el.remove();
     let ref: ChildNode | null = this.host.firstChild;
+    if (ref !== null && ref === this.topEl) ref = ref.nextSibling;
     for (const el of elements) {
       if (el === ref) ref = ref.nextSibling;
       else this.host.insertBefore(el, ref);

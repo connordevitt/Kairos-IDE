@@ -221,16 +221,31 @@ test("project_id in place of cwd places from the project's one repository checko
   assert.equal(joined.task_id, r.task_id);
 });
 
-test("project_id refuses a project with no repository or several, and a body with neither cwd nor project_id", async () => {
+test("project_id refuses a project with several repositories, and a body with neither cwd nor project_id", async () => {
   const count = await taskCount();
-  const empty = (await store.run("project.create", { name: "Empty" })).project_id;
-  await assert.rejects(service.handle({ command_id: uuidv7(Date.now()), project_id: empty, prompt: "x" }, "desktop"), (e) => e.error?.code === "E_INVALID_ARGUMENT" && /no repository/.test(e.error.message));
   const twin = makeRepo(tmp.dir, "alpha-two").primary;
   await register(alpha, twin);
   await assert.rejects(service.handle({ command_id: uuidv7(Date.now()), project_id: alpha, prompt: "x" }, "desktop"), (e) => e.error?.code === "E_INVALID_ARGUMENT" && /several repositories/.test(e.error.message));
   await assert.rejects(service.handle({ command_id: uuidv7(Date.now()), prompt: "x" }, "desktop"), (e) => e.error?.code === "E_INVALID_ARGUMENT" && e.error.details?.field === "cwd");
   await assert.rejects(service.handle({ command_id: uuidv7(Date.now()), project_id: "Alpha", prompt: "x" }, "desktop"), (e) => e.error?.details?.field === "project_id");
   assert.equal(await taskCount(), count, "a refused placement creates nothing");
+});
+
+// KAI-327: no repository is needed; the agent works in the project's folder, which only a launch makes.
+test("KAI-327: project_id places a project without a repository, or with only a scratch one, from its folder", async () => {
+  for (const scratchRepository of [false, true]) {
+    const notes = (await store.run("project.create", { name: scratchRepository ? "Diary" : "Notes" })).project_id;
+    if (scratchRepository) {
+      mkdirSync(join(tmp.dir, "support", "scratch-workspaces"), { recursive: true });
+      await register(notes, makeRepo(join(tmp.dir, "support", "scratch-workspaces"), notes).primary);
+    }
+    const { placement: r } = await service.handle({ command_id: uuidv7(Date.now()), project_id: notes, prompt: "Outline the essay" }, "desktop");
+    assert.equal(r.status, "placed", r.message);
+    assert.equal(r.project_id, notes);
+    assert.equal(r.task_created, true);
+    assert.equal(r.repository_id, null);
+    assert.ok(r.cwd.endsWith(join("projects", notes, "workspace")), r.cwd);
+  }
 });
 
 // KAI-182: a project's scratch repository (KAI-099) only stands in; a real checkout beside it is the one.
@@ -248,7 +263,7 @@ test("KAI-182: project_id places from the real checkout when a scratch repositor
 });
 
 // KAI-099 review fixes. Each case fails on the code before the fix (noted per test).
-test("I3: a project-named placement stays in that project; a task or checkout of another project blocks and names both", async () => {
+test("I3: a project-named placement stays in that project; a task of another project blocks and names both, a shared checkout does not", async () => {
   const eta = (await store.run("project.create", { name: "Eta" })).project_id;
   const zeta = (await store.run("project.create", { name: "Zeta" })).project_id;
   const etaRepo = makeRepo(tmp.dir, "eta").primary;
@@ -264,12 +279,54 @@ test("I3: a project-named placement stays in that project; a task or checkout of
   assert.equal(`${named.status}/${named.reason}`, "blocked-conflict/conflicting");
   assert.equal(named.project_id, eta);
   assert.match(named.message, /Eta/); assert.match(named.message, /Zeta/);
-  // Before: ambiguous with no project and a message naming neither.
-  const loose = (await service.handle({ command_id: uuidv7(Date.now()), project_id: eta, prompt: "New Eta work" }, "desktop")).placement;
-  assert.equal(`${loose.status}/${loose.reason}`, "blocked-conflict/ambiguous");
-  assert.equal(loose.project_id, eta);
-  assert.match(loose.message, /Eta/); assert.match(loose.message, /Zeta/);
   assert.equal(await taskCount(), count, "a blocked project-scoped placement creates nothing");
+  // KAI-323: Zeta shares the checkout's origin, but Eta is selected, so the launch is Eta's. Before: ambiguous.
+  const own = (await service.handle({ command_id: uuidv7(Date.now()), project_id: eta, prompt: "New Eta work" }, "desktop")).placement;
+  assert.equal(`${own.status}/${own.reason}`, "placed/created-task");
+  assert.equal(own.project_id, eta);
+  assert.equal(own.repository_path, realpathSync(etaRepo));
+  assert.deepEqual(own.candidates, []);
+  // With no project selected, the same checkout is still refused and creates nothing.
+  const loose = await resolve(etaRepo, "Whose work is this?");
+  assert.equal(`${loose.status}/${loose.reason}`, "blocked-conflict/ambiguous");
+  assert.deepEqual(loose.candidates, [eta, zeta].sort());
+  assert.equal(await taskCount(), count + 1);
+});
+
+// KAI-323: the live shape, where other projects are registered to the very same repository row.
+test("KAI-323: a selected project wins a repository row several projects share; task matching stays inside it", async () => {
+  const main = (await store.run("project.create", { name: "Theta" })).project_id;
+  const left = (await store.run("project.create", { name: "Leftover one" })).project_id;
+  const over = (await store.run("project.create", { name: "Leftover two" })).project_id;
+  const path = makeRepo(tmp.dir, "theta").primary;
+  const row = await register(main, path);
+  assert.equal(await register(left, path), row);
+  assert.equal(await register(over, path), row);
+  const mine = await store.run("task.create", { project_id: main, title: "Theta login redirect" });
+  const theirs = await store.run("task.create", { project_id: left, title: "Leftover login redirect" });
+  const scopes = [];
+  const choose = (task_id) => createPlacementService(store.storage, {
+    support: join(tmp.dir, "support"), gitPath: "/usr/bin/git", env: process.env,
+    matcher: { match: async (_id, _prompt, scope) => { scopes.push(scope); return { task_id, join: true }; } },
+  });
+  const body = (extra = {}) => ({ command_id: uuidv7(Date.now()), project_id: main, prompt: "Fix the login redirect", ...extra });
+  for (const extra of [{}, { cwd: path }]) {
+    const placed = (await service.handle(body(extra), "desktop")).placement;
+    assert.equal(`${placed.status}/${placed.reason}`, "placed/created-task");
+    assert.equal(placed.project_id, main);
+    assert.equal(placed.repository_id, row);
+  }
+  const count = await taskCount();
+  const joined = (await choose(mine.task_id).handle(body(), "desktop")).placement;
+  assert.equal(`${joined.status}/${joined.reason}`, "placed/matched-task");
+  assert.equal(joined.task_id, mine.task_id);
+  assert.equal(await taskCount(), count, "a matched launch creates no task");
+  assert.equal(scopes[0].project_id, main);
+  assert.ok(scopes[0].tasks.some((t) => t.task_id === mine.task_id) && !scopes[0].tasks.some((t) => t.task_id === theirs.task_id), "the matcher sees only the selected project's tasks");
+  // Even a matcher that names another project's task cannot move the launch there.
+  const kept = (await choose(theirs.task_id).handle(body(), "desktop")).placement;
+  assert.equal(`${kept.status}/${kept.reason}`, "placed/created-task");
+  assert.equal(kept.project_id, main);
 });
 
 test("P1: a prompt naming a closed task creates a new task; an explicit task_id still finds it", async () => {

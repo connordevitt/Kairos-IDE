@@ -77,6 +77,17 @@ export interface SettingsContext {
   updates?: UpdatesStore;
   /** KAI-193: opens M12's Remote access (phone pairing) from Settings › Devices. */
   openRemote?(): void;
+  /**
+   * KAI-306: the other computer whose settings these are, by name; absent for this one. `settings` and
+   * `change` are then that computer's, and what only its own app or files hold is named, not shown.
+   */
+  otherDevice?: string;
+  /** KAI-161: true when rendered inside the phone Settings screen. */
+  mobile?: boolean;
+  /** KAI-161: false when a paired phone lacks Operate access (daemon writes are read-only). */
+  canWrite?: boolean;
+  /** KAI-161: why Mac settings are read-only on this phone, if they are. */
+  readOnlyReason?: string | null;
 }
 
 /**

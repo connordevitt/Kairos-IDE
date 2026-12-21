@@ -1,0 +1,29 @@
+{
+  "type": "vault.delete",
+  "direction": "response",
+  "body": {
+    "status": {
+      "project_id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708195",
+      "protection": "standard",
+      "locked": false,
+      "unlocked_until": null,
+      "auto_lock_minutes": 30,
+      "entry_count": 1,
+      "secret_count": 1,
+      "env_count": 0,
+      "system_password_supported": true,
+      "pending_requests": [
+        {
+          "request_id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708196",
+          "key": "SERVICE_API_KEY",
+          "kind": "secret",
+          "reason": "Needed for integration tests",
+          "agent_id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708197",
+          "task_key": "KAI-298",
+          "requested_at": "2026-12-17T18:00:00.000Z"
+        }
+      ]
+    },
+    "deleted": true
+  }
+}

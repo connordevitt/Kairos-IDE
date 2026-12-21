@@ -46,22 +46,19 @@ impl Log {
         line.push('\n');
         let Ok(mut guard) = self.inner.lock() else { return };
         let (file, size) = &mut *guard;
-        match file {
-            None => {
-                let _ = std::io::stderr().write_all(line.as_bytes());
+        if file.is_none() {
+            let _ = std::io::stderr().write_all(line.as_bytes());
+        } else {
+            if *size + line.len() as u64 > ROTATE_BYTES
+                && let Some(rotated) = self.rotate()
+            {
+                *file = Some(rotated);
+                *size = 0;
             }
-            Some(_) => {
-                if *size + line.len() as u64 > ROTATE_BYTES {
-                    if let Some(rotated) = self.rotate() {
-                        *file = Some(rotated);
-                        *size = 0;
-                    }
-                }
-                if let Some(f) = file {
-                    if f.write_all(line.as_bytes()).is_ok() {
-                        *size += line.len() as u64;
-                    }
-                }
+            if let Some(f) = file
+                && f.write_all(line.as_bytes()).is_ok()
+            {
+                *size += line.len() as u64;
             }
         }
     }

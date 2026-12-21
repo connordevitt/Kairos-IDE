@@ -33,7 +33,7 @@ pub struct Raised {
 fn read() -> Result<libc::rlimit, i32> {
     let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
     // SAFETY: `limit` is a valid out pointer for the call.
-    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } == 0 {
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) } == 0 {
         Ok(limit)
     } else {
         Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(0))
@@ -43,13 +43,13 @@ fn read() -> Result<libc::rlimit, i32> {
 /// Raises this process's soft open-file limit to `target`. Err carries the errno.
 pub fn raise() -> Result<Raised, i32> {
     let limit = read()?;
-    let (soft, hard) = (limit.rlim_cur as u64, limit.rlim_max as u64);
+    let (soft, hard) = (limit.rlim_cur, limit.rlim_max);
     let Some(want) = target(soft, hard) else {
         return Ok(Raised { before: soft, after: soft, hard });
     };
     let next = libc::rlimit { rlim_cur: want as libc::rlim_t, rlim_max: limit.rlim_max };
     // SAFETY: `next` is a valid rlimit; lowering nothing, raising the soft limit within the hard one.
-    if unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &next) } != 0 {
+    if unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &raw const next) } != 0 {
         return Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(0));
     }
     ORIGINAL_SOFT.store(soft, Ordering::SeqCst);
@@ -71,11 +71,11 @@ pub fn restore_in_child(soft: u64) -> libc::c_int {
     let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
     // SAFETY: `limit` is a valid out pointer, then a valid rlimit with the soft limit lowered.
     unsafe {
-        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) != 0 {
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) != 0 {
             return -1;
         }
         limit.rlim_cur = (soft as libc::rlim_t).min(limit.rlim_max);
-        libc::setrlimit(libc::RLIMIT_NOFILE, &limit)
+        libc::setrlimit(libc::RLIMIT_NOFILE, &raw const limit)
     }
 }
 

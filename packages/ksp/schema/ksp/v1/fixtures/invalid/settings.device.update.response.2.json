@@ -1,0 +1,29 @@
+{
+  "type": "settings.device.update",
+  "direction": "response",
+  "body": {
+    "device_id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708194",
+    "connected": false,
+    "reported_at": "2026-12-18T12:00:00.000Z",
+    "values": {
+      "terminal.line_breaks": "wrap",
+      "terminal.text_size": 13,
+      "terminal.gpu": true,
+      "appearance.separate": false
+    },
+    "pending": [],
+    "revision": -1,
+    "receipt": {
+      "command_id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708196",
+      "type": "attention.set",
+      "input_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "committed_at": "2026-11-27T05:00:00.000Z",
+      "replayed": false
+    }
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/revision",
+    "keyword": "minimum"
+  }
+}

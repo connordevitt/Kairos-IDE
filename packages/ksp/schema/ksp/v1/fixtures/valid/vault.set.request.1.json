@@ -1,0 +1,12 @@
+{
+  "type": "vault.set",
+  "direction": "request",
+  "body": {
+    "command_id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708198",
+    "project_id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f708195",
+    "key": "SERVICE_API_KEY",
+    "value": "demo-placeholder-value",
+    "kind": "secret",
+    "description": "Test key"
+  }
+}

@@ -20,39 +20,23 @@ const view = (support: string) => {
 };
 
 /**
- * KAI-159 (the maintainer, 2026-12-07): the one setting a paired device may change (settings.update,
- * remote operate). Every other key, known or not, answers E_ACCESS_LEVEL from a device.
+ * KAI-161 (the maintainer, 2026-12-17): paired devices with operate access may change any known
+ * CoreSettings key (observe and respond devices are refused by KSP's remote_access check with
+ * E_ACCESS_LEVEL). Paired devices at observe and up read all CoreSettings.
  */
-export const REMOTE_WRITABLE_SETTINGS: readonly string[] = ["sessions.resume_after_restart"];
+export const REMOTE_WRITABLE_SETTINGS: readonly string[] = SETTING_KEYS;
+export const REMOTE_READABLE_SETTINGS: readonly string[] = SETTING_KEYS;
 
-/**
- * What a paired device reads (settings.get, remote observe): the keys CoreSettings requires (so
- * the answer stays schema-valid) plus the ones it may change. Notification addresses, mail
- * server, permissions, QChat, and the rest stay on the Mac.
- */
-export const REMOTE_READABLE_SETTINGS: readonly string[] = [
-  "capture.enabled", "capture.store_user_prompts", "placement.enabled", "activity.enabled",
-  "placement.provider", "placement.model", "placement.effort", "extraction.provider", "extraction.model", "extraction.effort",
-  ...REMOTE_WRITABLE_SETTINGS,
-];
-
-const remoteView = (support: string) => {
-  const { settings, malformed } = view(support);
-  const narrowed = Object.fromEntries(Object.entries(settings).filter(([key]) => REMOTE_READABLE_SETTINGS.includes(key)));
-  return { settings: narrowed, malformed };
-};
-
-export function registerCoreAgents(handlers: HandlerRegistry, support: string, agents: () => Promise<CoreAgents>): void {
-  handlers.register("settings.get", async (request) => (request.role === "remote" ? remoteView(support) : view(support)));
+export function registerCoreAgents(
+  handlers: HandlerRegistry,
+  support: string,
+  agents: () => Promise<CoreAgents>,
+  onChanged?: (body: { settings: ReturnType<typeof readCoreSettings> extends infer T ? Omit<T, "malformed"> : never; malformed: boolean }) => void,
+): void {
+  handlers.register("settings.get", async () => view(support));
   handlers.register("settings.update", async (request, body) => {
     if (request.readonly) return failWith(kspError("E_PROTOCOL_MAJOR", "settings.update requires a compatible writable connection"));
     const raw = body["changes"];
-    // The KSP server already required operate for a device (messages.json remote_access); a device
-    // also changes nothing but REMOTE_WRITABLE_SETTINGS, checked before unknown keys are dropped.
-    if (request.role === "remote" && typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
-      const refused = Object.keys(raw).filter((key) => !REMOTE_WRITABLE_SETTINGS.includes(key));
-      if (refused.length > 0) return failWith(kspError("E_ACCESS_LEVEL", `a paired device may change only ${REMOTE_WRITABLE_SETTINGS.join(", ")}; refused: ${refused.join(", ")}`));
-    }
     // M4-C12: unknown fields are ignored at every depth, so a key this build does not know is dropped.
     const changes = typeof raw === "object" && raw !== null && !Array.isArray(raw)
       ? Object.fromEntries(Object.entries(raw).filter(([key]) => (SETTING_KEYS as string[]).includes(key)))
@@ -63,7 +47,9 @@ export function registerCoreAgents(handlers: HandlerRegistry, support: string, a
     try {
       updateCoreSettings(support, changes);
     } catch (error) { return mapped(error); }
-    return request.role === "remote" ? remoteView(support) : view(support);
+    const next = view(support);
+    try { onChanged?.(next); } catch { /* Broadcast failures never fail the saved write. */ }
+    return next;
   });
   handlers.register("prompt.record", async (request, body) => {
     if (request.readonly) return failWith(kspError("E_PROTOCOL_MAJOR", "prompt.record requires a compatible writable connection"));

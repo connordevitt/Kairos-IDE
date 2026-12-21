@@ -385,10 +385,12 @@ function mergeRow(tx: Tx, capture: SyncCapture, spec: CaptureSpec, m: Merge, key
   if (current === undefined) {
     const row: Row = owned ? { host_id: m.origin, id: m.rowId, ...winners } : { ...Object.fromEntries(spec.primaryKey.map((k, i) => [k, pk[i]])), ...winners };
     if (owned && spec.primaryKey.length > 1) {
-      // Composite owned keys (project_repositories): the mirror keeps the key columns it has.
+      // Composite owned keys (project_repositories, usage_events): the mirror's `id` is the whole row
+      // id, never the owner's bare `id` (L7 bug B: every later revision of a usage event collided).
+      // The other key columns are kept when the mirror has them.
       const mirrorCols = new Set((tx.all(`SELECT name FROM pragma_table_info(?)`, target) as { name: string }[]).map((c) => c.name));
       pkValues(spec, m.rowId).forEach((v, i) => {
-        if (mirrorCols.has(spec.primaryKey[i]!)) row[spec.primaryKey[i]!] = v;
+        if (spec.primaryKey[i] !== "id" && mirrorCols.has(spec.primaryKey[i]!)) row[spec.primaryKey[i]!] = v;
       });
     }
     if (keyPlan !== null) {
@@ -1071,10 +1073,22 @@ function register(tx: Tx, raw: unknown): { tables: string[] } {
   return { tables: specs.map((s) => s.table) };
 }
 
-/** sync_rows for rows from before 0024: creation HLC from created_at, origin this host. Idempotent. */
+/**
+ * sync_rows for rows from before 0024: creation HLC from created_at, origin this host. Idempotent.
+ * A project first recorded here was made here, so this host keeps it, as the capture trigger does
+ * for a new one; a project removed from this host has its row already and stays removed (KAI-193 L7).
+ */
 function baseline(tx: Tx): { rows: number } {
   const capture = captureOf(tx);
   let rows = 0;
+  tx.run(
+    `INSERT OR IGNORE INTO sync_subscriptions (project_id, subscribed_at)
+     SELECT p.id, ? FROM projects p WHERE NOT EXISTS (SELECT 1 FROM sync_rows r WHERE r.table_name = 'projects' AND r.row_id = p.id)`,
+    tx.now(),
+  );
+  // L7 bug B: usage mirrors written before the fix hold the owner's bare id; give them the whole row
+  // id, which the snapshot relay and the next merge look them up by.
+  tx.run("UPDATE OR REPLACE peer_usage_events SET id = json_array(id, coalesce(revision, 1)) WHERE id NOT LIKE '[%'");
   for (const spec of capture.specs) {
     if (spec.class !== "shared") continue;
     const cols = new Set((tx.all("SELECT name FROM pragma_table_info(?)", spec.table) as { name: string }[]).map((c) => c.name));
@@ -1929,6 +1943,11 @@ function repositoriesWithoutOrigin(db: QueryDb): { rows: { id: string; primary_p
   return { rows: db.all("SELECT id, primary_path FROM repositories WHERE origin_url IS NULL LIMIT 200") as { id: string; primary_path: string }[] };
 }
 
+/** Repositories registered on this Mac, for the installer (M21 section 9). */
+function localRepositories(db: QueryDb): { rows: { origin_url: string | null; path: string }[] } {
+  return { rows: db.all("SELECT origin_url, primary_path AS path FROM repositories ORDER BY created_at, id") as { origin_url: string | null; path: string }[] };
+}
+
 /** Canonical dump of shared tables (convergence tests, M21-C1): synced fields only, canonical keys. */
 function canonicalDump(db: QueryDb, raw: unknown): Record<string, Row[]> {
   const { specs } = raw as { specs: CaptureSpec[] };
@@ -1957,12 +1976,17 @@ export const queries = {
   "sync.mirror": mirror,
   "sync.cells": cells,
   "sync.repositories_without_origin": repositoriesWithoutOrigin,
+  "sync.local_repositories": localRepositories,
   "sync.canonical_dump": canonicalDump,
-  /** Projects (and the catalog) with changes parked for a missing base row (R1 N7). */
+  /**
+   * Projects (and the catalog) with changes parked for a missing base row (R1 N7), or with a snapshot
+   * row that came without a column it needs (L7 bug B: its sender has since learned to send it).
+   */
   "sync.missing_bases": (db: QueryDb) => {
     const rows = db.all(
       `SELECT DISTINCT c.project_id FROM sync_pending p JOIN sync_changes c ON c.origin_host_id = p.origin_host_id AND c.origin_seq = p.origin_seq
-        WHERE p.detail LIKE 'NOT NULL constraint failed%'`,
+        WHERE p.detail LIKE 'NOT NULL constraint failed%'
+       UNION SELECT json_extract(row_json, '$.project_id') FROM sync_pending_rows WHERE reason <> 'invalid' AND detail LIKE 'NOT NULL constraint failed%'`,
     ) as { project_id: string | null }[];
     return { catalog: rows.some((r) => r.project_id === null), projects: rows.flatMap((r) => (r.project_id === null ? [] : [r.project_id])) };
   },

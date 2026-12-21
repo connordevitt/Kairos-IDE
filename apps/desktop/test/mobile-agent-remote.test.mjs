@@ -18,6 +18,7 @@ import { MOCK_IDS, startMockGateway } from "../../remote-web/dev/mock-gateway.mj
 import { AgentModel } from "../dist/renderer/agent-state.js";
 import { ListModel } from "../dist/renderer/load.js";
 import { noticeWords } from "../dist/renderer/agent-notices.js";
+import { chatPrefs, DEFAULT_CHAT_PREFS } from "../dist/renderer/chat/chat-prefs.js";
 import { AgentBody, SEND_LABEL, promptInputScale, promptTextSize } from "../dist/renderer/mobile/AgentScreen.js";
 import { DEFAULT_TERMINAL_PREFS, saveTerminalPrefs } from "../dist/renderer/mobile/preferences.js";
 import { demoBridge } from "../dist/renderer/mobile/demo-bridge.js";
@@ -81,7 +82,17 @@ test("the agent screen on a steady live link shows status, attention with Dismis
     bridge, agentId: MOCK_IDS.agents[0], state: agent.current, device, now: Date.now(), onBack() {}, onRetry() {},
     terminal: { handle: null, leaseHeld: false, ended: false, handleRef() {}, onLeaseChange() {}, onExit() {} },
   }));
-  assert.match(html, /<h2>Tailscale remote access<\/h2>/);
+  // KAI-158: the task's name and the agent's share one line; an agent with no title goes by its CLI.
+  assert.match(html, /<h2><span class="m-line-task">Tailscale remote access<\/span><span class="m-line-agent"> · [A-Z][a-z]+<\/span><\/h2>/);
+  const vm = agent.current.vm;
+  const titled = renderToStaticMarkup(createElement(AgentBody, {
+    bridge, agentId: MOCK_IDS.agents[0], state: { ...agent.current, vm: { ...vm, agent: { ...vm.agent, title: "Check the pairing page" } } }, device, now: Date.now(), onBack() {}, onRetry() {},
+    terminal: { handle: null, leaseHeld: false, ended: false, handleRef() {}, onLeaseChange() {}, onExit() {} },
+  }));
+  assert.match(titled, /<span class="m-line-task">Tailscale remote access<\/span><span class="m-line-agent"> · Check the pairing page<\/span>/);
+  assert.match(titled, /<span class="m-dim">[A-Z][a-z]+ · <\/span><span data-testid="agent-status">needs approval/, "its CLI moves to the status line");
+  assert.match(html, /^<div class="[^"]*m-agent-screen[^"]*"><div class="m-agent-line"><button class="m-back" aria-label="Back to Tasks">/, "that line is the first one");
+  assert.match(html, /<\/h2><button type="button" class="m-fold" aria-label="Hide task info"[^>]*aria-expanded="true"/, "KAI-158: the arrow that folds the task info");
   assert.match(html, /data-testid="agent-status">needs approval · \d+ [a-z]+</);
   assert.match(html, /Needs attention/);
   assert.match(html, /Run `pnpm run ci:quick` in the lane worktree\?/);
@@ -288,7 +299,7 @@ test("the phone's Tasks screen offers New Agent on each task at Operate only, an
   assert.equal(count(render(bridge), /<span>New Agent<\/span>/g), 2, "the desktop's own bridge launches like its rail");
   // The sheet the button opens: the desktop's NewAgentSheet, with provider, model, and effort.
   const { NewAgentSheet } = await import("../dist/renderer/queue/Sheets.js");
-  const sheet = renderToStaticMarkup(createElement(NewAgentSheet, { bridge, task: empty, onClose() {}, onLaunched() {}, onPhase() {} }));
+  const sheet = renderToStaticMarkup(createElement(NewAgentSheet, { bridge, task: empty, onClose() {}, onLaunched() {} }));
   assert.match(sheet, /New agent on Empty task/);
   assert.match(sheet, /aria-label="Provider"/);
   assert.match(sheet, /Start the agent with this prompt|Kairos runs the installed CLI/);
@@ -364,4 +375,39 @@ test("KAI-240: the phone says over the terminal why messages do not reach the ag
   assert.match(html, /<div class="terminal-over"><div class="agent-notice-lines">.*data-hooks-off="after_turn">Messages may wait: run <code[^>]*>fix it<\/code>\.<\/div><\/div><button type="button" aria-expanded="false"/);
   assert.deepEqual(noticeWords({ messages_waiting: { count: 2, text }, hooks_off: off }), ["2 messages waiting", "messages may wait"]);
   assert.doesNotMatch(render({}), /agent-notice-lines/);
+});
+
+test("KAI-158: Chat on the phone follows Settings › Appearance › Agent view; only Operate gets the composer", (t) => {
+  t.after(() => chatPrefs.update(DEFAULT_CHAT_PREFS));
+  const render = (device, agent = {}, terminal = {}) => renderToStaticMarkup(createElement(AgentBody, {
+    bridge: new FakeBridge(), agentId: "a1", state: { vm: { agent: agentView({ status: statusView(), ...agent }), task: taskView() }, stale: false, error: null },
+    device, now: Date.now(), onBack() {}, onRetry() {},
+    terminal: { handle: null, leaseHeld: false, ended: false, handleRef() {}, onLeaseChange() {}, onExit() {}, ...terminal },
+  }));
+  const operate = { kind: "remote", access: "operate", projectScope: "all", online: true };
+  const observe = { ...operate, access: "observe" };
+  // Terminal stays the default, with the switch above it.
+  const terminal = render(operate, { provider: "claude" });
+  assert.match(terminal, /aria-pressed="false"[^>]*>Chat<\/button><button[^>]*aria-pressed="true"[^>]*>Terminal</);
+  assert.doesNotMatch(terminal, /class="chat/);
+  assert.match(terminal, />Take control<\/button>/);
+
+  chatPrefs.update({ view: "chat", size: 18 });
+  const chat = render(operate, { provider: "claude" });
+  assert.match(chat, /aria-pressed="true"[^>]*>Chat</);
+  assert.match(chat, /class="agent-surface chat-on"/);
+  assert.match(chat, /--chat-size:18px/);
+  assert.match(chat, /placeholder="Message the agent" aria-label="Message the agent"/);
+  assert.match(chat, /class="terminal-reflow"/, "the terminal stays mounted under the chat, at the Mac's size");
+  assert.doesNotMatch(chat, /Take control/, "raw keys belong to the terminal view");
+  assert.match(render(operate, { provider: "claude" }, { leaseHeld: true }), />Release<\/button>/, "the keyboard can be handed back");
+
+  const reader = render(observe, { provider: "claude" });
+  assert.match(reader, /role="log" aria-label="Conversation"/, "a phone that only reads sees the chat");
+  assert.doesNotMatch(reader, /chat-composer/);
+  assert.match(reader, /Read-only\. Needs Operate access/);
+
+  const plain = render(operate, { provider: "generic" });
+  assert.doesNotMatch(plain, /agent-view-switch|chat-on/, "a plain command always shows its terminal");
+  assert.match(plain, />Take control<\/button>/);
 });

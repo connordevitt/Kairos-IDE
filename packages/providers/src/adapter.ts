@@ -242,6 +242,25 @@ export function reportEnvironment(req: { session_id: string; runtime_epoch: numb
 /** Inherited variables a fresh environment keeps; everything else is dropped (section 7.1). */
 export const INHERITED_ENV = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "LANG", "TMPDIR", "COLORTERM"];
 
+/**
+ * What Windows programs need on top of INHERITED_ENV: where the user's and the system's folders
+ * are, and how to run a command. They name places, never secrets. Without USERPROFILE, for one,
+ * the Antigravity CLI stops at start ("%userprofile% is not defined"). Windows ignores the case
+ * of a variable's name, so these match without case.
+ */
+export const WINDOWS_INHERITED_ENV = [
+  "USERPROFILE", "USERNAME", "USERDOMAIN", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP",
+  "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)",
+  "PROGRAMW6432", "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)", "COMMONPROGRAMW6432", "ALLUSERSPROFILE", "PUBLIC",
+  "COMPUTERNAME", "OS", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS",
+];
+
+/** Whether a fresh environment keeps `key` from the base environment on `platform`. */
+export function inheritsVariable(key: string, platform: NodeJS.Platform = process.platform): boolean {
+  if (INHERITED_ENV.includes(key) || key.startsWith("LC_")) return true;
+  return platform === "win32" && WINDOWS_INHERITED_ENV.includes(key.toUpperCase());
+}
+
 export interface ResolveSecrets {
   reportToken: string;
   hookToken: string;
@@ -250,24 +269,24 @@ export interface ResolveSecrets {
 
 /**
  * Builds the spawn-time argv and environment. The environment starts fresh: it keeps only
- * INHERITED_ENV and `LC_*` from `base`, so every inherited `KAIROS_*` and the provider identity
+ * INHERITED_ENV and `LC_*` from `base` (plus WINDOWS_INHERITED_ENV on Windows), so every inherited `KAIROS_*` and the provider identity
  * variable (`id_in_child_env`, for Codex `CODEX_THREAD_ID`) is gone before the spec's own values.
  * The result holds plaintext tokens: never log it, store it, or put it in a view.
  */
-export function resolveLaunch(spec: LaunchSpec, m: ManifestEntry, base: Record<string, string | undefined>, secrets: ResolveSecrets): { argv: string[]; cwd: string; env: Record<string, string> } {
+export function resolveLaunch(spec: LaunchSpec, m: ManifestEntry, base: Record<string, string | undefined>, secrets: ResolveSecrets, platform: NodeJS.Platform = process.platform): { argv: string[]; cwd: string; env: Record<string, string> } {
   const env: Record<string, string> = {};
   const childId = gatedValue(m.identity.id_in_child_env);
   const home = gatedValue(m.launch.home_env);
   for (const [key, value] of Object.entries(base)) {
     if (value === undefined || key.startsWith("KAIROS_") || key === childId) continue;
-    if (INHERITED_ENV.includes(key) || key.startsWith("LC_") || key === home) env[key] = value;
+    if (inheritsVariable(key, platform) || key === home) env[key] = value;
   }
   for (const [key, value] of Object.entries(spec.env)) {
     env[key] = "literal" in value ? value.literal : "secret_ref" in value ? secrets.secret(value.secret_ref) : secrets.reportToken;
   }
   if (spec.argv.some((part) => !("literal" in part)) && !/^[0-9a-f]{64}$/.test(secrets.hookToken)) throw new Error("the hook token must be 256 bits of lowercase hex");
   const argv = spec.argv.map((part) =>
-    "literal" in part ? part.literal : "with_hook_token" in part ? part.with_hook_token.split(HOOK_TOKEN_PLACEHOLDER).join(secrets.hookToken) : renderCodexHookTable(part.codex_hook_table, secrets.hookToken),
+    "literal" in part ? part.literal : "with_hook_token" in part ? part.with_hook_token.split(HOOK_TOKEN_PLACEHOLDER).join(secrets.hookToken) : renderCodexHookTable(part.codex_hook_table, secrets.hookToken, platform),
   );
   return { argv, cwd: spec.cwd, env };
 }

@@ -116,6 +116,8 @@ export type Peers = {
   myJoin: MyJoin | null;
   /** Hosts this Mac holds a live peer link to. */
   connected: string[];
+  /** KAI-300: this Mac's name as other Macs see it (L2's SyncSwitch.label: the peer label, else the host name). Null until kairosd reports it. */
+  label?: string | null;
   /** The GitHub account, as peer.list reports it. */
   github: GithubState | null;
 };

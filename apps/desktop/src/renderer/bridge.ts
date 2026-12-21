@@ -75,6 +75,11 @@ export interface KairosBridge {
     status(provider: "claude" | "codex" | "kimi" | "copilot" | "gemini" | "antigravity" | "github"): Promise<{ exitCode: number | null; stdout: string; stderr: string; timedOut: boolean }>;
     signIn(provider: "claude" | "codex" | "kimi" | "copilot" | "gemini" | "antigravity" | "github"): Promise<void>;
     /**
+     * KAI-306: opens a terminal window that signs the CLI in on a cluster node (the bundled
+     * `kairos node sign-in`), and resolves once it opened. Optional: an older shell has no such command.
+     */
+    nodeSignIn?(node: string, provider: "claude" | "codex" | "kimi" | "copilot" | "antigravity"): Promise<void>;
+    /**
      * KAI-240: whether a failed install or sign-in is filed as a GitHub issue without asking
      * ("auto"), after asking ("ask", the default), or never ("off"). A mode given is saved.
      */

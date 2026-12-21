@@ -9,6 +9,22 @@ use tauri::Url;
 /// same window has its own label, so the webview label is checked separately.
 pub const WORKBENCH: &str = "workbench";
 
+/// The label of the nth workbench window (KAI-330, File › New Window): `workbench`, then
+/// `workbench-2`, `workbench-3`. The capabilities name them as `workbench` and `workbench-*`.
+#[cfg(any(target_os = "macos", test))]
+pub fn workbench_label(n: u32) -> String {
+    if n <= 1 { WORKBENCH.to_string() } else { format!("{WORKBENCH}-{n}") }
+}
+
+/// Whether `label` is one `workbench_label` makes, exactly: a leading zero or sign is refused.
+pub fn is_workbench(label: &str) -> bool {
+    label == WORKBENCH
+        || label
+            .strip_prefix(WORKBENCH)
+            .and_then(|rest| rest.strip_prefix('-'))
+            .is_some_and(|digits| digits.parse::<u32>().is_ok_and(|n| n >= 2 && n.to_string() == digits))
+}
+
 /// Label of the compact queue window and of its one webview (outline 3.4,
 /// M16 compact mode, M13 section 9.1 "Other webviews"). It may use the KSP
 /// relay, read-only (ksp::policy::QUEUE_CONTROL_REQUESTS), and bring the
@@ -56,11 +72,7 @@ pub fn app_origins(dev: bool, dev_url: Option<&Url>) -> Vec<String> {
     if dev {
         return dev_url.map(origin_of).into_iter().collect();
     }
-    if cfg!(windows) {
-        vec!["http://tauri.localhost".into(), "https://tauri.localhost".into()]
-    } else {
-        vec!["tauri://localhost".into()]
-    }
+    if cfg!(windows) { vec!["http://tauri.localhost".into(), "https://tauri.localhost".into()] } else { vec!["tauri://localhost".into()] }
 }
 
 pub fn is_app_origin(origin: &str, app_origins: &[String]) -> bool {
@@ -108,25 +120,20 @@ pub fn canvas_frame_url(url: &Url) -> bool {
         Some(["canvas", "frame", token, "index.html"]) if token_ok(token))
 }
 
-/// Relay rule 3: the calling webview is `workbench`, its window is
-/// `workbench`, and its origin is the app origin. Otherwise `E_IPC_SENDER`.
+/// Relay rule 3: the calling webview is a workbench, its window is that same
+/// workbench, and its origin is the app origin. Otherwise `E_IPC_SENDER`.
 ///
 /// Callers pass `webview.url()`, the webview's current URL, which can lag a
 /// main-frame navigation (KAI-083 C16 run 3). Tauri 2.12.7 keeps the URL of
 /// the frame that sent the call for its ACL only and gives commands no way to
 /// read it, so the per-call origin gate is the ACL (no remote capability)
 /// plus `workbench_may_navigate`. M13 section 9.3 rule 3 records the limit.
-pub fn check_caller(
-    webview_label: &str,
-    window_label: &str,
-    origin: &str,
-    app_origins: &[String],
-) -> Result<(), IpcError> {
-    if webview_label != WORKBENCH {
+pub fn check_caller(webview_label: &str, window_label: &str, origin: &str, app_origins: &[String]) -> Result<(), IpcError> {
+    if !is_workbench(webview_label) {
         return Err(IpcError::sender(format!("webview {webview_label:?} is not the workbench webview")));
     }
-    if window_label != WORKBENCH {
-        return Err(IpcError::sender(format!("window {window_label:?} is not the workbench window")));
+    if window_label != webview_label {
+        return Err(IpcError::sender(format!("window {window_label:?} is not the window of workbench {webview_label:?}")));
     }
     if !is_app_origin(origin, app_origins) {
         return Err(IpcError::sender(format!("origin {origin:?} is not the app origin")));
@@ -137,12 +144,7 @@ pub fn check_caller(
 /// Relay rule 3 for the KSP relay commands: the workbench (as `check_caller`)
 /// or the compact queue webview `queue` in the `queue` window, on the app
 /// origin. The relay then gives a queue connection the read-only allowlist.
-pub fn check_relay_caller(
-    webview_label: &str,
-    window_label: &str,
-    origin: &str,
-    app_origins: &[String],
-) -> Result<Surface, IpcError> {
+pub fn check_relay_caller(webview_label: &str, window_label: &str, origin: &str, app_origins: &[String]) -> Result<Surface, IpcError> {
     if webview_label == QUEUE || window_label == QUEUE {
         if webview_label != QUEUE || window_label != QUEUE {
             return Err(IpcError::sender(format!("webview {webview_label:?} in window {window_label:?} is not the compact queue webview")));
@@ -202,6 +204,28 @@ mod tests {
     fn refuses_the_workbench_label_in_another_window() {
         let err = check_caller("workbench", "queue", &bundled_origin(), &bundled()).unwrap_err();
         assert_eq!(err.code, E_IPC_SENDER);
+    }
+
+    /// KAI-330: every workbench window may call, each only from its own window, and a label that
+    /// only looks like one (it would match the capability's `workbench-*`) is refused here.
+    #[test]
+    fn accepts_numbered_workbench_windows_and_no_look_alike() {
+        assert_eq!((1..=3).map(workbench_label).collect::<Vec<_>>(), ["workbench", "workbench-2", "workbench-3"]);
+        for n in 1..=12 {
+            let label = workbench_label(n);
+            assert_eq!(check_caller(&label, &label, &bundled_origin(), &bundled()), Ok(()));
+            assert_eq!(check_relay_caller(&label, &label, &bundled_origin(), &bundled()), Ok(Surface::Workbench));
+            assert!(check_caller(&label, &label, "https://example.com", &bundled()).is_err());
+        }
+        for (webview, window) in [("workbench-2", "workbench"), ("workbench", "workbench-2"), ("workbench-3", "workbench-2"), ("preview-2", "workbench-2")] {
+            assert_eq!(check_caller(webview, window, &bundled_origin(), &bundled()).unwrap_err().code, E_IPC_SENDER, "{webview} in {window}");
+        }
+        for label in
+            ["workbench-", "workbench-0", "workbench-1", "workbench-02", "workbench-+2", "workbench-x", "workbench-2-3", "workbench2", "Workbench-2", ""]
+        {
+            assert!(!is_workbench(label), "{label}");
+            assert!(check_caller(label, label, &bundled_origin(), &bundled()).is_err(), "{label}");
+        }
     }
 
     #[test]
@@ -278,10 +302,7 @@ mod tests {
         ];
         let security = security_config();
         for key in ["csp", "devCsp"] {
-            let mut want: Vec<(String, Vec<String>)> = expected
-                .iter()
-                .map(|(n, s)| (n.to_string(), s.iter().map(|v| v.to_string()).collect()))
-                .collect();
+            let mut want: Vec<(String, Vec<String>)> = expected.iter().map(|(n, s)| ((*n).to_string(), s.iter().map(ToString::to_string).collect())).collect();
             if key == "devCsp" {
                 // Dev adds only the Vite HMR socket.
                 want[2].1.push("ws://localhost:5173".into());
@@ -365,8 +386,11 @@ mod tests {
             "lib.rs must guard workbench navigation with security::workbench_may_navigate"
         );
         // KAI-119: both app windows go through that one guard.
-        assert!(lib.contains("guarded(WebviewWindowBuilder::from_config(app.handle(), &window_config)?, app_origins)"), "the workbench window is guarded");
-        assert!(lib.contains("WebviewWindowBuilder::new(app, QUEUE,") && lib.contains("guarded(builder, shell.app_origins.clone())"), "the compact queue window is guarded");
+        assert!(lib.contains("guarded(WebviewWindowBuilder::from_config(app, &config)?, shell.app_origins.clone())"), "every workbench window is guarded");
+        assert!(
+            lib.contains("WebviewWindowBuilder::new(app, QUEUE,") && lib.contains("guarded(builder, shell.app_origins.clone())"),
+            "the compact queue window is guarded"
+        );
         assert_eq!(lib.matches("WebviewWindowBuilder::").count(), 2, "every app window is built where the guard is checked");
     }
 
@@ -414,7 +438,7 @@ mod tests {
             format!("https://mac.tail1234.ts.net:8443/canvas/b/{token}/"),
             format!("https://mac.tail1234.ts.net:8443/canvas/frame/{}/index.html", &token[1..]),
             format!("https://mac.tail1234.ts.net:8443/canvas/frame/{}!/index.html", &token[1..]),
-            format!("https://mac.tail1234.ts.net:8443/"),
+            "https://mac.tail1234.ts.net:8443/".to_string(),
             format!("https://ts.net/canvas/frame/{token}/index.html"),
             format!("https://mac.ts.net.evil.example/canvas/frame/{token}/index.html"),
             format!("https://evil-ts.net/canvas/frame/{token}/index.html"),

@@ -3,10 +3,11 @@
 // lives in SQLite instead, so it is mirrored here, never written to spike-sessions.json, and every
 // state change the daemon makes to it becomes a section 6.2 runtime trigger in M5.
 import { realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { tmpdir, totalmem } from "node:os";
+import { basename, join, win32 } from "node:path";
 import { resolveGenericArgv } from "./resolve-binary.js";
 import { DEFAULT_TMP_ROOTS, genericAdapter, hookClientProblems, inspectHookClient, kimiAdoptedStatusEntry, loadManifest, onLaunchOutput, selectEntry, startHookHealth, unknownEntry, type HookClientPaths, type HookHealthState, type LaunchSpec, type ManifestEntry, type ProviderAdapter } from "@kairos/providers";
+import { isNodeName, nodeTerminalArgv } from "@kairos/remote";
 import { Git, RepoMutex, gitChildEnvironment, locateGit, inspectWorkspace as inspectWorkspaceGit, type CapturedEnvironment, type WorkspaceView } from "@kairos/git";
 import type { CapturedStatusInputs } from "@kairos/domain";
 import { statusCommitResult } from "../ksp/attention.js";
@@ -18,6 +19,7 @@ import { geminiBinding } from "./gemini.js";
 import { antigravityBinding } from "./antigravity.js";
 import { kimiBinding } from "./kimi.js";
 import { claudeBinding } from "./claude.js";
+import { isDir } from "./project-workspace.js";
 import { DurableTerminator } from "./terminate.js";
 import { probeOwnRollout, type OwnRuntimeKey } from "./own-rollout-identity.js";
 import { OwnRolloutIdentityCoordinator } from "./own-rollout-coordinator.js";
@@ -25,6 +27,8 @@ import { effectiveLaunchEntry, LaunchPipeline, type ContextSource, type HostPort
 import { offerLaunchUsage, readLaunchUsage, type LaunchUsagePort, type LaunchUsageRef, type RecordedLaunchVersion } from "./usage.js";
 import { RuntimeTokenCache, type DurableTokenRow } from "./tokens.js";
 import { permissionDefault, readCoreSettings } from "../core-agents/settings.js";
+import { localComputerName } from "../launch-devices.js";
+import { autoMaxAgents } from "./slots.js";
 
 /** The storage handler module both workers load beside M8's (M5 section 5.1). */
 /** Until install records a Git path (M9 section 4.2): KAIROS_GIT, or what locateGit finds (the system Git on macOS). */
@@ -109,6 +113,12 @@ export function adapterBinding(adapter: ProviderAdapter): ProviderBinding {
   };
 }
 
+/** Whether a resolved program is Claude Code: `claude`, or on Windows `claude.exe` or npm's `claude.cmd`, in any case. */
+export function isClaudeProgram(path: string, platform: NodeJS.Platform = process.platform): boolean {
+  if (platform !== "win32") return basename(path) === "claude";
+  return /^claude(?:\.exe|\.cmd)?$/i.test(win32.basename(path));
+}
+
 /**
  * The generic adapter with KAI-099's program lookup: a command whose first word is a bare name
  * (the Claude profile sends `claude ...`) runs that program's installed absolute path.
@@ -121,12 +131,18 @@ export function genericBinding(env: Record<string, string | undefined>, hooks?: 
     async prepare(input) {
       const prepared = await base.prepare(input);
       const argv = input.options["argv"];
+      // KAI-191: a terminal for a cluster node runs there through ssh: its command, or a login shell.
+      const node = input.options["node"];
+      if (isNodeName(node)) {
+        const words = Array.isArray(argv) && argv.every((word) => typeof word === "string") ? argv as string[] : [];
+        return { ...prepared, request: { argv: nodeTerminalArgv(node, words) } };
+      }
       if (!Array.isArray(argv) || argv.length === 0 || argv.some((word) => typeof word !== "string")) return prepared;
       const resolved = resolveGenericArgv(argv as string[], env);
       // KAI-103: Claude Code gets Kairos's prompt-only UserPromptSubmit hook, so its typed prompts
       // reach the core agents (prompts.md, data extraction). Anything wrong turns the hook off only.
       let promptHook: HookClientPaths | null = null;
-      if (hooks !== undefined && basename(resolved[0]!) === "claude") {
+      if (hooks !== undefined && isClaudeProgram(resolved[0]!)) {
         try {
           script ??= installHookClient(hooks.supportDir);
           const facts = inspectHookClient({ node: realpathSync(hooks.node ?? process.execPath), script, socket: hooks.socketPath });
@@ -212,6 +228,9 @@ export class LaunchRuntime {
       ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
       // Settings › Agent permissions, read again at every launch (no restart). Unknown providers ask.
       permissionDefault: (provider) => permissionDefault(readCoreSettings(options.supportDir), provider),
+      // KAI-178: Settings › Maximum agents, read again at every check, and what Auto allows here.
+      maxAgents: () => ({ setting: readCoreSettings(options.supportDir)["sessions.max_agents"], auto: autoMaxAgents(totalmem()) }),
+      computerName: localComputerName,
       ...(options.recordRole === undefined ? {} : { recordRole: options.recordRole }),
     });
     this.terminator = new DurableTerminator({
@@ -343,13 +362,22 @@ export class LaunchRuntime {
    */
   async inspectWorkspace(workspaceId: string): Promise<WorkspaceView | null> {
     const found = await this.#options.storage.query<{
-      workspace: { id: string; repository_id: string; task_id: string | null; kind: string; immutable_path: string; branch: string | null; base_oid: string | null; state: string; trash_path: string | null };
+      workspace: { id: string; repository_id: string | null; task_id: string | null; kind: string; immutable_path: string; branch: string | null; base_oid: string | null; state: string; trash_path: string | null };
       repository: { primary_path: string; common_dir: string; integration_ref: string } | null;
       agent_id: string | null;
       open_operation: { id: string; kind: string; phase: string } | null;
     } | null>("workspace.get", { workspace_id: workspaceId });
-    if (found === null || found.repository === null) return null;
+    if (found === null) return null;
     const ws = found.workspace;
+    if (ws.kind === "folder") {
+      // KAI-327: no branch, base, or ownership marker to read; the folder may hold anything.
+      return {
+        workspace_id: ws.id, repository_id: null, task_id: ws.task_id, agent_id: found.agent_id, kind: "folder", path: ws.immutable_path, trash_path: null, branch: null, base_oid: null, head_oid: null,
+        state: ws.state === "ready" && !isDir(ws.immutable_path) ? "missing" : ws.state as WorkspaceView["state"], ownership: { ok: true }, dirty: null, ahead: null, behind: null, merged: null,
+        open_operation: found.open_operation, checked_at: new Date().toISOString(),
+      };
+    }
+    if (found.repository === null || ws.repository_id === null) return null;
     const view = await inspectWorkspaceGit(
       this.#git,
       { workspace_id: ws.id, repository_id: ws.repository_id, task_id: ws.task_id, agent_id: found.agent_id, kind: ws.kind, state: ws.state, immutable_path: ws.immutable_path, trash_path: ws.trash_path, branch: ws.branch, base_oid: ws.base_oid },

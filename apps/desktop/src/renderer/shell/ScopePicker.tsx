@@ -19,7 +19,7 @@ export function ScopeList(props: { id: string; options: readonly ScopeOption[]; 
           // The input keeps focus, so typing and arrows keep working after a press.
           onMouseDown={(event) => event.preventDefault()} onMouseMove={() => { if (i !== props.active) props.onActive(i); }} onClick={() => props.onPick(option)}>
           {option.kind === "project"
-            ? <><span className="scope-key">Project</span><span className="scope-title">{option.name}</span><span className="scope-hint">main branch, worktree, docs</span></>
+            ? <><span className="scope-key">Project</span><span className="scope-title">{option.name}</span><span className="scope-hint">main branch, worktree, docs, vault</span></>
             : <><span className="scope-key">{option.handle}</span><span className="scope-title">{option.title}</span>{option.closed ? <span className="scope-hint">completed</span> : null}</>}
           {option.id === props.current ? <span className="scope-hint">shown</span> : null}
         </div>

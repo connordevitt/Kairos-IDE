@@ -6,6 +6,7 @@ import { test } from "node:test";
 import {
   CoalescedWriter, LAYOUT_FORMAT, LAYOUT_VERSION, layoutStorageKey, layoutVersionFor, restoreLayout, serializeLayout, validateDockview,
 } from "../dist/renderer/workbench/layout.js";
+import { windowIdFor } from "../dist/renderer/App.js";
 import { panelSpec } from "../dist/renderer/workbench/panels.js";
 import { FakeTimers, dockviewPayload } from "./workbench-fakes.mjs";
 
@@ -169,4 +170,12 @@ test("a throwing store does not break the writer", () => {
   writer.schedule();
   timers.advance(100);
   assert.equal(calls, 2);
+});
+
+test("KAI-330: each workbench window saves its own layout, and the first keeps the ID from before", () => {
+  assert.deepEqual(["workbench", null, "queue"].map(windowIdFor), ["main", "main", "main"]);
+  assert.deepEqual(["workbench-2", "workbench-3"].map(windowIdFor), ["workbench-2", "workbench-3"]);
+  const first = serializeLayout("main", "review", valid());
+  assert.equal(restoreLayout(first, windowIdFor("workbench")).ok, true);
+  assert.equal(restoreLayout(first, windowIdFor("workbench-2")).ok, false);
 });

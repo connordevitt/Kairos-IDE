@@ -19,6 +19,7 @@ export type LabeledAgent = AgentView & {
   effort?: string | null;
   activity?: string | null;
   activity_at?: string | null;
+  created_at?: string | number | null;
 };
 /** The task fields the title and scope fall back to. */
 export type AgentTaskContext = { title: string; summary?: string | null; agentCount: number };
@@ -105,4 +106,56 @@ export function agentActivity(agent: AgentView, now: number, stale = false): Age
   const tooltip = Number.isNaN(at) ? raw : `${raw}\nUpdated ${formatAge(now - at)} ago`;
   const live = !stale && agent.status != null && !agent.status.stale && agent.status.state === "running";
   return { text, live, tooltip };
+}
+
+const UUID_V7_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/** Extracts the Unix ms timestamp embedded in an RFC 9562 UUIDv7, or null for any other string. */
+export function uuidV7Time(id: string | null | undefined): number | null {
+  if (typeof id !== "string" || !UUID_V7_RE.test(id)) return null;
+  const ms = Number.parseInt(id.slice(0, 8) + id.slice(9, 13), 16);
+  return Number.isFinite(ms) && ms > 0 ? ms : null;
+}
+
+/**
+ * KAI-331: when the agent was started (ms since epoch), or null when unknown.
+ * Reads an explicit `created_at` when present, else the UUIDv7 creation timestamp on
+ * `agent_id` (or its session ID), which kairosd mints when creating the agent row.
+ */
+export function agentStartedAt(agent: AgentView): number | null {
+  const raw = (agent as Record<string, unknown>)["created_at"];
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) return raw;
+  if (typeof raw === "string" && raw.trim() !== "") {
+    const parsed = Date.parse(raw);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  return uuidV7Time(agent.agent_id)
+    ?? uuidV7Time(agent.runtime?.session_id)
+    ?? uuidV7Time(agent.status_runtime?.session_id);
+}
+
+/**
+ * Short local date/time for expanded minimalist cards and agents:
+ * same day -> "2:00 PM"; same year -> "Dec 21, 2:00 PM"; earlier year -> "Dec 21, 2025".
+ */
+export function formatShortTime(ms: number, now: number = Date.now()): string {
+  const date = new Date(ms);
+  if (Number.isNaN(date.getTime())) return "unknown";
+  const ref = new Date(now);
+  if (date.getFullYear() === ref.getFullYear() && date.getMonth() === ref.getMonth() && date.getDate() === ref.getDate()) {
+    return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  }
+  if (date.getFullYear() === ref.getFullYear()) {
+    return date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  }
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+/** Structured launch metadata for an expanded minimalist agent component (KAI-331). */
+export function agentSpecParts(agent: AgentView): { cli: string; model: string | null; effort: string | null } {
+  const cli = field(agent, "cli")?.toLowerCase() ?? null;
+  const rawModel = field(agent, "model");
+  const model = rawModel !== null ? modelLabel(cli, rawModel) : cli !== null && MODEL_CLIS.has(cli) ? "default model" : null;
+  const effort = field(agent, "effort");
+  return { cli: cliLabel(agent), model, effort };
 }

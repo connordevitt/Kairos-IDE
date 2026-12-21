@@ -6,9 +6,11 @@
 // client's hash, which only read files.
 import { createHash } from "node:crypto";
 import { readFileSync, realpathSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, isAbsolute, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HOOK_TOKEN_PLACEHOLDER } from "./placeholders.js";
+import { accessProblems, readWindowsAccess, type AccessReader, type WindowsAccess } from "./windows-access.js";
 
 /** Codex's snake_case event labels (`codex-rs/protocol/src/hooks.rs:8-38`; E1 `hooks/list` keys). */
 export const CODEX_EVENT_LABELS = {
@@ -33,6 +35,12 @@ export type CodexHookEvent = keyof typeof CODEX_EVENT_LABELS;
 export const CODEX_HOOK_TABLE_SHAPE = "inline-table:hooks+state:session-flags";
 /** The synthetic config path Codex gives `-c` session flags (`discovery.rs:472,1037`; E1 `hooks/list`). */
 export const SESSION_FLAGS_PATH = "/<session-flags>/config.toml";
+/**
+ * The same path on Windows. Codex 0.177.4 lists and trusts `-c` hooks under `C:\<session-flags>\config.toml`,
+ * whatever the working folder, CODEX_HOME, USERPROFILE or SystemDrive (`hooks/list`, 2026-12-18).
+ */
+export const WINDOWS_SESSION_FLAGS_PATH = "C:\\<session-flags>\\config.toml";
+export const sessionFlagsPath = (platform: NodeJS.Platform = process.platform): string => (platform === "win32" ? WINDOWS_SESSION_FLAGS_PATH : SESSION_FLAGS_PATH);
 /** Placeholder for a trust hash in a stored argv: the real hash covers the token, so it exists only at spawn. */
 export const TRUST_HASH_PLACEHOLDER = "${KAIROS_HOOK_TRUST_HASH}";
 
@@ -87,7 +95,7 @@ export function tomlString(value: string): string {
 }
 
 /** The trust key Codex assigns a session-flag hook: one group and one handler per event, so `:0:0`. */
-export const trustKey = (event: CodexHookEvent): string => `${SESSION_FLAGS_PATH}:${CODEX_EVENT_LABELS[event]}:0:0`;
+export const trustKey = (event: CodexHookEvent, platform: NodeJS.Platform = process.platform): string => `${sessionFlagsPath(platform)}:${CODEX_EVENT_LABELS[event]}:0:0`;
 
 export interface CodexHookDeclaration {
   event: CodexHookEvent;
@@ -103,7 +111,7 @@ export interface CodexHookDeclaration {
  * warning, so the trust entries must sit in this same inline table. With `token` null, the stored form:
  * the token and every hash stay placeholders.
  */
-export function renderCodexHookTable(hooks: readonly CodexHookDeclaration[], token: string | null): string {
+export function renderCodexHookTable(hooks: readonly CodexHookDeclaration[], token: string | null, platform: NodeJS.Platform = process.platform): string {
   const events: string[] = [];
   const state: string[] = [];
   for (const h of hooks) {
@@ -111,13 +119,26 @@ export function renderCodexHookTable(hooks: readonly CodexHookDeclaration[], tok
     const handler: CodexCommandHandler = { type: "command", command, timeout: h.timeout };
     events.push(`${h.event}=[{hooks=[{type="command",command=${tomlString(command)},timeout=${h.timeout}}]}]`);
     const hash = token === null ? `sha256:${TRUST_HASH_PLACEHOLDER}` : codexHookHash(h.event, handler);
-    state.push(`${tomlString(trustKey(h.event))}={trusted_hash=${tomlString(hash)}}`);
+    state.push(`${tomlString(trustKey(h.event, platform))}={trusted_hash=${tomlString(hash)}}`);
   }
   return `hooks={${events.join(",")},state={${state.join(",")}}}`;
 }
 
 /** POSIX single quotes; Codex runs a command hook through `$SHELL -lc` or `/bin/sh -lc` (trust review 2.1). */
 export const shellQuote = (s: string): string => `'${s.split("'").join(`'\\''`)}'`;
+
+/**
+ * PowerShell single quotes: a quote inside is doubled. PowerShell also takes the curly quotes
+ * U+2018 to U+201B as single quotes, so those are doubled too.
+ */
+export const powershellQuote = (s: string): string => `'${s.replace(/['\u2018\u2019\u201a\u201b]/g, "$&$&")}'`;
+
+/**
+ * The shell a hook command string runs in. On Windows, Codex 0.177.4 runs command hooks with
+ * `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -Command <command>`.
+ */
+export type HookShell = "posix" | "powershell" | "cmd";
+export const codexHookShell = (platform: NodeJS.Platform = process.platform): HookShell => (platform === "win32" ? "powershell" : "posix");
 
 export interface HookClientPaths {
   /** Absolute node binary. */
@@ -129,12 +150,36 @@ export interface HookClientPaths {
 }
 
 /**
+ * A word `cmd.exe` reads as itself without quotes: letters, digits, and path punctuation, but no space,
+ * no `% ^ & | < > ( ) " ! , ; =`. The token placeholder's `${…}` passes. Antigravity on Windows runs its
+ * status line as `cmd /c "<command>"` through Go's argument quoting, which turns every `"` inside into
+ * `\"`, a form cmd cannot read; so the words there cannot be quoted and must be plain.
+ */
+export const cmdPlainWord = (word: string): boolean => /^[\p{L}\p{N}\\/:._~+@#{}$[\]-]+$/u.test(word);
+
+/**
  * The hook command. Absolute paths only, never `$(git rev-parse …)` or anything resolved in the
  * agent's repository (M3). The hook token sits only here (section 8.4); session id and epoch are not
  * secret, and `hello` binds the connection to them anyway.
  */
-export function codexHookCommand(client: HookClientPaths, sessionId: string, runtimeEpoch: number): string {
+export function codexHookCommand(client: HookClientPaths, sessionId: string, runtimeEpoch: number, shell: HookShell = "posix"): string {
+  if (shell === "cmd") {
+    // Plain words only: the caller checks each with `cmdPlainWord` (see `cmdHookProblem`).
+    return [client.node, client.script, "--socket", client.socket, "--token", HOOK_TOKEN_PLACEHOLDER, "--session", sessionId, "--epoch", String(runtimeEpoch)].join(" ");
+  }
+  if (shell === "powershell") {
+    // `&` runs the quoted path; a quoted string alone would only be a value. The token is quoted
+    // too: PowerShell reads an unquoted word such as `12e3` as a number.
+    const q = powershellQuote;
+    return ["&", q(client.node), q(client.script), "--socket", q(client.socket), "--token", q(HOOK_TOKEN_PLACEHOLDER), "--session", q(sessionId), "--epoch", String(runtimeEpoch)].join(" ");
+  }
   return [shellQuote(client.node), shellQuote(client.script), "--socket", shellQuote(client.socket), "--token", HOOK_TOKEN_PLACEHOLDER, "--session", shellQuote(sessionId), "--epoch", String(runtimeEpoch)].join(" ");
+}
+
+/** Why the `cmd` form cannot carry these paths, or null when every word is plain. */
+export function cmdHookProblem(client: HookClientPaths, sessionId: string): string | null {
+  const bad = [client.node, client.script, client.socket, sessionId].find((word) => !cmdPlainWord(word));
+  return bad === undefined ? null : `${bad} holds a space or a character cmd.exe reads, and the status line command cannot quote it on Windows`;
 }
 
 // ------------------------------------------------------------------ M3: the hook client's integrity
@@ -151,9 +196,11 @@ export interface FileFacts {
   uid: number;
   mode: number;
   /** Each ancestor directory of the realpath, nearest first, up to `/`. */
-  dirs: { path: string; uid: number; mode: number }[];
+  dirs: { path: string; uid: number; mode: number; access?: WindowsAccess }[];
   /** Hex SHA-256 of the contents; null when not hashed (the node binary). */
   sha256: string | null;
+  /** Windows: the owner and access list, which decide there instead of `uid` and `mode`. */
+  access?: WindowsAccess;
 }
 
 export interface HookClientFacts {
@@ -162,6 +209,8 @@ export interface HookClientFacts {
   socket: string;
   /** The coordinator's own uid: files and their directories must belong to it or to root. */
   uid: number;
+  /** Windows: the coordinator's own SID. Present exactly when the facts carry access lists. */
+  user_sid?: string;
 }
 
 function fileFacts(path: string, hash: boolean): FileFacts {
@@ -176,18 +225,35 @@ function fileFacts(path: string, hash: boolean): FileFacts {
   return { path, realpath: real, uid: st.uid, mode: st.mode & 0o7777, dirs, sha256: hash ? createHash("sha256").update(readFileSync(real)).digest("hex") : null };
 }
 
-/** Reads what M3 checks, at launch. Throws when a path does not exist; the caller turns that into hooks off. */
-export function inspectHookClient(client: HookClientPaths, uid: number = process.getuid?.() ?? 0): HookClientFacts {
-  return { node: fileFacts(client.node, false), script: fileFacts(client.script, true), socket: client.socket, uid };
+/**
+ * Reads what M3 checks, at launch. Throws when a path does not exist; the caller turns that into hooks
+ * off. On Windows it also reads every path's access list (windows-access.ts), in one call.
+ */
+export function inspectHookClient(client: HookClientPaths, uid: number = process.getuid?.() ?? 0, platform: NodeJS.Platform = process.platform, readAccess: AccessReader = readWindowsAccess): HookClientFacts {
+  const node = fileFacts(client.node, false);
+  const script = fileFacts(client.script, true);
+  if (platform !== "win32") return { node, script, socket: client.socket, uid };
+  const paths = [...new Set([node, script].flatMap((f) => [f.realpath, ...f.dirs.map((d) => d.path)]))];
+  const facts = readAccess(paths);
+  const withAccess = (f: FileFacts): FileFacts => ({
+    ...f,
+    ...(facts.access[f.realpath] ? { access: facts.access[f.realpath] } : {}),
+    dirs: f.dirs.map((d) => ({ ...d, ...(facts.access[d.path] ? { access: facts.access[d.path] } : {}) })),
+  });
+  return { node: withAccess(node), script: withAccess(script), socket: client.socket, uid, user_sid: facts.user };
 }
 
-/** The roots a workspace-write Codex sandbox may write by default: the worktree, `/tmp`, and `$TMPDIR` (E6). */
-export const DEFAULT_TMP_ROOTS = ["/tmp", "/private/tmp", "/var/folders", "/private/var/folders"];
+/**
+ * The roots a workspace-write Codex sandbox may write by default: the worktree, `/tmp`, and `$TMPDIR`
+ * (E6). Windows has no `/tmp`: its temp folder is the user's own, `%TEMP%`.
+ */
+export const DEFAULT_TMP_ROOTS = process.platform === "win32" ? [tmpdir()] : ["/tmp", "/private/tmp", "/var/folders", "/private/var/folders"];
 
-/** `child` is `root` or inside it, compared on resolved absolute paths. */
-export function within(child: string, root: string): boolean {
-  const c = resolve(child);
-  const r = resolve(root);
+/** `child` is `root` or inside it, compared on resolved absolute paths. Windows compares without case, as its file systems do. */
+export function within(child: string, root: string, platform: NodeJS.Platform = process.platform): boolean {
+  const fold = (p: string): string => (platform === "win32" ? p.toLowerCase() : p);
+  const c = fold(resolve(child));
+  const r = fold(resolve(root));
   return c === r || c.startsWith(r.endsWith(sep) ? r : `${r}${sep}`);
 }
 
@@ -214,6 +280,11 @@ export function hookClientProblems(facts: HookClientFacts, roots: WritableRoots,
     const owners = [f, ...f.dirs];
     for (const o of owners) {
       const where = o === f ? `the ${name} ${f.realpath}` : o.path;
+      // Windows: the owner and access list decide; Node's uid and mode are placeholders there.
+      if (facts.user_sid !== undefined) {
+        problems.push(...accessProblems(where, o.access, o !== f, facts.user_sid));
+        continue;
+      }
       if (o.uid !== facts.uid && o.uid !== 0) problems.push(`${where} belongs to uid ${o.uid}, not this user or root`);
       // A sticky world-writable directory such as /tmp is still a place others can plant files; the
       // temp roots are refused above, and every other directory must be owner-writable only.

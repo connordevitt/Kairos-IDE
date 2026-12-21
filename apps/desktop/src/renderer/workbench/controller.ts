@@ -4,6 +4,7 @@
 // persistence. Focus rules (M14 decision B): only user intents call into it,
 // so agent output and attention never open, move, or focus a panel.
 // Closing a panel only unmounts its view; nothing here terminates a session.
+import { isAppProject } from "@kairos/domain/project-rules";
 import type { FileRoot, WorkMode } from "./intents.js";
 import { CoalescedWriter, layoutStorageKey, restoreLayout, serializeLayout, realTimers, type Timers } from "./layout.js";
 import { CHANGES_LIST_WIDTH, DEFAULT_MODE, FILE_COLUMN_SHARE, FILE_KINDS, REVIEW_PLAN_PATH, SUPERVISE_KINDS, boundElsewhere, hierarchyPanel, modeTemplate, placementFor, prototypeKeepsFile, retargetsTo, shownAgent, shownProject, shownTask, showsAgentSlot, templateFocus, templateSlot, templateUsesTask, type ModeContext, type Placement, type Position } from "./modes.js";
@@ -40,6 +41,8 @@ export interface WorkbenchSurface {
    * the file column). Optional for fakes.
    */
   fitBeside?(narrowId: string, wideId: string, width: number, share: number): void;
+  /** KAI-304: shows or hides a panel's whole group; its panels stay open and keep their place. Optional for fakes. */
+  setGroupVisible?(id: string, visible: boolean): void;
 }
 
 export type KeyValueStore = { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void };
@@ -67,6 +70,10 @@ export type ControllerSnapshot = {
    * Settings): the badge names the project. Null in any other layout and mode.
    */
   shownProjectId: string | null;
+  /** KAI-304: Prototype's worktree tree is on screen. It starts hidden each time the mode is entered; false in the other modes. */
+  worktreeOpen: boolean;
+  /** KAI-304: the panel whose group carries the Show/Hide worktree button (the leftmost one); null where there is no worktree to show. */
+  worktreeToggleAt: string | null;
   /**
    * KAI-121: bumps each time the user picks a multiplexer tile, even the one
    * already highlighted, so the rail can bring that agent's task back after
@@ -110,6 +117,12 @@ export type ControllerOptions = {
    * All. Review shows it when no task is picked.
    */
   currentProject?: () => string | null;
+  /**
+   * KAI-298: the project's central plan or master plan (plan.md, technical-design-master-plan.md,
+   * master-plan.md in the project folder, else the repository's), null when it has none. Entering
+   * Review's project view opens it in the file column; without this option nothing opens.
+   */
+  projectPlan?: (projectId: string) => Promise<{ root: FileRoot; path: string } | null>;
   /** The last agent the user opened in an earlier run (legacy 1.9a preference). */
   initialAgentId?: string | null;
   timers?: Timers;
@@ -154,6 +167,8 @@ export class WorkbenchController {
   private agentPicked = false;
   /** KAI-241: the project the rail showed last (projectShown). */
   private railProjectId: string | null = null;
+  /** KAI-304: whether Prototype shows its worktree tree; lasts until the mode is entered again or reset. */
+  private treeWanted = false;
   /** Agents whose tiles the multiplexer shows now (empty while it is not mounted). */
   private shown: ReadonlySet<string> = new Set();
   private readonly opts: ControllerOptions;
@@ -167,7 +182,7 @@ export class WorkbenchController {
     try { nav = opts.storage?.getItem(superviseStorageKey(opts.windowId)) ?? null; } catch { nav = null; }
     let reviewEdit = false;
     try { reviewEdit = opts.storage?.getItem(reviewEditStorageKey(opts.windowId)) === "1"; } catch { reviewEdit = false; }
-    this.snapshot = { mode: DEFAULT_MODE, focusAgentId: opts.initialAgentId ?? null, selectedAgentId: null, shownAgentId: null, shownTaskId: null, shownProjectId: null, pickSeq: 0, activePanelId: null, restoreNote: null, supervise: parseSuperviseNav(nav), superviseSearch: { query: "", page: 0 }, superviseZoom: null, reviewEdit };
+    this.snapshot = { mode: DEFAULT_MODE, focusAgentId: opts.initialAgentId ?? null, selectedAgentId: null, shownAgentId: null, shownTaskId: null, shownProjectId: null, worktreeOpen: false, worktreeToggleAt: null, pickSeq: 0, activePanelId: null, restoreNote: null, supervise: parseSuperviseNav(nav), superviseSearch: { query: "", page: 0 }, superviseZoom: null, reviewEdit };
     this.writer = new CoalescedWriter(() => this.persist(), opts.writeDelayMs, opts.timers ?? realTimers);
   }
 
@@ -185,6 +200,7 @@ export class WorkbenchController {
     this.surface = surface;
     this.restore();
     this.offs.push(surface.onLayoutChange((structural) => {
+      if (structural && !this.applying) this.keepSomethingShown();
       this.refreshSelection();
       if (this.applying) return;
       if (structural) this.manualEpoch += 1;
@@ -269,7 +285,23 @@ export class WorkbenchController {
       // KAI-241: the project's files are in the Docs tab, so it fronts the hierarchy beside the file.
       const docs = panelSpec({ kind: "docs", projectId }).id;
       if (this.surface?.panels().some((p) => p.id === docs) === true) this.surface.focusPanel(docs);
-      if (params !== null) this.open(params, title);
+      if (params === null) return;
+      // KAI-298: the file the user asked for wins over the project plan entering Review would open.
+      this.planEpoch += 1;
+      this.open(params, title);
+    });
+  }
+
+  /**
+   * KAI-298: the project's full Vault Manager, in the file column of Review's project view (beside
+   * the Main branch | Worktree | Docs | Vault group, where the project plan opens).
+   */
+  openProjectVault(projectId: string): void {
+    if (projectId === "" || isAppProject(projectId) || !this.valid({ kind: "vaultview", projectId })) return;
+    this.pickProject(projectId, this.pickedProjectId === projectId ? this.projectKept : false);
+    this.whenAttached(() => {
+      if (this.snapshot.mode !== "review" || this.snapshot.shownProjectId !== projectId) this.applyTemplate("review");
+      this.open({ kind: "vaultview", projectId });
     });
   }
 
@@ -456,11 +488,67 @@ export class WorkbenchController {
     this.whenAttached(() => {
       // KAI-122 lane F: the Review button while in Review keeps the layout and brings the plan forward.
       if (mode === this.snapshot.mode) {
-        if (mode === "review") this.revealPlan(this.snapshot.shownAgentId, this.snapshot.shownAgentId === null ? this.snapshot.shownTaskId : null);
+        // KAI-298: in the project view, the project's central plan comes forward instead.
+        if (mode === "review" && this.snapshot.shownProjectId !== null) this.revealProjectPlan(this.snapshot.shownProjectId);
+        else if (mode === "review") this.revealPlan(this.snapshot.shownAgentId, this.snapshot.shownAgentId === null ? this.snapshot.shownTaskId : null);
         return;
       }
       this.applyTemplate(mode);
     });
+  }
+
+  /**
+   * KAI-304: shows or hides Prototype's worktree tree. Hidden, the tree stays open in the layout, so
+   * the mode still knows its agent. A tree whose tab was closed comes back at the left edge.
+   */
+  toggleWorktree(): void {
+    this.whenAttached(() => {
+      if (this.snapshot.mode !== "prototype" || this.snapshot.worktreeToggleAt === null) return;
+      const surface = this.surface!;
+      this.treeWanted = !this.snapshot.worktreeOpen;
+      this.beginApply();
+      try {
+        if (this.treeWanted && this.worktreePanel() === undefined) {
+          const tree = modeTemplate("prototype", this.context()).find((p) => p.spec.params.kind === "files");
+          if (tree !== undefined) surface.addPanel(tree.spec, { direction: "left" });
+        }
+        this.showWorktree();
+      } finally {
+        this.endApply();
+      }
+      this.writer.cancel();
+      this.persist();
+      this.refreshSelection();
+    });
+  }
+
+  /** Prototype's worktree tree, on screen or hidden. */
+  private worktreePanel(): { id: string; group?: string } | undefined {
+    return hierarchyPanel(this.surface?.panels() ?? [], "prototype");
+  }
+
+  /** Puts the tree on screen at its compact width, or hides it and moves the focus off it. */
+  private showWorktree(): void {
+    const surface = this.surface;
+    const tree = this.worktreePanel();
+    if (surface === null || tree === undefined) return;
+    const beside = surface.panels().filter((p) => p.id !== tree.id && (p.group === undefined || p.group !== tree.group));
+    if (beside.length === 0) this.treeWanted = true; // The only view never hides.
+    surface.setGroupVisible?.(tree.id, this.treeWanted);
+    const center = beside.find((p) => p.kind === "placeholder") ?? beside[0];
+    if (center === undefined) return;
+    if (this.treeWanted) { surface.fitBeside?.(tree.id, center.id, CHANGES_LIST_WIDTH, FILE_COLUMN_SHARE); return; }
+    const active = surface.activePanelId();
+    if (active === null || !beside.some((p) => p.id === active)) surface.focusPanel(center.id);
+  }
+
+  /** The user closed every view beside a hidden tree: show the tree rather than an empty workbench. */
+  private keepSomethingShown(): void {
+    if (this.snapshot.mode !== "prototype" || this.treeWanted) return;
+    const tree = this.worktreePanel();
+    if (tree === undefined) return;
+    const panels = this.surface?.panels() ?? [];
+    if (panels.every((p) => p.id === tree.id || (p.group !== undefined && p.group === tree.group))) this.showWorktree();
   }
 
   /** Re-applies the current mode's template, discarding manual changes; Supervise also returns to the tasks level with automatic pane layouts. */
@@ -724,6 +812,7 @@ export class WorkbenchController {
       if (open.some((p) => p.id === spec.id)) {
         surface.focusPanel(spec.id);
         if (title !== undefined && title.trim() !== "") surface.setTitle(spec.id, spec.title);
+        this.revealWorktreeGroup(spec.id);
         return;
       }
       const welcome = open.find((p) => p.kind === "welcome");
@@ -736,7 +825,19 @@ export class WorkbenchController {
       if (welcome !== undefined && params.kind !== "welcome") surface.closePanel(welcome.id);
       surface.focusPanel(spec.id);
       this.focusFileColumn(params.kind, spec.id, others, position);
+      this.revealWorktreeGroup(spec.id);
     });
+  }
+
+  /** KAI-304: a view opened as a tab beside Prototype's hidden worktree tree brings that column back. */
+  private revealWorktreeGroup(id: string): void {
+    if (this.snapshot.mode !== "prototype" || this.treeWanted) return;
+    const tree = this.worktreePanel();
+    const opened = this.surface?.panels().find((p) => p.id === id);
+    if (tree === undefined || opened === undefined || (opened.id !== tree.id && (opened.group === undefined || opened.group !== tree.group))) return;
+    this.treeWanted = true;
+    this.showWorktree();
+    this.refreshSelection();
   }
 
   /**
@@ -817,6 +918,7 @@ export class WorkbenchController {
       const terminal = template.find((p) => p.spec.params.kind === "agent") ?? template[0];
       if (front !== undefined && front !== terminal && isOpen(front.spec.id)) surface.focusPanel(front.spec.id);
       if (terminal !== undefined && isOpen(terminal.spec.id)) surface.focusPanel(terminal.spec.id);
+      if (mode === "prototype" && !this.treeWanted) this.showWorktree(); // KAI-304: a hidden tree stays hidden.
     } finally {
       this.endApply();
     }
@@ -850,27 +952,53 @@ export class WorkbenchController {
       const task = taskId ?? (agentId === null ? null : this.opts.taskForAgent(agentId) ?? this.knownTasks.get(agentId) ?? (await this.opts.resolveTask?.(agentId)) ?? null);
       if (task === null || !current()) return;
       if (!(await exists(task)) || !current()) return;
-      const params = documentParams({ kind: "task", task_id: task }, REVIEW_PLAN_PATH);
-      const spec = panelSpec(params);
-      const active = surface.activePanelId();
-      const front = active === entered || active === spec.id;
-      const before = surface.panels().filter((p) => p.kind !== "welcome");
-      if (before.some((p) => p.id === spec.id)) {
-        if (front) surface.focusPanel(spec.id);
-        return;
-      }
-      this.beginApply();
-      try {
-        const position = before.length > 0 ? placementFor(params.kind, before, active, "review") : undefined;
-        surface.addPanel(spec, position);
-        this.focusFileColumn(params.kind, spec.id, before, position);
-        surface.focusPanel(front || active === null ? spec.id : active);
-      } finally {
-        this.endApply();
-      }
-      this.writer.cancel();
-      this.persist();
+      this.placePlan(surface, documentParams({ kind: "task", task_id: task }, REVIEW_PLAN_PATH), entered);
     })().catch(() => { /* No plan opens; Review stays as it is. */ });
+  }
+
+  /**
+   * KAI-298: entering Review's project view (its template applied, the Review button while it is up)
+   * opens the project's central plan or master plan in the file column, by revealPlan's rules: never
+   * twice, never blocking the mode, applied only while Review still shows this project and no newer
+   * entry or an explicitly opened file superseded it; a panel the user made active meanwhile keeps the front.
+   */
+  private revealProjectPlan(projectId: string): void {
+    const find = this.opts.projectPlan;
+    const surface = this.surface;
+    if (find === undefined || surface === null || isAppProject(projectId)) return;
+    const epoch = ++this.planEpoch;
+    const entered = surface.activePanelId();
+    const current = () => epoch === this.planEpoch && this.surface === surface && this.snapshot.mode === "review" && this.snapshot.shownProjectId === projectId;
+    void (async () => {
+      const plan = await find(projectId);
+      if (plan === null || !current()) return;
+      const params = documentParams(plan.root, plan.path);
+      if (!this.valid(params)) return;
+      this.placePlan(surface, params, entered);
+    })().catch(() => { /* No plan opens; the project view stays as it is. */ });
+  }
+
+  /** Opens (or fronts) a plan in Review's file column; `entered` was active when the lookup began. */
+  private placePlan(surface: WorkbenchSurface, params: PanelParams, entered: string | null): void {
+    const spec = panelSpec(params);
+    const active = surface.activePanelId();
+    const front = active === entered || active === spec.id;
+    const before = surface.panels().filter((p) => p.kind !== "welcome");
+    if (before.some((p) => p.id === spec.id)) {
+      if (front) surface.focusPanel(spec.id);
+      return;
+    }
+    this.beginApply();
+    try {
+      const position = before.length > 0 ? placementFor(params.kind, before, active, "review") : undefined;
+      surface.addPanel(spec, position);
+      this.focusFileColumn(params.kind, spec.id, before, position);
+      surface.focusPanel(front || active === null ? spec.id : active);
+    } finally {
+      this.endApply();
+    }
+    this.writer.cancel();
+    this.persist();
   }
 
   private context(): ModeContext {
@@ -901,6 +1029,8 @@ export class WorkbenchController {
       if (focus !== null) surface.fitBeside?.(focus.list, focus.center, CHANGES_LIST_WIDTH, FILE_COLUMN_SHARE);
       const first = surface.panels()[0];
       if (first !== undefined) surface.focusPanel(first.id);
+      this.treeWanted = false; // KAI-304
+      if (mode === "prototype") this.showWorktree();
     } finally {
       this.endApply();
     }
@@ -908,7 +1038,8 @@ export class WorkbenchController {
     this.writer.cancel();
     this.persist();
     if (ctx.agentId !== null && ctx.taskId === null && templateUsesTask(mode)) this.completeTemplate(mode, ctx.agentId);
-    if (mode === "review") this.revealPlan(ctx.agentId, ctx.taskId);
+    if (mode === "review" && ctx.agentId === null && ctx.taskId === null && ctx.projectId != null) this.revealProjectPlan(ctx.projectId); // KAI-298
+    else if (mode === "review") this.revealPlan(ctx.agentId, ctx.taskId);
   }
 
   /**
@@ -960,6 +1091,9 @@ export class WorkbenchController {
       this.beginApply();
       try {
         surface.fromJSON(result.layout.dockview);
+        // KAI-304: a restored Prototype starts with its worktree hidden too, as a restored mode does with the queue rail.
+        this.treeWanted = false;
+        if (result.layout.mode === "prototype") this.showWorktree();
         this.patch({ mode: result.layout.mode, restoreNote: null, ...this.selection(result.layout.mode) });
         // KAI-179: a restored Review of an agentless task keeps building for that task.
         this.pickedTaskId = this.snapshot.shownTaskId;
@@ -1034,7 +1168,7 @@ export class WorkbenchController {
   }
 
   /** The selection fields for a mode, from the panels open now; published with a mode change, not after it. */
-  private selection(mode: WorkMode, focus = this.snapshot.focusAgentId): Pick<ControllerSnapshot, "selectedAgentId" | "shownAgentId" | "shownTaskId" | "shownProjectId"> {
+  private selection(mode: WorkMode, focus = this.snapshot.focusAgentId): Pick<ControllerSnapshot, "selectedAgentId" | "shownAgentId" | "shownTaskId" | "shownProjectId" | "worktreeOpen" | "worktreeToggleAt"> {
     const panels = this.surface?.panels() ?? [];
     const open = focus !== null && panels.some((p) =>
       (p.params.kind === "multiplexer" && this.shown.has(focus)) || (p.params.kind === "agent" && p.params.agentId === focus));
@@ -1043,7 +1177,12 @@ export class WorkbenchController {
     const shownAgentId = mode === "supervise" ? null : hierarchy ? shownAgent(panels, mode) : open ? focus : null;
     const shownTaskId = mode === "review" && shownAgentId === null ? shownTask(panels) : null;
     const shownProjectId = mode === "review" && shownAgentId === null && shownTaskId === null ? shownProject(panels) : null;
-    return { selectedAgentId: open ? focus : null, shownAgentId, shownTaskId, shownProjectId };
+    const tree = mode === "prototype" ? this.worktreePanel() : undefined;
+    const worktreeOpen = tree !== undefined && this.treeWanted;
+    const beside = panels.filter((p) => p.id !== tree?.id && (p.group === undefined || p.group !== tree?.group));
+    const worktreeToggleAt = mode !== "prototype" || (tree === undefined && focus === null) || beside.length === 0 ? null
+      : worktreeOpen ? tree!.id : (beside.find((p) => p.kind === "placeholder") ?? beside[0]!).id;
+    return { selectedAgentId: open ? focus : null, shownAgentId, shownTaskId, shownProjectId, worktreeOpen, worktreeToggleAt };
   }
 
   /** KAI-183: Review is showing its project layout. */

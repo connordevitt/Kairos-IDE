@@ -57,6 +57,11 @@ export interface ManifestEntry {
     no_alt_screen_flag: Fact<string>;
     /** The provider's home variable, inherited into the fresh environment so the user's login and settings stay visible. */
     home_env: Fact<string>;
+    /**
+     * What keeps a run one plain TUI whatever the user saved: flags and per-run settings. Antigravity 1.6's
+     * shared server outlives the pane, and its Agent View hides the prompt; 1.5 refuses both settings.
+     */
+    standalone?: Fact<{ flags: string[]; settings: Record<string, unknown> }>;
     /** Flags per provider-specific agent permission mode, from the CLI's own help. */
     permission_modes?: Fact<Partial<Record<PermissionMode, string[]>>>;
   };
@@ -171,6 +176,24 @@ export function loadManifest(dir: string = MANIFEST_DIR): ManifestEntry[] {
 /** The entry for this provider, version, and OS, or null when none covers it (rule 2). */
 export function selectEntry(entries: readonly ManifestEntry[], provider: string, version: string | null, os: Os): ManifestEntry | null {
   return entries.find((e) => e.provider === provider && e.os === os && (e.version_range === "*" || (version !== null && inRange(version, e.version_range)))) ?? null;
+}
+
+/** The versions a provider's reviewed entries cover on this OS, in words: "1.5.30 to 1.6.0". Adjoining ranges join. */
+export function reviewedVersions(entries: readonly ManifestEntry[], provider: string, os: Os): string {
+  const ranges = entries.filter((e) => e.provider === provider && e.os === os).map((e) => parseRange(e.version_range))
+    .flatMap((r) => (r?.lo && r.hi ? [{ lo: r.lo, hi: r.hi }] : [])).sort((a, b) => cmp(a.lo, b.lo));
+  const joined: { lo: Semver; hi: Semver }[] = [];
+  for (const r of ranges) {
+    const before = joined.at(-1);
+    if (before === undefined || cmp(r.lo, before.hi) > 0) joined.push(r);
+    else if (cmp(r.hi, before.hi) > 0) before.hi = r.hi;
+  }
+  const text = joined.map(({ lo, hi }) => {
+    if (hi[2] === 0) return `${lo.join(".")} or later, before ${hi.join(".")}`;
+    const last = [hi[0], hi[1], hi[2] - 1].join(".");
+    return cmp(lo, parseSemver(last)!) === 0 ? last : `${lo.join(".")} to ${last}`;
+  });
+  return text.join(" and ") || "none";
 }
 
 let reviewed: ManifestEntry[] | null = null;

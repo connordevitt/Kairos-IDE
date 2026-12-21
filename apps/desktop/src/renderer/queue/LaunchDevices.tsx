@@ -5,17 +5,26 @@
 // KAI-193 L5 (M21 section 8): another Mac is launchable when it is online, in the peer set, and has
 // the sheet's project installed; kairosd says why not otherwise ("Kairos project isn't on Mac Mini:
 // Add it in Settings › Devices"). A launch there goes through this Mac's kairosd (`owner.request`).
-import { useCallback, useEffect, useState } from "react";
+// KAI-191 (M12 section 13): under a desktop, its `nodes` are the computers Kairos reaches only over SSH.
+// A launch for a node stays with this Mac's kairosd and names it in provider_options.node.
+import { Fragment, useCallback, useEffect, useState, type KeyboardEvent } from "react";
 import type { KairosBridge } from "../bridge.js";
 import { errorCode, isUnavailable } from "../api/analytics.js";
+import { NodeScreens } from "../nodes/NodeScreens.js";
 import { uuidv7 } from "../uuid.js";
-import { LOCAL_HOST, THIS_HOST } from "@kairos/domain/host";
+import { LOCAL_HOST, THIS_HOST, remoteHost } from "@kairos/domain/host";
+
+/** KAI-191: one SSH node. `gateway`: reached through the desktop it is listed under; false when it is that desktop. */
+export type NodeLink = { state: "connecting" | "waiting_for_approval" | "connected" | "failed"; note: string | null; hostId: string | null; launchReason: string | null };
+export type ClusterNode = { node: string; gateway: boolean; host: string; launchable: boolean; reason: string | null; /** KAI-191: this Mac's link to the node's own Kairos; absent without one. */ link?: NodeLink };
 
 export type LaunchDevice = {
   deviceId: string; name: string; dnsName: string | null; os: string; online: boolean; self: boolean;
   lastSeen: string | null; launchable: boolean; reason: string | null;
   /** KAI-193 L5: the Kairos host behind another Mac in the peer set; null for this Mac or a non-member. */
   hostId?: string | null;
+  /** KAI-191: the SSH nodes behind (or at) this desktop; absent when there are none. */
+  nodes?: ClusterNode[];
 };
 export type TailscaleState = "running" | "stopped" | "logged_out" | "needs_approval" | "not_installed" | "unavailable";
 export type LaunchDevicesState =
@@ -31,6 +40,29 @@ export const THIS_MAC: LaunchDevice = { deviceId: "local", name: `This ${THIS_HO
 
 const str = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
 
+function parseLink(value: unknown): NodeLink | null {
+  if (typeof value !== "object" || value === null) return null;
+  const l = value as Record<string, unknown>;
+  const state = (["connecting", "waiting_for_approval", "connected", "failed"] as const).find((s) => s === l["state"]);
+  return state === undefined ? null : { state, note: str(l["note"]), hostId: str(l["host_id"]), launchReason: str(l["launch_reason"]) };
+}
+
+/** KAI-191: the node's own Kairos when a launch can run on it now, else null: then this Mac runs the agent. */
+export const nodeHost = (node: ClusterNode): string | null =>
+  (node.link?.state === "connected" && node.link.launchReason === null ? node.link.hostId : null);
+
+function parseNodes(value: unknown): ClusterNode[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((raw): ClusterNode[] => {
+    if (typeof raw !== "object" || raw === null) return [];
+    const n = raw as Record<string, unknown>;
+    const node = str(n["node"]);
+    if (node === null) return [];
+    const link = parseLink(n["link"]);
+    return [{ node, gateway: n["gateway"] === true, host: str(n["host"]) ?? node, launchable: n["launchable"] === true, reason: str(n["reason"]), ...(link === null ? {} : { link }) }];
+  });
+}
+
 /** A `launch.devices` body as rows, or null when it is not one. Unknown rows are skipped. */
 export function parseLaunchDevices(body: unknown): { devices: LaunchDevice[]; tailscale: { state: TailscaleState; note: string | null } } | null {
   if (typeof body !== "object" || body === null) return null;
@@ -42,10 +74,12 @@ export function parseLaunchDevices(body: unknown): { devices: LaunchDevice[]; ta
     const deviceId = str(d["device_id"]);
     const name = str(d["name"]);
     if (deviceId === null || name === null) return [];
+    const nodes = parseNodes(d["nodes"]);
     return [{
       deviceId, name, dnsName: str(d["dns_name"]), os: str(d["os"]) ?? "", online: d["online"] === true, self: d["self"] === true,
       lastSeen: str(d["last_seen"]), launchable: d["launchable"] === true, reason: str(d["reason"]),
       hostId: d["self"] === true ? null : str(d["host_id"]),
+      ...(nodes.length === 0 ? {} : { nodes }),
     }];
   });
   if (!devices.some((d) => d.self)) devices.unshift(THIS_MAC);
@@ -60,6 +94,18 @@ export const selectable = (d: LaunchDevice): boolean => d.online && d.launchable
 export function defaultDevice(devices: readonly LaunchDevice[], remembered: string | null): LaunchDevice {
   const last = remembered === null ? undefined : devices.find((d) => d.deviceId === remembered && selectable(d));
   return last ?? devices.find((d) => d.self) ?? THIS_MAC;
+}
+
+/** What the box remembers and compares for a node; a Tailscale device ID never has this prefix. */
+export const nodeKey = (node: string): string => `node:${node}`;
+
+/** The remembered node when it can launch now, else null (the choice is then a device). */
+export function chosenNode(devices: readonly LaunchDevice[], remembered: string | null): { device: LaunchDevice; node: ClusterNode } | null {
+  for (const device of devices) {
+    const node = device.nodes?.find((n) => n.launchable && nodeKey(n.node) === remembered);
+    if (node !== undefined) return { device, node };
+  }
+  return null;
 }
 
 export function rememberedDevice(): string | null {
@@ -91,9 +137,13 @@ export const TAILSCALE_LABELS: Record<TailscaleState, string> = {
   unavailable: "Tailscale not running",
 };
 
-/** The sheet's device read: once on open and on Refresh (never polled), plus the chosen row. */
+/** The sheet's device read: once on open and on Refresh (never polled), plus the chosen row. `selected` is a chosen node's desktop. */
 export function useLaunchDevices(bridge: KairosBridge, enabled: boolean, projectId: string | null = null): {
   state: LaunchDevicesState; selected: LaunchDevice; select(deviceId: string): void; refresh(): void;
+  /** KAI-191: the chosen node, or null when a device is chosen. */
+  node?: ClusterNode | null;
+  /** Counts Refresh, so the chosen node's screens are read again with the list. */
+  refreshes?: number;
 } {
   const [state, setState] = useState<LaunchDevicesState>({ phase: "loading", devices: [THIS_MAC], tailscale: null });
   const [chosen, setChosen] = useState<string | null>(() => rememberedDevice());
@@ -116,22 +166,33 @@ export function useLaunchDevices(bridge: KairosBridge, enabled: boolean, project
     });
     return () => { live = false; };
   }, [bridge, enabled, nonce, projectId]);
-  const selected = defaultDevice(state.devices, chosen);
+  const picked = chosenNode(state.devices, chosen);
   return {
-    state, selected,
+    state, selected: picked?.device ?? defaultDevice(state.devices, chosen), node: picked?.node ?? null, refreshes: nonce,
     select: useCallback((deviceId: string) => setChosen(deviceId), []),
     refresh: useCallback(() => setNonce((n) => n + 1), []),
   };
 }
 
+/** The choice to remember after a launch: the node's key, or the device's ID. */
+export const choiceKey = (devices: { selected: LaunchDevice; node?: ClusterNode | null }): string =>
+  (devices.node != null ? nodeKey(devices.node.node) : devices.selected.deviceId);
+
 /**
  * KAI-193 L5: the launch target the sheet's Device box chose. Another Mac gets a bridge whose calls go
  * to that Mac's kairosd through this Mac's (`owner.request`), so the launch, the new task's fields,
  * and the prompt record land on the Mac that runs the agent. This Mac (or no box) keeps the bridge.
+ * KAI-191: so does a cluster node, which `node` names for provider_options, unless it has a linked
+ * Kairos of its own with the project: that one runs the launch.
  */
-export type LaunchTarget = { remote: false; bridge: KairosBridge } | { remote: true; bridge: KairosBridge; hostId: string; name: string };
+export type LaunchTarget = { remote: false; bridge: KairosBridge; node?: string } | { remote: true; bridge: KairosBridge; hostId: string; name: string; node?: string };
 
-export function launchTarget(bridge: KairosBridge, devices: { state: LaunchDevicesState; selected: LaunchDevice } | null): LaunchTarget {
+export function launchTarget(bridge: KairosBridge, devices: { state: LaunchDevicesState; selected: LaunchDevice; node?: ClusterNode | null } | null): LaunchTarget {
+  if (devices !== null && devices.state.phase !== "hidden" && devices.node != null) {
+    const { node } = devices.node;
+    const hostId = nodeHost(devices.node);
+    return hostId === null ? { remote: false, bridge, node } : { remote: true, bridge: ownerBridge(bridge, hostId), hostId, name: node, node };
+  }
   const chosen = devices === null || devices.state.phase === "hidden" ? null : devices.selected;
   if (chosen === null || chosen.self || typeof chosen.hostId !== "string" || !selectable(chosen)) return { remote: false, bridge };
   return { remote: true, bridge: ownerBridge(bridge, chosen.hostId), hostId: chosen.hostId, name: chosen.name };
@@ -164,7 +225,7 @@ function DeviceRow(props: { device: LaunchDevice; checked: boolean; disabled: bo
   return (
     <button type="button" role="radio" aria-checked={props.checked} disabled={props.disabled || !can}
       className={`fq-device${props.checked ? " on" : ""}${can ? "" : " unavailable"}`} onClick={props.onSelect}
-      title={can ? `Launch on ${device.name}` : device.reason ?? "Not available"}>
+      title={can ? `Launch on ${device.name}` : device.reason ?? "Not available"} tabIndex={props.checked ? 0 : -1}>
       <span className={`fq-dot${device.online ? " online" : ""}`} aria-hidden="true" />
       <span className="fq-device-name">{device.name}</span>
       <span className="fq-device-meta">{facts.map((f) => <span key={f}>{f}</span>)}</span>
@@ -173,9 +234,74 @@ function DeviceRow(props: { device: LaunchDevice; checked: boolean; disabled: bo
   );
 }
 
+/** A desktop that cannot launch but leads to nodes that may: their heading, not a row that failed. */
+function GatewayHeading(props: { device: LaunchDevice; now: number }) {
+  const { device } = props;
+  const seen = device.online ? null : lastSeenText(device.lastSeen, props.now);
+  return (
+    <div className="fq-device-heading">
+      <span className={`fq-dot${device.online ? " online" : ""}`} aria-hidden="true" />
+      <span className="fq-device-name" title={device.name}>{device.name}</span>
+      <span className="fq-device-meta">{["Gateway", device.online ? "Online" : "Offline", seen === null ? null : `seen ${seen}`].filter((f) => f !== null).map((f) => <span key={f}>{f}</span>)}</span>
+    </div>
+  );
+}
+
+function NodeRow(props: { node: ClusterNode; device: LaunchDevice; checked: boolean; disabled: boolean; onSelect(): void }) {
+  const { node } = props;
+  const detail = node.launchable ? (node.gateway ? null : `${props.device.name} itself, over SSH`) : node.reason;
+  return (
+    <button type="button" role="radio" aria-checked={props.checked} disabled={props.disabled || !node.launchable}
+      className={`fq-device fq-node${props.checked ? " on" : ""}${node.launchable ? "" : " unavailable"}`} onClick={props.onSelect}
+      title={node.launchable ? `Launch for ${node.node}` : node.reason ?? "Not available"} tabIndex={props.checked ? 0 : -1}>
+      <span className={`fq-dot${node.launchable ? " online" : ""}`} aria-hidden="true" />
+      <span className="fq-device-name">{node.node}</span>
+      <span className="fq-device-meta"><span>{node.link?.state === "connected" ? "Linked" : "SSH"}</span>{node.host === node.node ? null : <span>{node.host}</span>}</span>
+      {detail !== null ? <span className="fq-device-detail">{detail}</span> : null}
+    </button>
+  );
+}
+
+/** The row an arrow, Home, or End key moves to among the box's selectable rows, or null for any other key. */
+export function nextRow(key: string, current: number, count: number): number | null {
+  if (count === 0) return null;
+  switch (key) {
+    case "ArrowDown": case "ArrowRight": return (current + 1) % count;
+    case "ArrowUp": case "ArrowLeft": return current <= 0 ? count - 1 : current - 1;
+    case "Home": return 0;
+    case "End": return count - 1;
+    default: return null;
+  }
+}
+function moveChoice(event: KeyboardEvent<HTMLDivElement>): void {
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  // Devices and nodes are one list in document order, so the keys cross both levels.
+  const rows = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button[role=radio]:not(:disabled)")];
+  const next = nextRow(event.key, rows.findIndex((row) => row === event.target), rows.length);
+  if (next === null) return;
+  event.preventDefault();
+  rows[next]!.focus();
+  rows[next]!.click();
+}
+
+/** What a launch for the chosen node does: an agent needs this Mac's internet and sign-ins, a terminal does not. */
+export function nodeLaunchText(node: string, terminal: boolean, at?: ClusterNode): string {
+  if (at !== undefined && nodeHost(at) !== null) return terminal ? `The terminal runs in Kairos on ${node} and stays open there.` : `The agent runs on ${node}, in its own worktree there.`;
+  const here = terminal ? `The terminal opens on ${node}.` : `The agent runs on this ${remoteHost()} and sends its heavy work to ${node}.`;
+  const why = at?.link === undefined ? null : at.link.state === "connected" ? at.link.launchReason : at.link.note ?? "Kairos is connecting to it";
+  return why === null ? here : `${here} Not in Kairos on ${node} yet: ${why}${why.endsWith(".") ? "" : "."}`;
+}
+
 /** The Device box: one row per desktop with its Tailscale status, Refresh, and why a row is off. */
-export function LaunchDeviceField(props: { devices: ReturnType<typeof useLaunchDevices>; disabled?: boolean }) {
+export function LaunchDeviceField(props: {
+  devices: ReturnType<typeof useLaunchDevices>; disabled?: boolean;
+  /** KAI-191: the form launches a terminal (Shell), which runs on the node itself. */
+  terminal?: boolean;
+  /** KAI-191: lists the chosen node's screens. */
+  bridge?: KairosBridge;
+}) {
   const { state, selected } = props.devices;
+  const node = props.devices.node ?? null;
   const [now] = useState(() => Date.now());
   if (state.phase === "hidden") return null;
   const headline = state.phase === "loading" ? "Reading Tailscale…" : state.phase === "failed" ? state.note : TAILSCALE_LABELS[state.tailscale.state];
@@ -188,13 +314,28 @@ export function LaunchDeviceField(props: { devices: ReturnType<typeof useLaunchD
         <span className="spacer" />
         <button type="button" className="fq-link" onClick={props.devices.refresh} disabled={props.disabled || state.phase === "loading"}>Refresh</button>
       </div>
-      <div className="fq-device-list" role="radiogroup" aria-label="Device">
-        {state.devices.map((d) => (
-          <DeviceRow key={d.deviceId} device={d} checked={d.deviceId === selected.deviceId} disabled={props.disabled === true} now={now} onSelect={() => props.devices.select(d.deviceId)} />
-        ))}
+      <div className="fq-device-list" role="radiogroup" aria-label="Device" onKeyDown={moveChoice}>
+        {state.devices.map((d) => {
+          const nodes = d.nodes ?? [];
+          const row = nodes.length > 0 && !selectable(d) ? <GatewayHeading key={d.deviceId} device={d} now={now} />
+            : <DeviceRow key={d.deviceId} device={d} checked={node === null && d.deviceId === selected.deviceId} disabled={props.disabled === true} now={now} onSelect={() => props.devices.select(d.deviceId)} />;
+          if (nodes.length === 0) return row;
+          return (
+            <Fragment key={d.deviceId}>
+              {row}
+              <div className="fq-node-list" role="group" aria-label={`Computers behind ${d.name}`}>
+                {nodes.map((n) => <NodeRow key={n.node} node={n} device={d} checked={node?.node === n.node} disabled={props.disabled === true} onSelect={() => props.devices.select(nodeKey(n.node))} />)}
+              </div>
+            </Fragment>
+          );
+        })}
       </div>
+      {node !== null ? <small className="fq-node-launch" role="status">{nodeLaunchText(node.node, props.terminal === true, node)}</small> : null}
+      {node !== null && props.bridge !== undefined
+        ? <NodeScreens key={`${node.node}:${props.devices.refreshes ?? 0}`} bridge={props.bridge} node={node.node} disabled={props.disabled === true} /> : null}
       <small className="muted">{state.phase === "ready" && state.tailscale.note !== null
         ? state.tailscale.note
+        : node !== null ? "Kairos remembers the last device used."
         : "Online desktops on your tailnet. The agent launches on the selected device; Kairos remembers the last one used."}</small>
     </div>
   );

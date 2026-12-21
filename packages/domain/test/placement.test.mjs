@@ -98,6 +98,56 @@ test("blocked-conflict: ambiguous matches and a task from another project", () =
   assert.equal(conflicting.create, null);
 });
 
+// KAI-323: the selected project settles which project a shared checkout means.
+test("a selected project that matches the checkout wins, however many other projects match it", () => {
+  const shared = (id, name, own = []) => ({ project_id: id, name, repositories: [...own, repo("r-a", "/src/alpha/.git", "git@github.com:ex/alpha.git")] });
+  const twin = shared("p-twin", "Twin");
+  const third = shared("p-third", "Third", [repo("r-x", "/scratch/third/.git")]);
+  // The selected project wins wherever it sits in the list; it never depends on match order.
+  for (const projects of [[ALPHA, twin, third, BETA], [third, twin, BETA, ALPHA]]) {
+    for (const selected of [ALPHA, twin, third]) {
+      const plan = decide({ project_id: selected.project_id }, null, projects);
+      assert.equal(shape(plan), "placed/created-task");
+      assert.equal(plan.project.project_id, selected.project_id);
+      assert.equal(plan.repository.repository_id, "r-a");
+      assert.deepEqual(plan.create, { title: "Do the thing" });
+      assert.deepEqual(plan.candidates, []);
+      assert.equal(plan.conflict, undefined);
+    }
+    // With nothing to create, the project is still settled: no-task, not a conflict.
+    const idle = decide({ project_id: "p-alpha", create: false }, null, projects);
+    assert.equal(shape(idle), "project-inbox/no-task");
+    assert.equal(idle.project.project_id, "p-alpha");
+  }
+});
+
+test("a selected project places in its own repository when another project's clone shares the origin", () => {
+  const clone = { project_id: "p-clone", name: "Clone", repositories: [repo("r-c", "/clone/.git", "https://github.com/ex/alpha")] };
+  const cwd_repository = { toplevel: "/src/alpha", common_dir: "/src/alpha/.git", origin: "git@github.com:ex/alpha.git" };
+  const byOrigin = decide({ project_id: "p-clone", cwd_repository }, null, [ALPHA, clone]);
+  assert.equal(shape(byOrigin), "placed/created-task");
+  assert.equal(byOrigin.project.project_id, "p-clone");
+  assert.equal(byOrigin.repository.repository_id, "r-c", "never the other project's repository");
+});
+
+test("still blocked: several matches with none selected, only other projects match, another project's task", () => {
+  const twin = { ...ALPHA, project_id: "p-twin", name: "Twin" };
+  const projects = [ALPHA, twin, BETA, OTHER];
+  const loose = decide({}, null, projects);
+  assert.equal(shape(loose), "blocked-conflict/ambiguous");
+  assert.deepEqual(loose.candidates, ["p-alpha", "p-twin"]);
+  for (const [list, others] of [[[ALPHA, BETA], ["Alpha"]], [projects, ["Alpha", "Twin"]]]) {
+    const elsewhere = decide({ project_id: "p-beta" }, null, list);
+    assert.equal(shape(elsewhere), "blocked-conflict/conflicting");
+    assert.equal(elsewhere.project.project_id, "p-beta");
+    assert.deepEqual(elsewhere.conflict, { selected: "Beta", others, via: "checkout" });
+    assert.equal(elsewhere.create, null);
+  }
+  const named = decide({ project_id: "p-alpha" }, { task: task("p-twin", "TWI-001"), via: "explicit-task", agent_id: null }, projects);
+  assert.equal(shape(named), "blocked-conflict/conflicting");
+  assert.deepEqual(named.conflict, { selected: "Alpha", others: ["Twin"], via: "task" });
+});
+
 test("an explicit task wins over the working directory's own project match", () => {
   const plan = decide({ cwd_repository: { toplevel: "/src/beta", common_dir: "/src/beta/.git", origin: null } }, { task: task("p-beta", "BET-001"), via: "explicit-task", agent_id: null });
   assert.equal(shape(plan), "placed/explicit-task");

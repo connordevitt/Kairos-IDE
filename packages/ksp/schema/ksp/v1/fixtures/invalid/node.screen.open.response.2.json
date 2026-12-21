@@ -1,0 +1,13 @@
+{
+  "type": "node.screen.open",
+  "direction": "response",
+  "body": {
+    "url": "vnc://127.0.0.1:5901",
+    "local_port": 5901
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/reused",
+    "keyword": "required"
+  }
+}

@@ -198,7 +198,7 @@ test("the mode switcher marks the current mode and offers Reset layout", () => {
 });
 
 test("the registry has a component for every panel kind; placeholders are labeled", () => {
-  assert.deepEqual(Object.keys(PANEL_COMPONENTS).sort(), ["agent", "branch", "changes", "development", "diff", "docs", "document", "editor", "evidence", "files", "guideline", "library", "multiplexer", "placeholder", "projectmap", "welcome"]); // KAI-115 adds library; KAI-110 lane 4 adds development, guideline, projectmap
+  assert.deepEqual(Object.keys(PANEL_COMPONENTS).sort(), ["agent", "branch", "changes", "development", "diff", "docs", "document", "editor", "evidence", "files", "guideline", "library", "multiplexer", "placeholder", "projectmap", "vault", "vaultview", "welcome"]); // KAI-115 adds library; KAI-110 lane 4 adds development, guideline, projectmap; KAI-298 adds vault, vaultview
   const controller = new WorkbenchController({ windowId: "main", storage: new MemoryStore(), taskForAgent: () => null, timers: new FakeTimers() });
   const bridge = new FakeBridge();
   const services = { model: new ListModel(bridge), controller, onTerminalHandle: () => {} };
@@ -208,6 +208,9 @@ test("the registry has a component for every panel kind; placeholders are labele
   // KAI-116: the preview slot is the M19 canvas panel, loading its session list.
   assert.match(render("placeholder", { kind: "placeholder", slot: "preview" }), /class="cv-panel".*Loading…/);
   assert.match(render("welcome", { kind: "welcome" }), /Pick an agent in the queue/);
+  // KAI-298: the project's Vault tab and Vault Manager open on their store, values never in the page.
+  assert.match(render("vault", { kind: "vault", projectId: "p1" }), /class="vault vault-tab".*Opening the vault…/);
+  assert.match(render("vaultview", { kind: "vaultview", projectId: "p1" }), /class="vault vault-manager".*Secrets &amp; Env Vars/);
   assert.match(render("files", { kind: "files", root: { kind: "task", task_id: "t1" } }), /wb-fill/);
   assert.match(render("editor", { kind: "editor", root: { kind: "task", task_id: "t1" }, path: "a.json" }), /wb-fill/);
   assert.match(render("evidence", { kind: "evidence", taskId: "t1" }), /Loading evidence/);

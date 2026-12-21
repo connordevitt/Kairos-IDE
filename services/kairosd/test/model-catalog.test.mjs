@@ -110,6 +110,14 @@ test("Codex falls back to the catalog file it keeps; agy is never asked for mode
   assert.deepEqual(rows.unread, ["antigravity"]);
 });
 
+test("KAI-191: on a Mac without a desktop login, agy is asked as in an SSH session, where it reads its sign-in file", async (t) => {
+  const { env } = fakeHome(t, { agy: `if (!process.env.SSH_CONNECTION) process.exit(1); if (process.argv[2] === "models") console.log("m\\tM");` });
+  const { SSH_CONNECTION: _ssh, ...desktop } = env;
+  assert.deepEqual((await new ModelCatalog(catalogSources({ env: desktop, ...NONE })).list()).unread, ["antigravity"]);
+  const headless = await new ModelCatalog(catalogSources({ env: { ...desktop, KAIROS_PTY_LAUNCHD_DOMAIN: "user" }, ...NONE })).list();
+  assert.deepEqual(headless.providers.map((r) => [r.provider, r.models.length]), [["antigravity", 1]]);
+});
+
 test("the floor, the age, concurrent callers, and a reading refreshed behind an answer", async () => {
   let now = 0; let reads = 0; let release = null;
   const source = { provider: "codex", identity: async () => "v1", read: async () => { reads += 1; if (release !== null) await release.wait; return [{ model: `m${reads}`, label: "M", efforts: [] }]; } };

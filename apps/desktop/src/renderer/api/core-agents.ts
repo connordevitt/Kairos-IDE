@@ -6,10 +6,18 @@
 import { COPILOT_MODEL_CHOICES } from "../copilot-models.js";
 import type { KairosBridge } from "../bridge.js";
 import type { NotifySettings } from "@kairos/domain/notifications";
+import type { QChatProvider } from "@kairos/domain/qchat";
+import type { ScopeAutoStructure, ScopeMaxDepth } from "@kairos/domain/scopes";
 import type { StrategyId } from "@kairos/domain/task-matching";
 import { uuidv7 } from "../uuid.js";
 import { orchestratorSettingsChanged } from "../qchat/model.js";
 import { isProviderPermissionMode, type PermissionMode, type PermissionProvider } from "../launch-options.js";
+import type { AccentStyle, ThemeChoice } from "../theme/appearance-prefs.js";
+import type { BackgroundChoice } from "../theme/background-theme.js";
+import type { HighlightChoice } from "../theme/highlight-color.js";
+import type { TerminalAppearance } from "../terminal-appearance.js";
+import type { ViewStyle } from "../shell/view-prefs.js";
+import type { CardMode } from "../queue/density-prefs.js";
 
 export type CoreProvider = "claude" | "codex" | "copilot";
 export type CoreSettings = {
@@ -23,11 +31,15 @@ export type CoreSettings = {
   "placement.strategy"?: StrategyId;
   /** KAI-152: Settings › Join at, the confidence a match needs to join. Absent from an older kairosd. */
   "placement.match_confidence"?: number | null;
-  /** KAI-152: Settings › Provider order. Absent from an older kairosd, which has no fallback. */
-  "models.provider_order"?: CoreProvider[] | null;
+  /** KAI-152 / KAI-301: Settings › Provider order. Absent from an older kairosd, which has no fallback. */
+  "models.provider_order"?: QChatProvider[] | null;
   "extraction.provider": CoreProvider | null;
   "extraction.model": string | null;
   "extraction.effort": string | null;
+  /** KAI-295: the task cleaner. Absent from an older kairosd, which has no cleaner. */
+  "cleaner.provider"?: CoreProvider;
+  "cleaner.model"?: string | null;
+  "cleaner.effort"?: string | null;
   /**
    * KAI-104: Live agent status. Each user prompt updates the agent's one-phrase status in its task
    * card. Absent from a kairosd without agent B's setting, which the sheets read as on.
@@ -35,6 +47,12 @@ export type CoreSettings = {
   "activity.enabled"?: boolean;
   /** KAI-255: launches carry the structured report format. Absent from an older kairosd, read as off. */
   "output.structured"?: boolean;
+  /** KAI-317: one daily copy of the database stays beside the live one. Absent from an older kairosd, read as off. */
+  "backups.enabled"?: boolean;
+  /** KAI-316: Hybrid Dynamic 3-Tier Scopes master switch, max tier depth (1..3), and dynamic structure mode. */
+  "scopes.enabled"?: boolean;
+  "scopes.max_depth"?: ScopeMaxDepth;
+  "scopes.auto_structure"?: ScopeAutoStructure;
   /** Settings › Agent permissions: each provider's launch default. Absent from an older kairosd, read as "ask". */
   "permissions.claude"?: PermissionMode;
   "permissions.codex"?: PermissionMode;
@@ -46,18 +64,18 @@ export type CoreSettings = {
    * KAI-130 QChat port: the agent that answers in QChat and every task chat. Absent from a kairosd
    * before QChat; read as Claude on its default model and effort, auto-clear off.
    */
-  "qchat.provider"?: "claude" | "codex" | "copilot";
+  "qchat.provider"?: QChatProvider;
   "qchat.model"?: string | null;
   "qchat.effort"?: string | null;
   /** Minutes a QChat tab may idle before it is cleared; null never clears. */
   "qchat.auto_clear_minutes"?: number | null;
   /**
-   * KAI-154: QChat's Orchestrator (its first tab and every task chat): its own provider, model, and
-   * effort (null: Opus 5.5 at medium on Claude), Watch agents (it acts when supervised agents stop;
+   * KAI-154 / KAI-301: QChat's Orchestrator (its first tab and every task chat): its own provider, model, and
+   * effort (null: provider default), Watch agents (it acts when supervised agents stop;
    * default off), Quiet (it holds per-agent notices for records it handles; default on), and its
    * panel color (null: purple). Absent from a kairosd before KAI-154.
    */
-  "qchat.orchestrator.provider"?: "claude" | "codex" | "copilot";
+  "qchat.orchestrator.provider"?: QChatProvider;
   "qchat.orchestrator.model"?: string | null;
   "qchat.orchestrator.effort"?: string | null;
   "qchat.orchestrator.watch"?: boolean;
@@ -75,6 +93,21 @@ export type CoreSettings = {
    * from a kairosd before KAI-166.
    */
   "sessions.idle_suspend_minutes"?: number | null;
+  /** KAI-178: Settings › Maximum agents (1 to 400); null or absent is Auto. Absent from a kairosd before KAI-178. */
+  "sessions.max_agents"?: number | null;
+  /** KAI-161: shared Appearance settings synced between Mac and paired phones. Absent from an older kairosd. */
+  "appearance.theme"?: ThemeChoice;
+  "appearance.accent"?: AccentStyle;
+  "appearance.opaque"?: boolean;
+  "appearance.background"?: BackgroundChoice | null;
+  "appearance.highlight"?: HighlightChoice | null;
+  "appearance.terminal"?: TerminalAppearance | null;
+  "appearance.view_style"?: ViewStyle;
+  "appearance.task_layout"?: CardMode;
+  "appearance.task_view"?: CardMode;
+  "appearance.supervise_panes"?: CardMode;
+  "appearance.task_notices"?: boolean;
+  "appearance.capacity_panel"?: boolean;
 } & Partial<NotifySettings>;
 /** A provider's launch permission default from Settings; "ask" when kairosd does not report it. */
 export const permissionSetting = (settings: Partial<CoreSettings> | null | undefined, provider: PermissionProvider): PermissionMode => {
@@ -109,6 +142,15 @@ export function idleDurationText(minutes: number | null): string {
   if (minutes >= 60 && minutes % 60 === 0) return minutes === 60 ? "1 hour" : `${String(minutes / 60)} hours`;
   return `${String(minutes)} min`;
 }
+/** KAI-178: the most Settings › Maximum agents takes (kairosd's MAX_AGENTS_CEILING, the terminal host's ceiling). */
+export const MAX_AGENTS_CEILING = 400;
+/** Settings › Maximum agents, or null for Auto (the default). */
+export const maxAgentsSetting = (settings: Partial<CoreSettings> | null | undefined): number | null => {
+  const value = settings?.["sessions.max_agents"];
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= MAX_AGENTS_CEILING ? value : null;
+};
+/** The choices the Settings control offers; null is Auto. A value set elsewhere is shown too. */
+export const MAX_AGENTS_CHOICES: readonly (number | null)[] = [null, 32, 64, 96, 128, 192, 256, MAX_AGENTS_CEILING];
 export type SettingsView = { settings: CoreSettings; malformed: boolean };
 
 /** Focus Queue's defaults for the core agents (focus_queue_placement.py DEFAULT_MODELS). */

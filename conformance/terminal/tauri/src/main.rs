@@ -51,8 +51,7 @@ fn env_flag(name: &str) -> bool {
 /// scripts/freeze_prototype.js), so one binary can run with the product's
 /// setting or without it.
 fn init_script(params: &str) -> Result<String, String> {
-    let value: serde_json::Value =
-        serde_json::from_str(params).map_err(|e| format!("KAI_WK_PARAMS is not JSON: {e}"))?;
+    let value: serde_json::Value = serde_json::from_str(params).map_err(|e| format!("KAI_WK_PARAMS is not JSON: {e}"))?;
     if !value.is_object() {
         return Err("KAI_WK_PARAMS must be a JSON object".into());
     }
@@ -82,9 +81,7 @@ fn main() {
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_secs(watchdog));
-                harness_line(format!(
-                    "{{\"final\":true,\"ok\":false,\"error\":\"harness watchdog: no result after {watchdog} s\"}}"
-                ));
+                harness_line(format!("{{\"final\":true,\"ok\":false,\"error\":\"harness watchdog: no result after {watchdog} s\"}}"));
                 handle.exit(WATCHDOG_EXIT);
             });
             harness_line(format!("{{\"harness\":\"start\",\"pid\":{},\"page\":{:?}}}", std::process::id(), page));

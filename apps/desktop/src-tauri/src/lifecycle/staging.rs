@@ -89,8 +89,7 @@ pub fn is_real_runtime_payload(payload_dir: &Path) -> bool {
 
 pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     let manifest: Manifest = serde_json::from_str(text).map_err(|e| format!("manifest.json is not a manifest: {e}"))?;
-    let safe_version = !manifest.version.is_empty()
-        && manifest.version.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '+' | '-'));
+    let safe_version = !manifest.version.is_empty() && manifest.version.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '+' | '-'));
     if !safe_version || manifest.files.is_empty() {
         return Err("manifest.json lacks a safe version or a file list".into());
     }
@@ -104,15 +103,13 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     Ok(manifest)
 }
 
-pub fn stage_runtime(options: &StageOptions) -> StageResult {
+pub fn stage_runtime(options: &StageOptions<'_>) -> StageResult {
     let runtime_dir = options.support.join("runtime");
-    let manifest = match fs::read_to_string(options.payload_dir.join("manifest.json"))
-        .map_err(|e| format!("manifest.json: {e}"))
-        .and_then(|text| parse_manifest(&text))
-    {
-        Ok(manifest) => manifest,
-        Err(error) => return StageResult::Failed { version: None, step: StageStep::Manifest, error },
-    };
+    let manifest =
+        match fs::read_to_string(options.payload_dir.join("manifest.json")).map_err(|e| format!("manifest.json: {e}")).and_then(|text| parse_manifest(&text)) {
+            Ok(manifest) => manifest,
+            Err(error) => return StageResult::Failed { version: None, step: StageStep::Manifest, error },
+        };
     let version = manifest.version.clone();
     let rt = runtime_dir.join(&version);
     if rt.join("manifest.json").exists() {
@@ -131,13 +128,11 @@ pub fn stage_runtime(options: &StageOptions) -> StageResult {
     }
 }
 
-fn stage_into(options: &StageOptions, manifest: &Manifest, runtime_dir: &Path, staging: &Path, rt: &Path) -> Result<StageResult, StageError> {
+fn stage_into(options: &StageOptions<'_>, manifest: &Manifest, runtime_dir: &Path, staging: &Path, rt: &Path) -> Result<StageResult, StageError> {
     let hooks = options.hooks;
     // 1. Free space for twice the payload.
     let needed = 2 * manifest.files.iter().map(|f| f.bytes).sum::<u64>();
-    let free = hooks
-        .free_bytes(runtime_dir)
-        .map_err(|e| StageError(StageStep::Disk, format!("free space of {}: {e}", runtime_dir.display())))?;
+    let free = hooks.free_bytes(runtime_dir).map_err(|e| StageError(StageStep::Disk, format!("free space of {}: {e}", runtime_dir.display())))?;
     if free < needed {
         return Err(StageError(
             StageStep::Disk,
@@ -230,7 +225,7 @@ fn file_mode(_info: &fs::Metadata) -> String {
 fn staging_id() -> String {
     use std::hash::{BuildHasher, RandomState};
     let seed = (std::process::id(), std::time::SystemTime::now(), std::thread::current().id());
-    let high = RandomState::new().hash_one(&seed);
+    let high = RandomState::new().hash_one(seed);
     let low = RandomState::new().hash_one((high, &seed));
     let hex = format!("{high:016x}{low:016x}");
     format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..])
@@ -246,7 +241,9 @@ fn is_mach_o(file: &Path) -> io::Result<bool> {
             n => read += n,
         }
     }
-    Ok([0xcffaedfe, 0xfeedfacf, 0xcafebabe, 0xcefaedfe].contains(&u32::from_be_bytes(magic)))
+    #[expect(clippy::unreadable_literal, reason = "the Mach-O magic numbers as documented")]
+    let magics = [0xcffaedfe, 0xfeedfacf, 0xcafebabe, 0xcefaedfe];
+    Ok(magics.contains(&u32::from_be_bytes(magic)))
 }
 
 fn verify_signature(file: &Path) -> Result<(), String> {
@@ -267,8 +264,7 @@ fn verify_signature(file: &Path) -> Result<(), String> {
 #[cfg(unix)]
 pub fn free_bytes(dir: &Path) -> io::Result<u64> {
     use std::os::unix::ffi::OsStrExt;
-    let path = std::ffi::CString::new(dir.as_os_str().as_bytes())
-        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path contains a NUL byte"))?;
+    let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path contains a NUL byte"))?;
     let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();
     // SAFETY: `path` is NUL-terminated and outlives the call; `stats` has room for one `statvfs`.
     if unsafe { libc::statvfs(path.as_ptr(), stats.as_mut_ptr()) } != 0 {
@@ -278,8 +274,8 @@ pub fn free_bytes(dir: &Path) -> io::Result<u64> {
     let stats = unsafe { stats.assume_init() };
     // The field widths differ by platform: macOS counts blocks in 32 bits, and
     // `c_ulong` is 32 bits on 32-bit targets, so neither cast is a no-op everywhere.
-    #[allow(clippy::unnecessary_cast)]
-    let free = (stats.f_bavail as u64).saturating_mul(stats.f_frsize as u64);
+    #[allow(clippy::unnecessary_cast, clippy::useless_conversion)]
+    let free = u64::from(stats.f_bavail).saturating_mul(stats.f_frsize as u64);
     Ok(free)
 }
 
@@ -491,10 +487,7 @@ mod tests {
     fn sha256_matches_the_nist_vectors() {
         assert_eq!(hex(b""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
         assert_eq!(hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-        assert_eq!(
-            hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
-            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
-        );
+        assert_eq!(hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"), "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
         let mut hasher = sha256::Sha256::new();
         for _ in 0..1000 {
             hasher.update(&[b'a'; 1000]);
@@ -517,10 +510,7 @@ mod tests {
     fn a_clean_stage_lands_every_manifest_file_with_its_hash_and_mode_then_reports_present() {
         let case = Case::new("clean");
         let rt = case.support.join("runtime/0.1.0");
-        assert_eq!(
-            case.stage(&NoHooks),
-            StageResult::Staged { version: "0.1.0".into(), rt: rt.clone(), removed_stale: vec![] }
-        );
+        assert_eq!(case.stage(&NoHooks), StageResult::Staged { version: "0.1.0".into(), rt: rt.clone(), removed_stale: vec![] });
         assert_eq!(file_mode(&fs::metadata(rt.join("native/node-pty/prebuilds/darwin-arm64/spawn-helper")).unwrap()), "100755");
         assert_eq!(fs::read_to_string(rt.join("kairosd/main.js")).unwrap(), "export {};\n");
         assert!(rt.join("manifest.json").exists());
@@ -547,7 +537,7 @@ mod tests {
         struct Truncate;
         impl StageHooks for Truncate {
             fn after_copy(&self, staged: &Path, file: &ManifestFile) -> io::Result<()> {
-                if file.path.ends_with(".node") {
+                if Path::new(&file.path).extension().is_some_and(|ext| ext == "node") {
                     fs::OpenOptions::new().write(true).open(staged)?.set_len(100)?;
                 }
                 Ok(())
@@ -637,9 +627,7 @@ mod tests {
     fn locked_file_a_sharing_violation_ebusy_as_on_windows_fails_at_copy() {
         let case = Case::new("ebusy");
         let old = case.seed_old_version();
-        let hooks = failing_copy(|_, from| {
-            from.ends_with("spawn-helper").then(|| io::Error::other("EBUSY: resource busy or locked, copyfile"))
-        });
+        let hooks = failing_copy(|_, from| from.ends_with("spawn-helper").then(|| io::Error::other("EBUSY: resource busy or locked, copyfile")));
         let (step, error) = failed(case.stage(&hooks));
         assert_eq!(step, StageStep::Copy);
         assert!(error.contains("spawn-helper: EBUSY"), "{error}");
@@ -684,10 +672,7 @@ mod tests {
         let shown = checked[0].to_string_lossy();
         let folder = checked[0].ancestors().nth(3).unwrap().file_name().unwrap().to_string_lossy().into_owned();
         assert!(shown.ends_with("/node/bin/node"), "{shown}");
-        assert!(
-            folder.strip_prefix(".staging-").is_some_and(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')),
-            "{shown}"
-        );
+        assert!(folder.strip_prefix(".staging-").is_some_and(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')), "{shown}");
         case.assert_old_intact_and_no_staging(&old);
     }
 

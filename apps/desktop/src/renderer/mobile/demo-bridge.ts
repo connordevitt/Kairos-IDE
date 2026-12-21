@@ -51,6 +51,8 @@ export function demoBridge(snapshot: DemoSnapshot = demoSnapshot()): KairosBridg
       if (file === undefined) throw new BridgeError("E_NOT_FOUND", `"${path}" did not change`);
       return { path, old_path: null, base_oid: diffs.list["base_oid"], ...file, binary: false, too_large: false };
     },
+    // KAI-327: New Task's worktree field (one real repository).
+    "project.repositories": (body) => ({ project_id: String(body["project_id"]), repositories: [{ repository_id: "01900000-0000-7000-8000-0000000000a1", path: "/Users/demo/Code/kairos" }], folder: "/Users/demo/Kairos/projects/demo/workspace" }),
     "qchat.get": (body) => demoTaskChat(String(body["conversation"] ?? "task:KAI-097").replace(/^task:/, "")),
   };
   return {

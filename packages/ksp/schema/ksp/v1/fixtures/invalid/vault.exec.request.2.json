@@ -1,0 +1,12 @@
+{
+  "type": "vault.exec",
+  "direction": "request",
+  "body": {
+    "timeout_ms": 50
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/timeout_ms",
+    "keyword": "minimum"
+  }
+}

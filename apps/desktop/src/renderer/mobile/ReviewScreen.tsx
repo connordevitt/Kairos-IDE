@@ -19,6 +19,7 @@ import { Empty } from "./common.js";
 import type { FileContent, FileNode } from "./draft-sources.js";
 import { FileBrowser, FileViewer } from "./FilesScreen.js";
 import { reviewTaskId, taskContext, unifiedDiff } from "./review-model.js";
+import { cliLabel } from "../queue/agent-labels.js";
 import { remoteHost } from "@kairos/domain/host";
 
 /** How often a shown Review reads its changes again. */
@@ -67,7 +68,7 @@ function AgentChanges(props: { bridge: KairosBridge; agent: AgentView; task: Tas
     <section className="m-review-agent" data-agent-id={props.agent.agent_id}>
       <div className="m-review-agent-head">
         <span className="m-review-agent-title">{agentTitle(props.agent, taskContext(props.task))}</span>
-        <span className="m-dim">{props.agent.provider}</span>
+        <span className="m-dim">{cliLabel(props.agent)}</span>
         {sum !== null && sum.files > 0 ? <span className="m-review-sum"><span className="m-add">+{sum.additions}</span> <span className="m-del">−{sum.deletions}</span></span> : null}
       </div>
       {changes.phase === "loading" ? <p className="m-dim">Loading changes…</p> : null}

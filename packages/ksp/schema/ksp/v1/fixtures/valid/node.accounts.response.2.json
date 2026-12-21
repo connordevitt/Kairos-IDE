@@ -1,0 +1,11 @@
+{
+  "type": "node.accounts",
+  "direction": "response",
+  "body": {
+    "node": "build-2",
+    "reachable": false,
+    "note": "It did not answer over SSH in time",
+    "accounts": [],
+    "observed_at": "2026-12-18T20:00:00.000Z"
+  }
+}

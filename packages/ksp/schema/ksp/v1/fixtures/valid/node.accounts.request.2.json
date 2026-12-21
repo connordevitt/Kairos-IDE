@@ -1,0 +1,8 @@
+{
+  "type": "node.accounts",
+  "direction": "request",
+  "body": {
+    "node": "build-2",
+    "provider": "antigravity"
+  }
+}

@@ -1,15 +1,16 @@
 // M9 sections 6.3, 6.4 and 7.3 (KAI-088 lane B): task-completion cleanup in kairosd. Preview is
 // read-only and keeps its plan in memory for 10 minutes; execute re-validates each item, opens
 // one journaled cleanup.execute with a workspace.cleanup child per item, and drives each child
-// forward: archive, move to trash, detach, delete the integrated branch, end sessions. Every
+// forward: archive, remove or trash the worktree, delete the integrated branch, end sessions. Every
 // step commits `applying` first (M5 section 6.3 rule 2) and observes Git before acting, so the
 // forward path and restart recovery are one function.
 //
-// KAI-189 (the maintainer, 2026-12-11; M9 section 6.4): a worktree whose work is integrated and which has
-// no uncommitted or untracked changes is removed at once (`remove_worktree`, workspace `purged`),
-// never trashed. Anything else stays in place for 48 hours after the task's completion when the
-// cleanup is automatic (the task trigger and the sweep), then is archived and trashed, and the
-// trash is purged 5 days later. Reopening the task within the 48 hours cancels it.
+// KAI-317 (the maintainer, 2026-12-18; M9 section 6.4; replaces KAI-189's holds): a task is finished when it is
+// resolved, cancelled or archived, and its worktrees go at once. With no uncommitted change the
+// worktree is removed (`remove_worktree`): its commits are in the integration branch, or kept by
+// its branch and an archive ref. With uncommitted changes they are committed to the archive ref,
+// build output is deleted, and the folder goes to the Mac Trash (`move_to_trash`). Moving the task
+// back to the queue restores the worktrees whose work was not integrated (restoreTask).
 //
 // Rules held here: the primary checkout is refused; a worktree a live session uses is refused;
 // a branch another workspace claims or another worktree has checked out is kept; dirty or
@@ -18,19 +19,21 @@
 // local integration ref; `integrationTargets`, `remoteStep` and `afterLocalRetire` are lane C's
 // seam for fetched remote refs and opt-in remote branch deletion (shown in the preview).
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { execFile } from "node:child_process";
+import { existsSync, readdirSync, rmdirSync, rmSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { isLive } from "@kairos/domain";
 import {
   GitError,
   archiveRef,
   checkOwnership,
   pathExists,
+  samePath,
   slugOfWorktree,
   taskSlug,
   trashManifestPath,
-  trashPath,
   utcStamp,
+  writeMarker,
   type Git,
   type IntegratedVia,
   type OwnershipCheck,
@@ -45,20 +48,18 @@ import type { CommandMeta, CommandOutcome } from "@kairos/storage";
 
 /** M9 section 7.4 `[Proposed]`: a preview plan lives 10 minutes in memory. */
 export const PLAN_LIFETIME_MS = 10 * 60_000;
-/** M9 section 6.4 (KAI-189): trash is purged 5 days after trashing (7 days after completion in all). */
-export const TRASH_HOLD_MS = 5 * 24 * 3_600_000;
-/** The old rule's 7-day trash hold, kept for trash staged before KAI-189 that was not merged and clean. */
-export const LEGACY_TRASH_HOLD_MS = 7 * 24 * 3_600_000;
-/** M9 section 6.4 (KAI-189): unmerged or dirty work stays in place this long after the task completes. */
-export const UNMERGED_HOLD_MS = 48 * 3_600_000;
+/** KAI-317: ignored folders with these names are rebuilt by a build or an install, so they are deleted, not trashed. */
+const BUILD_DIRS = new Set(["node_modules", "dist", "build", "target", ".turbo", ".next", ".vite"]);
+/** A Trash move is a rename; longer means macOS is waiting for something nobody will answer. */
+const TRASH_TIMEOUT_MS = 60_000;
 /** M9 section 6: recovery waits up to 30 s for Git locks, then sends the operation to review. */
 export const RECOVERY_LOCK_WAIT_MS = 30_000;
 
 export const CLEANUP_HANDLER_MODULE = new URL("./module.js", import.meta.url).href;
 
-export type Refusal = "R_PRIMARY" | "R_LIVE_SESSION" | "R_OWNERSHIP" | "R_OPEN_OPERATION" | "R_LOCKED" | "R_SUBMODULES" | "R_MISSING" | "R_HELD";
-export type Step = "archive" | "remove_worktree" | "move_to_trash" | "detach" | "delete_branch" | "delete_remote_branch" | "end_sessions";
-/** KAI-189: integrated and clean work is removed at once; anything else goes to the trash. */
+export type Refusal = "R_PRIMARY" | "R_LIVE_SESSION" | "R_OWNERSHIP" | "R_OPEN_OPERATION" | "R_LOCKED" | "R_SUBMODULES" | "R_MISSING";
+export type Step = "archive" | "remove_worktree" | "move_to_trash" | "delete_branch" | "delete_remote_branch" | "end_sessions";
+/** KAI-317: a worktree with no uncommitted change is removed; one with changes is archived and trashed. */
 export type Disposal = "remove" | "trash";
 
 /** M9 section 7.3's CleanupItem, plus how the branch was found integrated and why a branch is kept. */
@@ -73,10 +74,9 @@ export interface CleanupItem {
   dirty: { staged: number; unstaged: number; untracked: number; conflicted: number } | null;
   steps: Step[];
   archive_ref: string | null;
-  trash_path: string | null;
+  /** Always null since KAI-317 (the Mac Trash picks its own name); KSP requires the field. */
+  trash_path: null;
   disposal: Disposal | null;
-  /** R_HELD: when the 48-hour hold after the task's completion ends (ISO 8601). */
-  held_until: string | null;
   sessions: { session_id: string; state: string }[];
   refused: Refusal | null;
 }
@@ -91,8 +91,8 @@ export interface CleanupPayload {
   agent_id: string;
   task_id: string | null;
   path: string;
-  /** Null when the worktree is removed at once (disposal `remove`). */
-  trash_path: string | null;
+  /** Set only in payloads journaled before KAI-317, which moved worktrees to `.worktrees/.trash`. */
+  trash_path?: string | null;
   branch: string | null;
   head_oid: string;
   dirty_hash: string;
@@ -105,10 +105,11 @@ export interface CleanupPayload {
   /** Set before createRef (clean: head_oid at intent; dirty: the snapshot, patched before the ref). */
   archive_oid: string | null;
   sessions: { session_id: string; state: string }[];
-  /** KAI-189; absent in payloads journaled before it (read as `trash`). */
   disposal?: Disposal;
-  /** KAI-189: how long the trash waits before purge; absent before it (see purgeExpired). */
-  purge_hold_ms?: number | null;
+  /** KAI-317: the branch it had checked out (null: detached), when the agent left its own; `branch` is then never deleted. */
+  off_branch?: { checked_out: string | null };
+  /** KAI-317: cleaned because its task finished, so moving the task back to the queue restores it. */
+  restore_on_reopen?: boolean;
 }
 
 export interface ExecuteItem {
@@ -117,7 +118,7 @@ export interface ExecuteItem {
   code: string | null;
 }
 
-/** One trashed workspace, for lane C's remote follow-up (fetch, remote branch deletion). */
+/** One retired workspace, for lane C's remote follow-up (fetch, remote branch deletion). */
 export interface RetiredItem {
   workspace_id: string;
   repository_id: string;
@@ -143,6 +144,7 @@ export interface PurgeItem {
   workspace_id: string;
   outcome: "purged" | "held" | "review";
   code: string | null;
+  /** Kept for older clients: now, since nothing is held (KAI-317). */
   purge_after: string;
 }
 
@@ -150,8 +152,7 @@ interface Described {
   workspace: { id: string; repository_id: string; task_id: string | null; kind: string; immutable_path: string; branch: string | null; base_oid: string | null; state: string; trash_path: string | null };
   repository: { id: string; primary_path: string; common_dir: string; integration_ref: string } | null;
   agent_id: string | null;
-  /** `closed_at`: when the task last became resolved or cancelled (KAI-189's hold clock). */
-  task: { id: string; key: string; status: string; closed_at?: number | null } | null;
+  task: { id: string; key: string; status: string } | null;
   sessions: { id: string; state: string; ended: string | null; exit_json: string | null }[];
   open_operation: { id: string; kind: string; phase: string } | null;
   branch_claims: { id: string; task_id: string | null }[];
@@ -165,10 +166,10 @@ interface Planned {
   repository_gone?: boolean;
 }
 
-/** KAI-189: the automatic path's preview options. */
+/** The automatic path's preview options. */
 export interface PreviewOptions {
-  /** Hold unmerged or dirty work in place for UNMERGED_HOLD_MS after the task's completion. */
-  hold?: boolean;
+  /** The cleanup runs because the task finished: reopening it restores what was not integrated. */
+  finished?: boolean;
   /** Fetch each repository's remote first (`refresh`); repositories in this set were fetched already. */
   fetched?: Set<string>;
 }
@@ -237,6 +238,30 @@ export interface CleanupOptions {
    * cleanup then judges against the local refs.
    */
   refresh?: (repository: { id: string; primary_path: string; common_dir: string; integration_ref: string }) => Promise<unknown>;
+  /** KAI-317: moves a folder to the system trash. Unset or refused: the folder is removed, its work being in the archive ref. */
+  trash?: (path: string) => Promise<void>;
+}
+
+/** The Mac Trash through `/usr/bin/trash` (macOS 15+), which needs no Full Disk Access; undefined elsewhere. */
+export function systemTrash(platform: string = process.platform, tool = "/usr/bin/trash"): ((path: string) => Promise<void>) | undefined {
+  if (platform !== "darwin" || !existsSync(tool)) return undefined;
+  return (path) => new Promise((resolve, reject) => {
+    execFile(tool, [path], { timeout: TRASH_TIMEOUT_MS }, (error) => (error === null ? resolve() : reject(error)));
+  });
+}
+
+/** One task's worktree to bring back (cleanup.restorable). */
+interface Restorable {
+  workspace_id: string;
+  payload: string;
+  outcome: string;
+}
+
+/** A finished task and whether a session of it still runs (cleanup.finished_tasks). */
+interface FinishedTask {
+  task_id: string;
+  key: string;
+  live: number;
 }
 
 export interface PurgePayload {
@@ -318,7 +343,7 @@ export class CleanupRuntime {
     // Preview is read-only, so one worktree list per repository serves every item.
     const lists = new Lists(this.#o.git);
     if (options.fetched !== undefined) await this.#refresh(found.items, options.fetched);
-    for (const d of found.items) items.push(await this.#planItem(d, planId, utc, lists, options.hold === true ? now : null));
+    for (const d of found.items) items.push(await this.#planItem(d, planId, utc, lists, options.finished === true));
     items.sort((a, b) => (a.item.workspace_id < b.item.workspace_id ? -1 : 1));
     const plan: Plan = { plan_id: planId, plan_hash: planHash(items), created_at: now, scope, task_id: "task_id" in scope ? scope.task_id : null, items };
     for (const [id, old] of this.#plans) if (now - old.created_at > PLAN_LIFETIME_MS) this.#plans.delete(id);
@@ -347,12 +372,11 @@ export class CleanupRuntime {
     return this.#o.integrationTargets === undefined ? [repo.integration_ref] : [...(await this.#o.integrationTargets(repo))];
   }
 
-  /** `holdNow`: the clock for the automatic path's 48-hour hold, or null when nothing is held (a manual cleanup). */
-  async #planItem(d: Described, planId: string, utc: string, lists: Lists, holdNow: number | null): Promise<Planned> {
+  async #planItem(d: Described, planId: string, utc: string, lists: Lists, finished: boolean): Promise<Planned> {
     const ws = d.workspace;
     const item: CleanupItem = {
       workspace_id: ws.id, path: ws.immutable_path, branch: ws.branch, head_oid: null, merged: null, integrated_via: null, branch_kept: null,
-      dirty: null, steps: [], archive_ref: null, trash_path: null, disposal: null, held_until: null,
+      dirty: null, steps: [], archive_ref: null, trash_path: null, disposal: null,
       sessions: d.sessions.filter((s) => s.ended === null).map((s) => ({ session_id: s.id, state: s.state })), refused: null,
     };
     const refused = (code: Refusal): Planned => ({ item: { ...item, refused: code }, dirty_hash: null, payload: null });
@@ -368,26 +392,31 @@ export class CleanupRuntime {
     const dirs = pathExists(ws.immutable_path) ? await this.#o.git.gitDirs(ws.immutable_path) : null;
     const failed = await this.#ownership(ws.id, repo, { path: ws.immutable_path, trashed: false, branch: ws.branch, head: null }, { list, dirs });
     if (failed.includes("O1") || failed.includes("O3")) return refused("R_MISSING");
-    if (failed.length > 0) return refused("R_OWNERSHIP");
-    if (list.find((w) => w.path === ws.immutable_path)?.locked === true) return refused("R_LOCKED");
+    // KAI-317: an agent that merged or detached left its own branch (O4). The owner marker (O5) still says
+    // the worktree is Kairos's, so it is retired by what it holds; refusing it kept it forever.
+    if (failed.some((check) => check !== "O4")) return refused("R_OWNERSHIP");
+    const entry = list.find((w) => samePath(w.path, ws.immutable_path));
+    if (entry?.locked === true) return refused("R_LOCKED");
+    const offBranch = failed.length > 0 ? { checked_out: entry?.branch?.replace(/^refs\/heads\//, "") ?? null } : undefined;
     if (await this.#o.git.hasSubmodules(ws.immutable_path, dirs)) return refused("R_SUBMODULES");
     const fp = await this.#o.git.fingerprint(ws.immutable_path);
     if (fp.head === null) return refused("R_OWNERSHIP");
     const targets = await this.#targets(repo);
     const integration = await this.#o.git.isIntegrated(repo.primary_path, fp.head, targets);
     const ref = ws.branch === null ? null : `refs/heads/${ws.branch}`;
-    const claimed = d.branch_claims.length > 0 || list.some((w) => w.path !== ws.immutable_path && ref !== null && w.branch === ref);
+    const claimed = d.branch_claims.length > 0 || list.some((w) => !samePath(w.path, ws.immutable_path) && ref !== null && w.branch === ref);
     const slug = slugOfWorktree(repo.primary_path, ws.immutable_path) ?? taskSlug(d.task?.key, ws.task_id ?? planId);
     // Archive anything a branch deletion could make unreachable: dirty work, and commits that are
     // integrated only by patch or tree (cherry, squash). Ancestor-merged clean work needs none.
     const archive = !fp.clean || integration.via !== "ancestor";
-    const deleteBranch = integration.integrated && !claimed && ws.branch !== null;
+    const deleteBranch = integration.integrated && !claimed && ws.branch !== null && offBranch === undefined;
     const remote = deleteBranch && this.#o.remoteStep !== undefined && (await this.#o.remoteStep(repo, ws.branch!));
-    // KAI-189: integrated and clean work leaves no copy behind; the worktree is removed at once.
-    const disposal: Disposal = integration.integrated && fp.clean ? "remove" : "trash";
-    const steps: Step[] = disposal === "remove"
-      ? [...(archive ? (["archive"] as const) : []), "remove_worktree", ...(deleteBranch ? (["delete_branch"] as const) : []), ...(remote ? (["delete_remote_branch"] as const) : []), "end_sessions"]
-      : [...(archive ? (["archive"] as const) : []), "move_to_trash", ...(deleteBranch ? (["detach", "delete_branch"] as const) : []), ...(remote ? (["delete_remote_branch"] as const) : []), "end_sessions"];
+    // KAI-317: what is committed needs no copy of its folder; only uncommitted changes are worth the Trash.
+    const disposal: Disposal = fp.clean ? "remove" : "trash";
+    const steps: Step[] = [
+      ...(archive ? (["archive"] as const) : []), disposal === "remove" ? "remove_worktree" : "move_to_trash",
+      ...(deleteBranch ? (["delete_branch"] as const) : []), ...(remote ? (["delete_remote_branch"] as const) : []), "end_sessions",
+    ];
     const planned: CleanupItem = {
       ...item,
       head_oid: fp.head,
@@ -397,20 +426,14 @@ export class CleanupRuntime {
       dirty: fp.dirty,
       steps,
       archive_ref: archive ? archiveRef(slug, d.agent_id, utc, planId) : null,
-      trash_path: disposal === "trash" ? trashPath(repo.primary_path, slug, d.agent_id, utc) : null,
       disposal,
     };
-    // KAI-189: the automatic path holds anything that is not removed at once for 48 hours after completion.
-    const closedAt = d.task?.closed_at ?? null;
-    if (disposal === "trash" && holdNow !== null && closedAt !== null && holdNow < closedAt + UNMERGED_HOLD_MS) {
-      return { item: { ...planned, refused: "R_HELD", held_until: new Date(closedAt + UNMERGED_HOLD_MS).toISOString() }, dirty_hash: null, payload: null };
-    }
     const payload: CleanupPayload = {
       workspace_id: ws.id, plan_id: planId, repository_id: repo.id, primary_path: repo.primary_path, common_dir: repo.common_dir,
-      agent_id: d.agent_id, task_id: ws.task_id, path: ws.immutable_path, trash_path: planned.trash_path, branch: ws.branch,
+      agent_id: d.agent_id, task_id: ws.task_id, path: ws.immutable_path, branch: ws.branch,
       head_oid: fp.head, dirty_hash: fp.hash, clean: fp.clean, merged: integration.integrated, integrated_via: integration.via,
       integration_targets: targets, steps, archive_ref: planned.archive_ref, archive_oid: archive && fp.clean ? fp.head : null, sessions: planned.sessions,
-      disposal, purge_hold_ms: disposal === "trash" ? TRASH_HOLD_MS : null,
+      disposal, ...(offBranch === undefined ? {} : { off_branch: offBranch }), restore_on_reopen: finished && !(integration.integrated && fp.clean),
     };
     return { item: planned, dirty_hash: fp.hash, payload };
   }
@@ -497,7 +520,7 @@ export class CleanupRuntime {
     if (d.sessions.some(liveSession) || (this.#o.liveCwds?.() ?? []).some((cwd) => inside(cwd, d.workspace.immutable_path))) return true;
     const sessions = d.sessions.filter((s) => s.ended === null).map((s) => ({ session_id: s.id, state: s.state }));
     if (canonicalize(sessions) !== canonicalize(p.item.sessions)) return true;
-    if ((await this.#ownership(d.workspace.id, d.repository, { path: d.workspace.immutable_path, trashed: false, branch: d.workspace.branch, head: null }, { list: await lists.get(d.repository.common_dir) })).length > 0) return true;
+    if ((await this.#ownership(d.workspace.id, d.repository, { path: d.workspace.immutable_path, trashed: false, branch: d.workspace.branch, head: null }, { list: await lists.get(d.repository.common_dir) })).some((check) => check !== "O4" || p.payload?.off_branch === undefined)) return true;
     const fp = await this.#o.git.fingerprint(d.workspace.immutable_path);
     return fp.head !== p.item.head_oid || fp.hash !== p.dirty_hash;
   }
@@ -521,7 +544,7 @@ export class CleanupRuntime {
         retired.push({
           workspace_id: payload.workspace_id, repository_id: payload.repository_id, primary_path: payload.primary_path, branch: payload.branch, head_oid: payload.head_oid,
           merged: payload.merged, integrated_via: payload.integrated_via, branch_deleted: o["branch_deleted"] === true,
-          archive_ref: (o["archive_ref"] as string | null | undefined) ?? null, archive_oid: (o["archive_oid"] as string | null | undefined) ?? null, trash_path: payload.trash_path,
+          archive_ref: (o["archive_ref"] as string | null | undefined) ?? null, archive_oid: (o["archive_oid"] as string | null | undefined) ?? null, trash_path: payload.trash_path ?? null,
           disposal: payload.disposal ?? "trash",
         });
       }
@@ -572,7 +595,7 @@ export class CleanupRuntime {
     }
     // A resumed delete_branch step re-reads the ref and reports "branch_deleted" once it is gone,
     // so branchDeleted holds on every path through the loop.
-    const outcome = { archive_ref: p.archive_ref, archive_oid: p.archive_oid, trash_path: p.trash_path, branch_deleted: branchDeleted, integrated_via: p.integrated_via, head_oid: p.head_oid, disposal: p.disposal ?? "trash" };
+    const outcome = { archive_ref: p.archive_ref, archive_oid: p.archive_oid, trash_path: p.trash_path ?? null, branch_deleted: branchDeleted, integrated_via: p.integrated_via, head_oid: p.head_oid, disposal: p.disposal ?? "trash" };
     await this.#o.faultPoint?.("before:item_done", p);
     await this.#o.storage.apply("cleanup.item_done", { operation_id: op.id, outcome });
     removeEmptyParents(p.path, join(p.primary_path, ".worktrees"));
@@ -590,20 +613,19 @@ export class CleanupRuntime {
     return true;
   }
 
-  async #locate(p: { common_dir: string; path?: string; trash_path: string | null }): Promise<{ list: WorktreeEntry[]; src: WorktreeEntry | undefined; dst: WorktreeEntry | undefined }> {
+  async #locate(p: { common_dir: string; path?: string; trash_path?: string | null }): Promise<{ list: WorktreeEntry[]; src: WorktreeEntry | undefined; dst: WorktreeEntry | undefined }> {
     const list = await this.#o.git.worktreeList(p.common_dir);
-    return { list, src: p.path === undefined ? undefined : list.find((w) => w.path === p.path && pathExists(w.path)), dst: p.trash_path === null ? undefined : list.find((w) => w.path === p.trash_path && pathExists(w.path)) };
+    return { list, src: p.path === undefined ? undefined : list.find((w) => samePath(w.path, p.path!) && pathExists(w.path)), dst: p.trash_path == null ? undefined : list.find((w) => samePath(w.path, p.trash_path!) && pathExists(w.path)) };
   }
 
   /** Every step's first check (section 6.3 recovery row 1): ownership, then head and dirty hash unchanged. */
-  async #unchanged(p: CleanupPayload, trashed: boolean, list: readonly WorktreeEntry[]): Promise<Review | null> {
-    const where = trashed && p.trash_path !== null ? p.trash_path : p.path;
-    const dirs = await this.#o.git.gitDirs(where);
+  async #unchanged(p: CleanupPayload, list: readonly WorktreeEntry[]): Promise<Review | null> {
+    const dirs = await this.#o.git.gitDirs(p.path);
     const locks = [join(p.common_dir, "packed-refs.lock"), ...(dirs === null ? [] : [join(dirs.gitDir, "index.lock"), join(dirs.gitDir, "HEAD.lock")]), ...(p.branch === null ? [] : [join(p.common_dir, "refs", "heads", `${p.branch}.lock`)])];
     if (!(await this.#waitLocks(locks))) return review("E_GIT_LOCKED", "a Git lock persisted past the 30 s recovery wait", { locks: locks.filter((l) => existsSync(l)) });
-    const failed = await this.#ownership(p.workspace_id, { primary_path: p.primary_path, common_dir: p.common_dir }, { path: where, trashed, branch: p.branch, head: p.head_oid }, { list, dirs });
+    const failed = (await this.#ownership(p.workspace_id, { primary_path: p.primary_path, common_dir: p.common_dir }, { path: p.path, trashed: false, branch: p.branch, head: p.head_oid }, { list, dirs })).filter((check) => check !== "O4" || p.off_branch === undefined);
     if (failed.length > 0) return review("E_OWNERSHIP", `ownership checks ${failed.join(", ")} failed`, { failed });
-    const fp = await this.#o.git.fingerprint(where);
+    const fp = await this.#o.git.fingerprint(p.path);
     if (fp.head !== p.head_oid || fp.hash !== p.dirty_hash) return review("R_DRIFT", "the worktree changed since the preview", { head: fp.head });
     return null;
   }
@@ -614,7 +636,7 @@ export class CleanupRuntime {
     switch (step) {
       case "archive": {
         if (src === undefined || p.archive_ref === null) return review("R_REVIEW", "the worktree is not at its path before archiving", { src: src !== undefined, dst: dst !== undefined });
-        const changed = await this.#unchanged(p, false, list);
+        const changed = await this.#unchanged(p, list);
         if (changed !== null) return changed;
         const current = await this.#o.git.refOid(p.primary_path, p.archive_ref);
         if (current !== null) return current === p.archive_oid ? "done" : review("R_ARCHIVE_MOVED", "the archive ref points at another commit", { found: current });
@@ -635,54 +657,43 @@ export class CleanupRuntime {
         return "done";
       }
       case "remove_worktree": {
-        // KAI-189: integrated, clean work. `worktree remove --force` runs only after the head and the
-        // dirty hash match the preview (no uncommitted or untracked change), with the repository mutex held.
+        // `worktree remove --force` runs only after the head and the dirty hash match the preview (no
+        // uncommitted or untracked change), with the repository mutex held. The commits are safe first:
+        // the archive ref holds them, or the integration branch does.
         if (src !== undefined) {
-          const changed = await this.#unchanged(p, false, list);
+          const changed = await this.#unchanged(p, list);
           if (changed !== null) return changed;
           if (p.archive_ref !== null && (await this.#o.git.refOid(p.primary_path, p.archive_ref)) !== p.archive_oid) return review("R_ARCHIVE_MOVED", "the archive ref does not hold the recorded commit; nothing is removed without it");
-          if (!(await this.#o.git.isIntegrated(p.primary_path, p.head_oid, p.integration_targets)).integrated) return review("R_UNINTEGRATED", "the work is no longer integrated; nothing is removed");
+          if (p.archive_ref === null && !(await this.#o.git.isIntegrated(p.primary_path, p.head_oid, p.integration_targets)).integrated) return review("R_UNINTEGRATED", "the work is no longer integrated; nothing is removed");
           await this.#o.faultPoint?.("before:remove_worktree", p);
           await this.#o.git.worktreeRemove(repo, p.path);
           await this.#o.faultPoint?.("after:remove_worktree", p);
           return "done";
         }
         // Resumed after the removal: Git no longer lists it and nothing is at the path.
-        if (!pathExists(p.path) && !list.some((w) => w.path === p.path)) return "done";
+        if (!pathExists(p.path) && !list.some((w) => samePath(w.path, p.path))) return "done";
         return review("R_REVIEW", "the worktree is registered but gone, or present but unregistered");
       }
       case "move_to_trash": {
-        if (p.trash_path === null) return review("R_REVIEW", "no trash path was planned");
-        if (src !== undefined && dst === undefined && !pathExists(p.trash_path)) {
-          const changed = await this.#unchanged(p, false, list);
-          if (changed !== null) return changed;
-          if (p.archive_ref !== null && (await this.#o.git.refOid(p.primary_path, p.archive_ref)) !== p.archive_oid) return review("R_ARCHIVE_MOVED", "the archive ref does not hold the recorded commit; nothing moves without it");
-          await this.#o.faultPoint?.("before:move_to_trash", p);
-          await this.#o.git.worktreeMove(repo, p.path, p.trash_path);
-          await this.#o.faultPoint?.("after:move_to_trash", p);
-          this.#writeManifest(op.id, p);
+        // Resumed after the move: nothing is at the path. (Before KAI-317 it moved to `.worktrees/.trash`, still registered.)
+        if (!pathExists(p.path)) {
+          await this.#o.git.worktreePrune(repo);
           return "done";
         }
-        if (src === undefined && !pathExists(p.path) && dst !== undefined) {
-          const changed = await this.#unchanged(p, true, list);
-          if (changed !== null) return changed;
-          this.#writeManifest(op.id, p);
-          return "done";
-        }
-        return review("R_REVIEW", "the worktree is at both paths or neither", { src: src !== undefined, dst: dst !== undefined });
+        if (src === undefined) return review("R_REVIEW", "the worktree is present but unregistered");
+        const changed = await this.#unchanged(p, list);
+        if (changed !== null) return changed;
+        if (p.archive_ref === null || (await this.#o.git.refOid(p.primary_path, p.archive_ref)) !== p.archive_oid) return review("R_ARCHIVE_MOVED", "the archive ref does not hold the recorded commit; nothing moves without it");
+        await this.#o.faultPoint?.("before:move_to_trash", p);
+        await this.#discard(repo, p.path);
+        await this.#o.faultPoint?.("after:move_to_trash", p);
+        return "done";
       }
       case "detach": {
-        if (dst === undefined || p.trash_path === null) return review("R_REVIEW", "the trashed worktree is not registered");
-        const changed = await this.#unchanged(p, true, list);
-        if (changed !== null) return changed;
-        if (dst.detached && dst.head === p.head_oid) return "done";
-        if (p.branch !== null && dst.branch === `refs/heads/${p.branch}` && dst.head === p.head_oid) {
-          await this.#o.faultPoint?.("before:detach", p);
-          await this.#o.git.detach(p.trash_path);
-          await this.#o.faultPoint?.("after:detach", p);
-          return "done";
-        }
-        return review("R_REVIEW", "the trashed worktree is on another commit or branch", { head: dst.head, branch: dst.branch });
+        // Only in a cleanup journaled before KAI-317 and cut off by the upgrade: its worktree is in `.worktrees/.trash`.
+        if (dst === undefined || p.trash_path == null || dst.head !== p.head_oid) return review("R_REVIEW", "the trashed worktree is not registered, or is on another commit");
+        if (!dst.detached) await this.#o.git.detach(p.trash_path);
+        return "done";
       }
       case "delete_branch": {
         if (p.branch === null) return "done";
@@ -702,41 +713,125 @@ export class CleanupRuntime {
     }
   }
 
-  /** The manifest beside the trash entry, by temp file and rename. `purge_after` is informational; the journal decides purges. */
-  #writeManifest(operationId: string, p: CleanupPayload): void {
-    if (p.trash_path === null) return;
-    const now = this.#now();
-    const target = trashManifestPath(p.trash_path);
-    const manifest = {
-      schema: 1, kind: "worktree", workspace_id: p.workspace_id, agent_id: p.agent_id, task_id: p.task_id, plan_id: p.plan_id, operation_id: operationId,
-      original_path: p.path, trash_path: p.trash_path, branch: p.branch, head_oid: p.head_oid, archive_ref: p.archive_ref, archive_oid: p.archive_oid,
-      staged_at: new Date(now).toISOString(), purge_after: new Date(now + (p.purge_hold_ms ?? TRASH_HOLD_MS)).toISOString(),
-    };
-    const temp = `${target}.tmp-${process.pid}`;
-    writeFileSync(temp, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
-    renameSync(temp, target);
+  /**
+   * KAI-317: a worktree whose uncommitted work is in an archive ref. Its build output is deleted, so the
+   * space is free at once, and the rest goes to the system trash. Without one, or when it refuses, the
+   * folder is removed: a leftover is worse than losing a copy of what the archive ref holds.
+   */
+  async #discard(repo: { primary: string; commonDir: string }, path: string): Promise<void> {
+    if (this.#o.trash !== undefined) {
+      try {
+        for (const dir of await this.#o.git.ignoredDirs(path)) if (BUILD_DIRS.has(basename(dir))) rmSync(join(path, dir), { recursive: true, force: true });
+        await this.#o.trash(path);
+      } catch (error) {
+        this.#o.trace("cleanup.trash_refused", { path, message: String((error as Error)?.message ?? error).slice(0, 300) });
+      }
+    }
+    if (pathExists(path)) await this.#o.git.worktreeRemove(repo, path);
+    else await this.#o.git.worktreePrune(repo);
   }
 
   // ---------------------------------------------------------------- task trigger (M8 section 6.1, plan.md 2026-11-26)
 
   /**
-   * A task became resolved or cancelled (or the sweep found it): fetch, preview its workspaces with
-   * the 48-hour hold, and execute the plan at once. `held_until` is the earliest held item's end.
+   * A task finished: it was resolved, cancelled or archived (or the sweep found it so). Fetch, preview
+   * its workspaces, execute the plan at once, then clear worktrees under its folder Kairos has no row for.
    */
-  async cleanupTask(taskId: string, clientRole: string, uuid: () => string, pattern: RegExp, options: { fetched?: Set<string> } = {}): Promise<{ plan_id: string | null; items: ExecuteItem[]; retired: RetiredItem[]; held_until: number | null }> {
+  async cleanupTask(taskId: string, clientRole: string, uuid: () => string, pattern: RegExp, options: { fetched?: Set<string>; strays?: boolean } = {}): Promise<{ plan_id: string | null; items: ExecuteItem[]; retired: RetiredItem[] }> {
     await this.trimRecordings(taskId);
-    const plan = await this.preview({ task_id: taskId }, { hold: true, fetched: options.fetched ?? new Set() });
-    if (plan.items.length === 0) return { plan_id: null, items: [], retired: [], held_until: null };
-    const held = plan.items.map((i) => (i.held_until === null ? Number.POSITIVE_INFINITY : Date.parse(i.held_until)));
-    const heldUntil = Math.min(...held);
-    const heldOut = Number.isFinite(heldUntil) ? heldUntil : null;
-    if (heldOut !== null) this.#o.trace("cleanup.held", { task_id: taskId, held: held.filter(Number.isFinite).length, until: new Date(heldOut).toISOString() });
+    const plan = await this.preview({ task_id: taskId }, { finished: true, fetched: options.fetched ?? new Set() });
     await this.#observeGone(plan.plan_id);
+    let out: { plan_id: string | null; items: ExecuteItem[]; retired: RetiredItem[] };
+    if (plan.items.length === 0) out = { plan_id: null, items: [], retired: [] };
     // Nothing runnable (every item refused): report the refusals without journaling an empty
     // cleanup, so the daily sweep of a task with a permanently refused worktree adds no rows.
-    if (plan.items.every((i) => i.refused !== null)) return { plan_id: plan.plan_id, items: plan.items.map((i) => ({ workspace_id: i.workspace_id, outcome: "skipped" as const, code: i.refused })), retired: [], held_until: heldOut };
-    const out = (await this.execute({ command_id: uuid(), plan_id: plan.plan_id, plan_hash: plan.plan_hash }, clientRole, pattern)) as ExecuteResult;
-    return { plan_id: plan.plan_id, items: out.items, retired: out.retired, held_until: heldOut };
+    else if (plan.items.every((i) => i.refused !== null)) out = { plan_id: plan.plan_id, items: plan.items.map((i) => ({ workspace_id: i.workspace_id, outcome: "skipped" as const, code: i.refused })), retired: [] };
+    else {
+      const ran = (await this.execute({ command_id: uuid(), plan_id: plan.plan_id, plan_hash: plan.plan_hash }, clientRole, pattern)) as ExecuteResult;
+      out = { plan_id: plan.plan_id, items: ran.items, retired: ran.retired };
+    }
+    if (options.strays !== false) await this.sweepStrays(taskId);
+    return out;
+  }
+
+  /**
+   * KAI-317: the task is back in the queue, so each worktree its finish removed with work that was not
+   * integrated returns to its path: the branch at its commit, and any archived uncommitted changes as
+   * uncommitted again. One that fails stays archived and is traced; a new agent can still start from the ref.
+   */
+  async restoreTask(taskId: string): Promise<{ restored: string[]; failed: string[] }> {
+    const restored: string[] = [];
+    const failed: string[] = [];
+    for (const row of await this.#o.storage.query<Restorable[]>("cleanup.restorable", { task_id: taskId })) {
+      const p = JSON.parse(row.payload) as CleanupPayload;
+      const archived = (JSON.parse(row.outcome) as { archive_oid?: string | null }).archive_oid ?? null;
+      try {
+        const branch = p.off_branch === undefined ? p.branch : p.off_branch.checked_out;
+        await this.#o.mutex.run(p.common_dir, async () => {
+          const repo = { primary: p.primary_path, commonDir: p.common_dir };
+          await this.#o.git.worktreeRestore(repo, p.path, branch, p.head_oid, p.clean ? null : archived);
+          const dirs = await this.#o.git.gitDirs(p.path);
+          if (dirs === null || p.task_id === null) throw new Error("the restored path is not a task's worktree");
+          writeMarker(dirs.gitDir, { schema: 1, workspace_id: p.workspace_id, install_id: this.#o.installId, agent_id: p.agent_id, task_id: p.task_id });
+          await this.#o.storage.apply("cleanup.restored", { workspace_id: p.workspace_id });
+        });
+        restored.push(p.workspace_id);
+      } catch (error) {
+        failed.push(p.workspace_id);
+        this.#o.trace("cleanup.restore_failed", { workspace_id: p.workspace_id, archive_ref: p.archive_ref, message: String((error as Error)?.message ?? error).slice(0, 300) });
+      }
+    }
+    if (restored.length > 0) this.#o.trace("cleanup.restored", { task_id: taskId, workspaces: restored });
+    return { restored, failed };
+  }
+
+  /**
+   * KAI-317: worktrees under `.worktrees/<task>/` that no workspace row names (an agent's hand-made
+   * integration checkout, or Focus Queue's) go with their task by the same rule, once no session of it
+   * runs. Without a task, every finished task's. Never throws.
+   */
+  async sweepStrays(taskId?: string): Promise<number> {
+    let removed = 0;
+    try {
+      const { tasks, repositories, paths } = await this.#o.storage.query<{ tasks: FinishedTask[]; repositories: { primary_path: string; common_dir: string; integration_ref: string; id: string }[]; paths: string[] }>("cleanup.finished_tasks", taskId === undefined ? {} : { task_id: taskId });
+      const slugs = new Set(tasks.filter((t) => t.live === 0).map((t) => taskSlug(t.key, t.task_id)));
+      if (slugs.size === 0) return 0;
+      const known = new Set(paths);
+      const busy = this.#o.liveCwds?.() ?? [];
+      for (const r of repositories) {
+        if (!pathExists(r.common_dir)) continue;
+        const root = join(r.primary_path, ".worktrees");
+        for (const w of await this.#o.git.worktreeList(r.common_dir)) {
+          const slug = inside(w.path, root) ? w.path.slice(root.length + 1).split("/")[0]! : "";
+          if (!slugs.has(slug) || known.has(w.path) || w.locked || w.head === null || !pathExists(w.path) || busy.some((cwd) => inside(cwd, w.path))) continue;
+          try {
+            await this.#o.mutex.run(r.common_dir, () => this.#retireStray(r, slug, w.path));
+            removed += 1;
+          } catch (error) {
+            this.#o.trace("cleanup.stray_failed", { path: w.path, message: String((error as Error)?.message ?? error).slice(0, 300) });
+          }
+        }
+      }
+    } catch (error) {
+      this.#o.trace("cleanup.strays_failed", { message: String((error as Error)?.message ?? error).slice(0, 300) });
+    }
+    return removed;
+  }
+
+  async #retireStray(r: { id: string; primary_path: string; common_dir: string; integration_ref: string }, slug: string, path: string): Promise<void> {
+    const repo = { primary: r.primary_path, commonDir: r.common_dir };
+    const fp = await this.#o.git.fingerprint(path);
+    if (fp.head === null) throw new Error("the worktree has no HEAD commit");
+    const id = this.#o.newId();
+    let ref: string | null = null;
+    if (!fp.clean || (await this.#o.git.isIntegrated(r.primary_path, fp.head, await this.#targets(r))).via !== "ancestor") {
+      ref = archiveRef(slug, id, utcStamp(this.#now()), id);
+      await this.#o.git.createRef(repo, ref, fp.clean ? fp.head : (await this.#o.git.snapshot(path, `kairos archive: uncommitted work of ${slug} (${basename(path)})`)).oid);
+    }
+    if (fp.clean) await this.#o.git.worktreeRemove(repo, path);
+    else await this.#discard(repo, path);
+    removeEmptyParents(path, join(r.primary_path, ".worktrees"));
+    this.#o.trace("cleanup.stray_removed", { path, head_oid: fp.head, archive_ref: ref, trashed: !fp.clean });
   }
 
   /**
@@ -776,26 +871,14 @@ export class CleanupRuntime {
 
   // ---------------------------------------------------------------- purge (section 6.4)
 
-  /**
-   * Every trashed workspace whose hold has passed; the rest are reported `held`. KAI-189: trash
-   * staged under this rule waits its recorded `purge_hold_ms` (5 days). Older trash: merged and
-   * clean work is purged now (the new rule would never have trashed it), anything else keeps the
-   * 7 days it was promised.
-   */
+  /** Empties `.worktrees/.trash`, where cleanups before KAI-317 put worktrees. Nothing is held any more. */
   async purgeExpired(): Promise<PurgeItem[]> {
     const rows = await this.#o.storage.query<{
-      id: string; trash_path: string | null; branch: string | null; primary_path: string; common_dir: string;
-      cleanup_operation_id: string; cleanup_payload: string; cleanup_outcome: string | null; trashed_at: number | null;
+      id: string; trash_path: string; branch: string | null; primary_path: string; common_dir: string; cleanup_operation_id: string; cleanup_outcome: string | null;
     }[]>("purge.candidates");
     const out: PurgeItem[] = [];
-    const now = this.#now();
+    const purgeAfter = new Date(this.#now()).toISOString();
     for (const row of rows) {
-      const purgeAt = (row.trashed_at ?? now) + purgeHold(row.cleanup_payload);
-      const purgeAfter = new Date(purgeAt).toISOString();
-      if (now < purgeAt || row.trash_path === null) {
-        out.push({ workspace_id: row.id, outcome: "held", code: null, purge_after: purgeAfter });
-        continue;
-      }
       const outcome = JSON.parse(row.cleanup_outcome ?? "{}") as { archive_ref?: string | null; archive_oid?: string | null; head_oid?: string | null };
       const payload: PurgePayload = {
         workspace_id: row.id, primary_path: row.primary_path, common_dir: row.common_dir, trash_path: row.trash_path, branch: row.branch,
@@ -850,7 +933,7 @@ export class CleanupRuntime {
       return oid !== null && oid === p.archive_oid ? null : review("R_ARCHIVE_MISSING", "the archive ref is missing or moved; nothing is removed", { found: oid });
     }
     const { list, dst } = await this.#locate({ common_dir: p.common_dir, trash_path: p.trash_path });
-    const registered = list.some((w) => w.path === p.trash_path);
+    const registered = list.some((w) => samePath(w.path, p.trash_path));
     if (dst === undefined && !registered && !pathExists(p.trash_path)) return null;
     if (dst === undefined) return review("R_REVIEW", "the trash path is present but unregistered, or registered but gone");
     const dirs = await this.#o.git.gitDirs(p.trash_path);
@@ -892,28 +975,25 @@ export class CleanupRuntime {
   }
 
   /**
-   * Startup step 10 and the daily run: closed tasks the trigger missed (a crash between the task
-   * change and the cleanup, or a session that was live then) are cleaned, then expired trash is purged.
+   * Startup step 10 and the daily run: finished tasks the trigger missed (a crash between the task
+   * change and the cleanup, or a session that was live then) are cleaned, then worktrees without a
+   * row, then what is left in the old trash.
    */
-  async sweep(options: { clientRole?: string; uuid: () => string; pattern: RegExp }): Promise<{ swept: number; purged: number; next_due: string | null }> {
+  async sweep(options: { clientRole?: string; uuid: () => string; pattern: RegExp }): Promise<{ swept: number; strays: number; purged: number }> {
     let swept = 0;
-    let due = Number.POSITIVE_INFINITY;
     const fetched = new Set<string>();
     for (const t of await this.#o.storage.query<{ task_id: string }[]>("cleanup.closed_tasks")) {
       try {
-        const out = await this.cleanupTask(t.task_id, options.clientRole ?? "kairosd", options.uuid, options.pattern, { fetched });
+        const out = await this.cleanupTask(t.task_id, options.clientRole ?? "kairosd", options.uuid, options.pattern, { fetched, strays: false });
         if (out.retired.length > 0) swept += 1;
-        if (out.held_until !== null) due = Math.min(due, out.held_until);
       } catch (error) {
         this.#o.trace("cleanup.sweep_failed", { task_id: t.task_id, message: (error as Error).message });
       }
     }
-    const purges = await this.purgeExpired();
-    const purged = purges.filter((p) => p.outcome === "purged").length;
-    for (const p of purges) if (p.outcome === "held" && p.code === null) due = Math.min(due, Date.parse(p.purge_after));
+    const strays = await this.sweepStrays();
+    const purged = (await this.purgeExpired()).filter((p) => p.outcome === "purged").length;
     await this.trimRecordings();
-    // KAI-189 D4: the earliest hold or purge deadline, so kairosd can wake for it instead of the next daily run.
-    return { swept, purged, next_due: Number.isFinite(due) ? new Date(due).toISOString() : null };
+    return { swept, strays, purged };
   }
 }
 
@@ -929,13 +1009,6 @@ class Lists {
     if (list === undefined) this.#seen.set(commonDir, (list = this.#git.worktreeList(commonDir)));
     return list;
   }
-}
-
-/** KAI-189: a trashed workspace's hold, from the payload of the cleanup that trashed it. */
-export function purgeHold(cleanupPayload: string | null): number {
-  const p = JSON.parse(cleanupPayload ?? "{}") as Partial<CleanupPayload>;
-  if (typeof p.purge_hold_ms === "number") return p.purge_hold_ms;
-  return p.merged === true && p.clean === true ? 0 : LEGACY_TRASH_HOLD_MS;
 }
 
 /** Removes now-empty directories from `path`'s parent up to, not including, `stop`. Never a non-empty one. */

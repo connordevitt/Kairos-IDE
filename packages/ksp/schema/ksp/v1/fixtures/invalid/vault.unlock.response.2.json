@@ -1,0 +1,12 @@
+{
+  "type": "vault.unlock",
+  "direction": "response",
+  "body": {
+    "status": null
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/status",
+    "keyword": "type"
+  }
+}

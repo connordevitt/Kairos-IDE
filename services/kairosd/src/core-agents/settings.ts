@@ -10,17 +10,23 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  APPEARANCE_SETTING_KEYS, appearanceSettingProblem,
+  type AppearanceAccent, type AppearanceBackgroundSetting, type AppearanceCardMode, type AppearanceHighlightSetting, type AppearanceSettingKey,
+  type AppearanceTerminalSetting, type AppearanceTheme, type AppearanceViewStyle,
+} from "@kairos/domain/appearance-settings";
+import { MAX_AGENTS_CEILING } from "../launch/slots.js";
 import { NOTIFY_DEFAULTS, NOTIFY_SETTING_KEYS, notifySettingProblem, type NotifySettings } from "@kairos/domain/notifications";
-import { AUTO_CLEAR_MAX_MINUTES, isQChatColor, qchatModelDefaults, QCHAT_ORCHESTRATOR_COLOR_DEFAULT, QCHAT_ORCHESTRATOR_PERMISSION_DEFAULT, type QChatMode } from "@kairos/domain/qchat";
+import { AUTO_CLEAR_MAX_MINUTES, isQChatColor, isQChatProvider, qchatModelDefaults, QCHAT_ORCHESTRATOR_COLOR_DEFAULT, QCHAT_ORCHESTRATOR_PERMISSION_DEFAULT, QCHAT_PROVIDERS, type QChatMode, type QChatProvider } from "@kairos/domain/qchat";
 import { isPermissionMode, isProviderPermissionMode, PERMISSION_MODES, permissionModes, type PermissionMode } from "@kairos/providers";
 import { DEFAULT_MATCH_CONFIDENCE, DEFAULT_STRATEGY, isMatchConfidence, isStrategyId, MATCH_CONFIDENCE_MAX, MATCH_CONFIDENCE_MIN, STRATEGY_IDS, type StrategyId } from "@kairos/domain/task-matching";
+import { isScopeAutoStructure, isScopeMaxDepth, MAX_SCOPE_DEPTH, SCOPE_AUTO_STRUCTURES, SCOPE_DEPTH_LIMITS, type ScopeAutoStructure, type ScopeMaxDepth } from "@kairos/domain/scopes";
 
 export const SETTINGS_FILE = "settings.json";
 
 export const CORE_PROVIDERS = ["claude", "codex", "copilot"] as const;
 export type CoreProvider = (typeof CORE_PROVIDERS)[number];
 export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
-
 /** Focus Queue's placement defaults (focus_queue_placement.py DEFAULT_MODELS, DEFAULT_EFFORTS). */
 export const DEFAULT_MODELS: Readonly<Record<CoreProvider, string>> = { claude: "haiku", codex: "gpt-6-luna", copilot: "auto" };
 export const DEFAULT_EFFORTS: Readonly<Record<CoreProvider, string | null>> = { claude: "low", codex: "low", copilot: null };
@@ -33,13 +39,18 @@ export const FALLBACK_MODELS: Readonly<Record<CoreProvider, { model: string; eff
   claude: { model: "haiku", effort: "low" }, codex: { model: "gpt-6-luna", effort: "low" }, copilot: { model: "claude-haiku-5.5", effort: "low" },
 };
 
+/** KAI-295: the task cleaner's defaults (the maintainer, 2026-12-17: "Claude Sonnet 5.5 on medium"). */
+export const CLEANER_MODELS: Readonly<Record<CoreProvider, { model: string; effort: string | null }>> = {
+  claude: { model: "claude-sonnet-5-5", effort: "medium" }, codex: { model: "gpt-6-luna", effort: "medium" }, copilot: { model: "claude-sonnet-5.5", effort: "medium" },
+};
+
 export interface CoreSettings extends NotifySettings {
   /**
-   * Settings › Harness Configs › Provider order (the maintainer, 2026-12-16, KAI-152): the providers Kairos's own
-   * small model calls may use, best first. Task matching starts at the top; the other core agents start with
-   * their own provider. When one cannot answer, the next is asked. A provider left out is never a fallback.
+   * Settings › Harness Configs › Provider order (the maintainer, 2026-12-16, KAI-152; KAI-301): the backup
+   * provider chain, best first. Task matching starts at the top core provider; QChat, the Orchestrator
+   * watcher, and the other core agents start with the provider chosen in their own section, then follow this list.
    */
-  "models.provider_order": CoreProvider[];
+  "models.provider_order": QChatProvider[];
   /** Proactive data extraction: durable facts from user prompts go to user, project, or task data. Default on. */
   "capture.enabled": boolean;
   /** Each user prompt is saved to the task's prompts.md and the user_prompts table. Default on. */
@@ -52,6 +63,12 @@ export interface CoreSettings extends NotifySettings {
   "development.steward": boolean;
   /** KAI-255: agents launch with the structured report format (STRUCTURED_OUTPUT_RULES in @kairos/domain). Default off. */
   "output.structured": boolean;
+  /** KAI-317: one daily copy of kairos.db stays beside the live one (backups.ts). Default off: the live database is the only copy. */
+  "backups.enabled": boolean;
+  /** KAI-316: Hybrid Dynamic 3-Tier Scopes master toggle, max tier depth (1..3), and steward mode. */
+  "scopes.enabled": boolean;
+  "scopes.max_depth": ScopeMaxDepth;
+  "scopes.auto_structure": ScopeAutoStructure;
   "placement.provider": CoreProvider;
   /** Null: the provider's default (DEFAULT_MODELS). */
   "placement.model": string | null;
@@ -65,6 +82,10 @@ export interface CoreSettings extends NotifySettings {
   /** Null: the placement model and effort, as Focus Queue's extractorModel falls back to placementModel. */
   "extraction.model": string | null;
   "extraction.effort": string | null;
+  /** KAI-295: the task cleaner (Settings › Clean up tasks). Null model or effort: CLEANER_MODELS. */
+  "cleaner.provider": CoreProvider;
+  "cleaner.model": string | null;
+  "cleaner.effort": string | null;
   /**
    * Settings › Agent permissions: the mode each provider's agents launch in when New Task or New Agent
    * leaves it to Settings (permissions.ts in @kairos/providers). Default "ask", Kairos's earlier behavior.
@@ -75,15 +96,15 @@ export interface CoreSettings extends NotifySettings {
   "permissions.copilot": PermissionMode;
   "permissions.gemini": PermissionMode;
   "permissions.antigravity": PermissionMode;
-  /** KAI-130: the QChat agent's provider (Focus Queue's chatProvider). Default claude. */
-  "qchat.provider": CoreProvider;
+  /** KAI-130 / KAI-301: the QChat agent's provider (Focus Queue's chatProvider). Default claude. */
+  "qchat.provider": QChatProvider;
   /** Null: the App assistant's concrete default (QCHAT_MODEL_DEFAULTS in @kairos/domain/qchat). */
   "qchat.model": string | null;
   "qchat.effort": string | null;
   /** Idle minutes before a QChat tab is cleared (FQ chatAutoClearMinutes); null never clears. */
   "qchat.auto_clear_minutes": number | null;
-  /** KAI-154: the QChat Orchestrator's provider, model, and effort (null: QCHAT_ORCHESTRATOR_MODEL_DEFAULTS). The qchat.* keys above are the App assistant's. */
-  "qchat.orchestrator.provider": CoreProvider;
+  /** KAI-154 / KAI-301: the QChat Orchestrator's provider, model, and effort (null: QCHAT_ORCHESTRATOR_MODEL_DEFAULTS). The qchat.* keys above are the App assistant's. */
+  "qchat.orchestrator.provider": QChatProvider;
   "qchat.orchestrator.model": string | null;
   "qchat.orchestrator.effort": string | null;
   /** KAI-154: the orchestrator watches agents in open tasks and starts its own turns when they stop. Default off. */
@@ -103,6 +124,24 @@ export interface CoreSettings extends NotifySettings {
    * Null (the default) is off; an agent launched with its own idle_exit_minutes keeps that.
    */
   "sessions.idle_suspend_minutes": number | null;
+  /**
+   * KAI-178: Settings › Maximum agents: how many agent sessions this computer runs at once. Null (the
+   * default) is Auto, scaled to its memory (launch/slots.ts). Lowering it stops nothing that runs.
+   */
+  "sessions.max_agents": number | null;
+  /** KAI-161: shared Appearance settings synced between Mac and paired phones unless the phone opts into a separate theme. */
+  "appearance.theme": AppearanceTheme;
+  "appearance.accent": AppearanceAccent;
+  "appearance.opaque": boolean;
+  "appearance.background": AppearanceBackgroundSetting | null;
+  "appearance.highlight": AppearanceHighlightSetting | null;
+  "appearance.terminal": AppearanceTerminalSetting | null;
+  "appearance.view_style": AppearanceViewStyle;
+  "appearance.task_layout": AppearanceCardMode;
+  "appearance.task_view": AppearanceCardMode;
+  "appearance.supervise_panes": AppearanceCardMode;
+  "appearance.task_notices": boolean;
+  "appearance.capacity_panel": boolean;
 }
 
 /** KAI-166: the longest idle time the setting takes, as the launch option (idle-exit.ts IDLE_EXIT_MAX_MINUTES). */
@@ -126,6 +165,10 @@ export const SETTING_DEFAULTS: Readonly<CoreSettings> = {
   "activity.enabled": true,
   "development.steward": true,
   "output.structured": false,
+  "backups.enabled": false,
+  "scopes.enabled": false,
+  "scopes.max_depth": MAX_SCOPE_DEPTH,
+  "scopes.auto_structure": "propose",
   "placement.provider": "claude",
   "placement.model": null,
   "placement.effort": null,
@@ -134,6 +177,9 @@ export const SETTING_DEFAULTS: Readonly<CoreSettings> = {
   "extraction.provider": null,
   "extraction.model": null,
   "extraction.effort": null,
+  "cleaner.provider": "claude",
+  "cleaner.model": null,
+  "cleaner.effort": null,
   "permissions.claude": "ask",
   "permissions.codex": "ask",
   "permissions.kimi": "ask",
@@ -153,16 +199,30 @@ export const SETTING_DEFAULTS: Readonly<CoreSettings> = {
   "qchat.orchestrator.permission": null,
   "sessions.resume_after_restart": true,
   "sessions.idle_suspend_minutes": null,
+  "sessions.max_agents": null,
+  // KAI-161: shared Appearance defaults (match desktop theme/appearance-prefs, background-theme, highlight-color, view-prefs, density-prefs).
+  "appearance.theme": "system",
+  "appearance.accent": "vibrant",
+  "appearance.opaque": false,
+  "appearance.background": null,
+  "appearance.highlight": null,
+  "appearance.terminal": null,
+  "appearance.view_style": "custom",
+  "appearance.task_layout": "maximal",
+  "appearance.task_view": "maximal",
+  "appearance.supervise_panes": "maximal",
+  "appearance.task_notices": true,
+  "appearance.capacity_panel": false,
   // KAI-118: M20 device delivery preferences (per event class and channel) and channel addresses.
   ...NOTIFY_DEFAULTS,
 };
 
 export const SETTING_KEYS = Object.keys(SETTING_DEFAULTS) as (keyof CoreSettings)[];
-const BOOLEAN_KEYS = new Set<keyof CoreSettings>(["capture.enabled", "capture.store_user_prompts", "placement.enabled", "activity.enabled", "development.steward", "output.structured", "qchat.orchestrator.watch", "qchat.orchestrator.quiet", "sessions.resume_after_restart"]);
-const PROVIDER_KEYS = new Set<keyof CoreSettings>(["placement.provider", "extraction.provider", "qchat.provider", "qchat.orchestrator.provider"]);
+const BOOLEAN_KEYS = new Set<keyof CoreSettings>(["capture.enabled", "capture.store_user_prompts", "placement.enabled", "activity.enabled", "development.steward", "output.structured", "backups.enabled", "scopes.enabled", "qchat.orchestrator.watch", "qchat.orchestrator.quiet", "sessions.resume_after_restart"]);
+const CORE_PROVIDER_KEYS = new Set<keyof CoreSettings>(["placement.provider", "extraction.provider", "cleaner.provider"]);
+const QCHAT_PROVIDER_KEYS = new Set<keyof CoreSettings>(["qchat.provider", "qchat.orchestrator.provider"]);
 const PERMISSION_KEYS = new Set<keyof CoreSettings>(["permissions.claude", "permissions.codex", "permissions.kimi", "permissions.copilot", "permissions.gemini", "permissions.antigravity"]);
 const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$/;
-
 /** The model and effort one core agent runs on. */
 export interface ModelSettings {
   provider: CoreProvider;
@@ -180,16 +240,25 @@ export function settingProblem(key: string, value: unknown): string | null {
     return problem === undefined ? `unknown setting ${key.slice(0, 80)}` : problem;
   }
   const k = key as keyof CoreSettings;
+  if ((APPEARANCE_SETTING_KEYS as readonly string[]).includes(key)) return appearanceSettingProblem(key as AppearanceSettingKey, value);
   if (BOOLEAN_KEYS.has(k)) return typeof value === "boolean" ? null : `${key} must be true or false`;
-  if (PROVIDER_KEYS.has(k)) {
+  if (CORE_PROVIDER_KEYS.has(k)) {
     if (value === null && k === "extraction.provider") return null;
     return (CORE_PROVIDERS as readonly unknown[]).includes(value) ? null : `${key} must be one of ${CORE_PROVIDERS.join(", ")}`;
+  }
+  if (QCHAT_PROVIDER_KEYS.has(k)) {
+    return isQChatProvider(value) ? null : `${key} must be one of ${QCHAT_PROVIDERS.join(", ")}`;
   }
   // Null clears the key back to "ask".
   if (PERMISSION_KEYS.has(k)) return value === null || isProviderPermissionMode(key.slice("permissions.".length), value) ? null : `${key} must be one of ${permissionModes(key.slice("permissions.".length)).join(", ")}`;
   if (k === "placement.strategy") return isStrategyId(value) ? null : `${key} must be one of ${STRATEGY_IDS.join(", ")}`;
+  if (k === "scopes.max_depth") return value === null || isScopeMaxDepth(value) ? null : `${key} must be one of ${SCOPE_DEPTH_LIMITS.join(", ")} or null`;
+  if (k === "scopes.auto_structure") return value === null || isScopeAutoStructure(value) ? null : `${key} must be one of ${SCOPE_AUTO_STRUCTURES.join(", ")} or null`;
   if (k === "sessions.idle_suspend_minutes") {
     return value === null || (Number.isInteger(value) && (value as number) >= 1 && (value as number) <= IDLE_SUSPEND_MAX_MINUTES) ? null : `${key} must be whole minutes from 1 to ${IDLE_SUSPEND_MAX_MINUTES}, or null (off)`;
+  }
+  if (k === "sessions.max_agents") {
+    return value === null || (Number.isInteger(value) && (value as number) >= 1 && (value as number) <= MAX_AGENTS_CEILING) ? null : `${key} must be a whole number from 1 to ${MAX_AGENTS_CEILING}, or null (Auto)`;
   }
   if (k === "qchat.auto_clear_minutes") {
     return value === null || (Number.isInteger(value) && (value as number) >= 1 && (value as number) <= AUTO_CLEAR_MAX_MINUTES) ? null : `${key} must be whole minutes from 1 to ${AUTO_CLEAR_MAX_MINUTES}, or null`;
@@ -197,8 +266,8 @@ export function settingProblem(key: string, value: unknown): string | null {
   if (value === null) return null;
   if (k === "placement.match_confidence") return isMatchConfidence(value) ? null : `${key} must be a number from ${MATCH_CONFIDENCE_MIN} to ${MATCH_CONFIDENCE_MAX}, or null`;
   if (k === "models.provider_order") {
-    return Array.isArray(value) && value.length > 0 && new Set(value).size === value.length && value.every((p) => (CORE_PROVIDERS as readonly unknown[]).includes(p))
-      ? null : `${key} must list one or more of ${CORE_PROVIDERS.join(", ")}, each once, or null`;
+    return Array.isArray(value) && value.length > 0 && new Set(value).size === value.length && value.every((p) => isQChatProvider(p))
+      ? null : `${key} must list one or more of ${QCHAT_PROVIDERS.join(", ")}, each once, or null`;
   }
   if (k === "qchat.orchestrator.color") return isQChatColor(value) ? null : `${key} must be a #rrggbb color or null`;
   // KAI-165: any provider's mode, since the Orchestrator's provider can change; qchatCommand maps a mode the provider lacks to ask.
@@ -281,9 +350,9 @@ export function placementModel(settings: CoreSettings): ModelSettings {
   return { provider, model: settings["placement.model"] ?? DEFAULT_MODELS[provider], effort: settings["placement.effort"] ?? DEFAULT_EFFORTS[provider] };
 }
 
-/** Task matching's: the top of the provider order, on the placement agent's own model when that is its provider. */
+/** Task matching's: the top core provider in the provider order (else placement's), on the placement agent's own model when that is its provider. */
 export function matchingModel(settings: CoreSettings): ModelSettings {
-  const provider = settings["models.provider_order"][0]!;
+  const provider = settings["models.provider_order"].find((p): p is CoreProvider => (CORE_PROVIDERS as readonly string[]).includes(p)) ?? settings["placement.provider"];
   return provider === settings["placement.provider"] ? placementModel(settings) : { provider, ...FALLBACK_MODELS[provider] };
 }
 
@@ -300,12 +369,18 @@ export function extractionModel(settings: CoreSettings): ModelSettings {
   };
 }
 
+/** KAI-295: the task cleaner's provider, model, and effort. */
+export function cleanerModel(settings: CoreSettings): ModelSettings {
+  const provider = settings["cleaner.provider"];
+  return { provider, model: settings["cleaner.model"] ?? CLEANER_MODELS[provider].model, effort: settings["cleaner.effort"] ?? CLEANER_MODELS[provider].effort };
+}
+
 /**
  * KAI-130: the QChat agent's provider, model, and effort; KAI-154: per mode (the qchat.* keys are the
  * App assistant's, qchat.orchestrator.* the Orchestrator's). An unset model is the mode's concrete
  * default (KAI-184: never the CLI's own).
  */
-export function qchatModel(settings: CoreSettings, mode: QChatMode = "assistant"): { provider: CoreProvider; model: string; effort: string | null } {
+export function qchatModel(settings: CoreSettings, mode: QChatMode = "assistant"): { provider: QChatProvider; model: string; effort: string | null } {
   const prefix = mode === "orchestrator" ? "qchat.orchestrator" : "qchat";
   const provider = settings[`${prefix}.provider` as "qchat.provider"];
   const defaults = qchatModelDefaults(mode, provider);

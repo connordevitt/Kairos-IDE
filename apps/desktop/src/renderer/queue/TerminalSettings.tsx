@@ -6,13 +6,20 @@
 // styles live in settings/sections/appearance.css.
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Segmented, SettingCaption, SettingRow, SettingsSection, SettingToggle } from "../settings/primitives.js";
-import { readForceDom, writeForceDom } from "../terminal-renderer.js";
+import { onForceDomChange, readForceDom, writeForceDom } from "../terminal-renderer.js";
 import {
   APPEARANCE_KEY, FONT_CHOICES, FONT_SIZE_MAX, FONT_SIZE_MIN, LINE_HEIGHT_MAX, LINE_HEIGHT_MIN, THEME_CHOICES,
-  fontRenders, onAppearanceChange, primaryFontFamily, readAppTokens, readAppearance, resetAppearance, resolveTheme, unavailableFontChoices, watchAppTheme, writeAppearance,
-  type ColorKey, type CursorStyle, type TerminalAppearance, type TerminalTheme,
+  fontRenders, normalizeAppearance, onAppearanceChange, primaryFontFamily, readAppTokens, readAppearance, resetAppearance, resolveTheme, unavailableFontChoices, watchAppTheme, writeAppearance,
+  type AppTokens, type ColorKey, type CursorStyle, type TerminalAppearance, type TerminalTheme,
 } from "../terminal-appearance.js";
 import { remoteHost } from "@kairos/domain/host";
+import { useAppearanceEditor } from "../settings/appearance-editor.js"; // KAI-306
+import { useShownMode } from "../settings/sections/BackgroundPicker.js";
+import type { AppearanceSnapshot } from "../theme/appearance-sync.js";
+import { tokensFor, type Mode } from "../theme/background-theme.js";
+import { highlightTokensFor } from "../theme/highlight-color.js";
+
+const NO_FONTS: ReadonlySet<string> = new Set();
 
 const CURSOR_CHOICES: readonly { id: CursorStyle; label: string }[] = [
   { id: "block", label: "Block" },
@@ -76,17 +83,31 @@ function Preview(props: { appearance: TerminalAppearance; theme: TerminalTheme }
   );
 }
 
+/** KAI-306: the app tokens another device draws with, from its own background and highlight color. */
+function deviceTokens(look: AppearanceSnapshot, mode: Mode): AppTokens {
+  const { bg, text } = tokensFor(look.background, mode);
+  return { bg, text, accent: highlightTokensFor(look.highlight, mode, look.background).accent };
+}
+
 export function TerminalSettings() {
-  const [appearance, setAppearance] = useState(readAppearance);
+  const editor = useAppearanceEditor(); // KAI-306: another device's terminal look, or null for this window's
+  const shown = useShownMode();
+  const device = editor?.device ?? `this ${remoteHost()}`;
+  const [local, setAppearance] = useState(readAppearance);
+  const appearance = editor?.value.terminal ?? local;
   const [forceDom, setForceDom] = useState(readForceDom);
-  const [tokens, setTokens] = useState(readAppTokens);
-  const [customFont, setCustomFont] = useState(() => !FONT_CHOICES.some((f) => f.value === readAppearance().fontFamily));
+  const [localTokens, setTokens] = useState(readAppTokens);
+  const tokens = editor === null ? localTokens : deviceTokens(editor.value, shown);
+  const [customFont, setCustomFont] = useState(() => !FONT_CHOICES.some((f) => f.value === appearance.fontFamily));
   const [fontDraft, setFontDraft] = useState<string | null>(null);
   // Fonts the webview cannot draw fall back silently, which looks like a preview that ignores the font (KAI-146).
-  const [unavailableFonts] = useState(unavailableFontChoices);
+  // Which fonts another device has is not known here.
+  const [localMissing] = useState(unavailableFontChoices);
+  const unavailableFonts = editor === null ? localMissing : NO_FONTS;
   useEffect(() => {
     const watch = watchAppTheme(() => setTokens(readAppTokens()));
     const appearanceWatch = onAppearanceChange(setAppearance);
+    const rendererWatch = onForceDomChange(setForceDom); // KAI-306: the Mac can change a phone's renderer.
     const refresh = (event: StorageEvent) => {
       if (event.key === null || event.key === APPEARANCE_KEY) {
         const next = readAppearance();
@@ -96,16 +117,25 @@ export function TerminalSettings() {
       }
     };
     window.addEventListener("storage", refresh);
-    return () => { watch.dispose(); appearanceWatch.dispose(); window.removeEventListener("storage", refresh); };
+    return () => { watch.dispose(); appearanceWatch.dispose(); rendererWatch.dispose(); window.removeEventListener("storage", refresh); };
   }, []);
   const theme = resolveTheme(appearance, tokens);
   const base = resolveTheme({ ...appearance, colors: { background: null, foreground: null, cursor: null, selection: null } }, tokens);
-  const change = (next: Parameters<typeof writeAppearance>[0]) => setAppearance(writeAppearance(next));
-  const fontMissing = useMemo(() => !fontRenders(appearance.fontFamily), [appearance.fontFamily]);
+  const change = (next: Parameters<typeof writeAppearance>[0]) => {
+    if (editor === null) { setAppearance(writeAppearance(next)); return; }
+    editor.change({ ...editor.value, terminal: normalizeAppearance({ ...appearance, ...next, colors: { ...appearance.colors, ...next.colors } }) });
+  };
+  const reset = (): TerminalAppearance => {
+    const next = editor === null ? resetAppearance() : normalizeAppearance(null);
+    if (editor === null) setAppearance(next); else editor.change({ ...editor.value, terminal: next });
+    return next;
+  };
+  const missingHere = useMemo(() => !fontRenders(appearance.fontFamily), [appearance.fontFamily]);
+  const fontMissing = editor === null && missingHere;
   const fontChoice = customFont ? "custom" : (FONT_CHOICES.find((f) => f.value === appearance.fontFamily)?.value ?? "custom");
 
   return (
-    <SettingsSection title="Terminal" id="terminal-settings" detail={`How agent terminals look on this ${remoteHost()}. Changes apply to open terminals at once.`}>
+    <SettingsSection title="Terminal" id="terminal-settings" detail={`How agent terminals look on ${device}. Changes apply to open terminals at once.`}>
       <Preview appearance={appearance} theme={theme} />
 
       <label className="appearance-field">
@@ -168,7 +198,7 @@ export function TerminalSettings() {
             onChange={(e) => { setFontDraft(e.target.value); change({ fontFamily: e.target.value }); }}
             onBlur={() => setFontDraft(null)}
             onKeyDown={(e) => { if (e.key === "Enter") setFontDraft(null); }} />
-          <SettingCaption>A CSS font list. Name a font installed on this {remoteHost()}, and end with a fallback such as Menlo, monospace.</SettingCaption>
+          <SettingCaption>A CSS font list. Name a font installed on {device}, and end with a fallback such as Menlo, monospace.</SettingCaption>
         </label>
       ) : null}
 
@@ -179,11 +209,14 @@ export function TerminalSettings() {
       <SettingToggle label="Blinking cursor" checked={appearance.cursorBlink} onChange={(next) => change({ cursorBlink: next })} />
       <SettingToggle label="Click to move the cursor" checked={appearance.clickMovesCursor} onChange={(next) => change({ clickMovesCursor: next })}
         detail="A click on the line you are typing moves the cursor there. Drag to select text, Shift-click to extend a selection, double-click for a word, triple-click for a line. ⌘C copies and ⌘A selects all. Hold Option to select inside apps that use the mouse." />
-      <SettingToggle label="Use GPU (WebGL) rendering for visible terminals" ariaLabel="Use GPU rendering for terminals" checked={!forceDom}
-        onChange={(next) => { writeForceDom(!next); setForceDom(!next); }}
-        detail={`Off draws every terminal with the slower DOM renderer. Try it if terminal text looks wrong or the GPU misbehaves. This ${remoteHost()} only.`} />
+      {/* Kept per window, so another device's is not in these settings (KAI-306). */}
+      {editor !== null ? null : (
+        <SettingToggle label="Use GPU (WebGL) rendering for visible terminals" ariaLabel="Use GPU rendering for terminals" checked={!forceDom}
+          onChange={(next) => { writeForceDom(!next); setForceDom(!next); }}
+          detail={`Off draws every terminal with the slower DOM renderer. Try it if terminal text looks wrong or the GPU misbehaves. This device only.`} />
+      )}
       <div className="settings-actions">
-        <button type="button" onClick={() => { const next = resetAppearance(); setAppearance(next); setFontDraft(null); setCustomFont(!FONT_CHOICES.some((f) => f.value === next.fontFamily)); }}>Restore default look</button>
+        <button type="button" onClick={() => { const next = reset(); setFontDraft(null); setCustomFont(!FONT_CHOICES.some((f) => f.value === next.fontFamily)); }}>Restore default look</button>
       </div>
     </SettingsSection>
   );

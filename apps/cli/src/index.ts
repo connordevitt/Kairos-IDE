@@ -16,3 +16,8 @@ export { LIBRARY_USAGE, artifactLine, libraryLines, linkLine, validationLines } 
 export { CANVAS_USAGE, AWAIT_SLICE_MS, agentName, canonicalArtifact, canvasKeyOf, nextStep } from "./canvas.js"; // KAI-116
 export { SCHEDULE_USAGE, SCHEDULE_LAUNCH_OPTIONS, scheduleLines, whenText } from "./schedule.js"; // KAI-128
 export { NOTIFY_USAGE, NOTIFY_FILE_MAX_BYTES, notifyFields, notifyLines, parseAutoClear, readNotifyFile } from "./notify.js"; // KAI-156, KAI-231
+// KAI-193 L6: the CLI across your Macs.
+export { ACROSS_MACS_HELP, activityLine, agentHostLine, countActivity, hostOf, hostText, launchRefusal, mirroredSessionRow, onHost, ownerInner, ownerResult, pickHost, reportedState, seenText, type HostTag } from "./hosts.js";
+export { OWNER_CODES, explainError, ownerUnavailableText } from "./errors.js";
+export { elsewhereLines } from "./approvals.js";
+export { listLines as peerListLines } from "./peer.js";

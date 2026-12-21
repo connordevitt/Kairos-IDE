@@ -37,10 +37,10 @@ pub fn random_uuid() -> String {
 fn random_bytes() -> [u8; 16] {
     use std::io::Read;
     let mut bytes = [0u8; 16];
-    if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
-        if f.read_exact(&mut bytes).is_ok() {
-            return bytes;
-        }
+    if let Ok(mut f) = std::fs::File::open("/dev/urandom")
+        && f.read_exact(&mut bytes).is_ok()
+    {
+        return bytes;
     }
     fallback_bytes()
 }
@@ -66,7 +66,7 @@ fn fallback_bytes() -> [u8; 16] {
 
 /// Compares two byte strings in time that depends only on `expected`'s length.
 pub fn constant_time_eq(presented: &[u8], expected: &[u8]) -> bool {
-    let mut diff = (presented.len() != expected.len()) as u8;
+    let mut diff = u8::from(presented.len() != expected.len());
     for (i, &e) in expected.iter().enumerate() {
         diff |= e ^ presented.get(i).copied().unwrap_or(!e);
     }

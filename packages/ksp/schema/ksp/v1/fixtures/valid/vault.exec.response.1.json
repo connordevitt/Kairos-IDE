@@ -1,0 +1,16 @@
+{
+  "type": "vault.exec",
+  "direction": "response",
+  "body": {
+    "exit_code": 0,
+    "signal": null,
+    "timed_out": false,
+    "stdout": "ok\n",
+    "stderr": "",
+    "truncated": false,
+    "keys_used": [
+      "SERVICE_API_KEY"
+    ],
+    "redactions": 0
+  }
+}

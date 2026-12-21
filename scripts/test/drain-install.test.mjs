@@ -49,7 +49,7 @@ function world(t) {
     async bootout(label) { sys.calls.push(`bootout ${label}`); return true; },
     bootstrap(plist) { sys.calls.push(`bootstrap ${plist.split("/").pop().replace(/\.plist$/, "")}`); return 0; },
     sqlite(_db, sql) {
-      if (sql.startsWith(".backup")) { sys.calls.push("backup"); return { code: 0, stdout: "", stderr: "" }; }
+      if (sql.startsWith(".backup")) { sys.calls.push("backup"); writeFileSync(/'(.*)'/.exec(sql)[1], "copy"); return { code: 0, stdout: "", stderr: "" }; }
       if (sql.includes("id||' '||epoch")) return { code: 0, stdout: sys.live.map((s) => `${s} 1\n`).join(""), stderr: "" };
       return { code: 0, stdout: "", stderr: "" };
     },
@@ -84,6 +84,8 @@ test("a drain installs origin/main after the pause and lists the drain commits i
   assert.deepEqual(receipt.drained.map((c) => [c.sha, c.tasks]), [[migration, ["KAI-9"]]]);
   assert.deepEqual(receipt.arrived_after_request.map((c) => c.sha).slice(-1), [late]);
   assert.ok(readdirSync(w.support).some((name) => name.startsWith(`drain-${late}-`)));
+  assert.equal(w.sys.calls.filter((c) => c === "backup").length, 2);
+  assert.deepEqual(readdirSync(w.options.state).filter((name) => name.endsWith(".db")), [], "KAI-317: a good install keeps no database copy");
 });
 
 test("a session that will not close stops the drain before any service stops", async (t) => {
@@ -104,6 +106,7 @@ test("an install-cli failure before the runtime switch brings the old services b
   assert.ok(w.sys.calls.includes("bootstrap io.github.haelyra.kairos.kairos-pty"));
   assert.ok(w.sys.calls.includes("bootstrap io.github.haelyra.kairos.kairosd"));
   assert.equal(w.receipt().exit, EXIT.restored);
+  assert.deepEqual(readdirSync(w.options.state).filter((name) => name.endsWith(".db")).sort(), ["kairos-before.db", "kairos-stopped.db"], "a failed one keeps both");
 });
 
 test("guards refuse before anything stops; a dry run stops nothing", async (t) => {

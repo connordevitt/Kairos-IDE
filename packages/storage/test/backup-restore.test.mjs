@@ -1,5 +1,5 @@
-// Outline 2.4 (P8, KAI-058/KAI-060): scheduled backups, retention under a size cap, the
-// pre-upgrade copy, and restore with a restore report. The retention fixture is Focus Queue's
+// Outline 2.4 (P8, KAI-058/KAI-060): the daily backup, retention (KAI-317: no copy, or one daily copy
+// with the setting on), and restore with a restore report. The retention fixture is Focus Queue's
 // anti-pattern: 238 install backups totalling 8.9 GB beside a 79 MB database (sparse files, so
 // no real disk is used). Temp support directories only.
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import Database from "better-sqlite3";
-import { APPLICATION_ID, checkDatabaseFile, defaultPolicy, listBackups, openStorage, planRetention, restoreDatabase, storagePaths, sweepBackups } from "@kairos/storage";
+import { APPLICATION_ID, checkDatabaseFile, listBackups, openStorage, planRetention, restoreDatabase, retentionPolicy, storagePaths, sweepBackups } from "@kairos/storage";
 import { HANDLERS, SHIPPED_VERSION, lock, meta, sha256File, tempSupport, writeUpgradeMigrations } from "./helpers.mjs";
 
 /** KAI-187: every database carries the built-in All project (migration 0023), beside the ones a test creates. */
@@ -38,28 +38,16 @@ function fakeBackup(dir, kind, at, bytes, version = 13) {
 const open = (dir, appVersion = "test", extra = {}) => openStorage({ supportDir: dir, lock: lock(dir), appVersion, handlerModules: [HANDLERS], ...extra });
 const createProject = (storage, name) => { const args = { id: randomUUID(), name }; return storage.command("project.create", args, meta("project.create", args)); };
 
-test("retention: counts keep the newest 7 daily and 4 weekly; the cap evicts oldest pre-migration first and never a kind's newest", () => {
+test("retention (KAI-317): nothing with backups off; only the newest daily copy with them on", () => {
   const entries = [];
-  for (let i = 0; i < 10; i += 1) entries.push({ kind: "daily", path: `d${i}`, name: `d${i}`, bytes: 10, takenAt: T0 + i * DAY });
-  for (let i = 0; i < 6; i += 1) entries.push({ kind: "weekly", path: `w${i}`, name: `w${i}`, bytes: 10, takenAt: T0 + i * 7 * DAY });
-  for (let i = 0; i < 5; i += 1) entries.push({ kind: "pre-migration", path: `m${i}`, name: `m${i}`, bytes: 100, takenAt: T0 + i * DAY });
-  const plan = planRetention(entries, { daily: 7, weekly: 4, capBytes: 310 });
-  const removed = (kind) => plan.remove.filter((r) => r.kind === kind).map((r) => r.path).sort();
-  assert.deepEqual(removed("daily"), ["d0", "d1", "d2"]);
-  assert.deepEqual(removed("weekly"), ["w0", "w1"]);
-  // 110 bytes of dated copies + 500 of pre-migration; the cap (310) keeps the newest two.
-  assert.deepEqual(removed("pre-migration"), ["m0", "m1", "m2"]);
-  assert.equal(plan.keptBytes, 310); assert.equal(plan.overCap, false);
-  // When the protected newest copies alone exceed the cap, nothing more goes and overCap says so.
-  const tight = planRetention(entries, { daily: 7, weekly: 4, capBytes: 50 });
-  for (const kind of ["daily", "weekly", "pre-migration"]) {
-    const newest = entries.filter((e) => e.kind === kind).sort((a, b) => b.takenAt - a.takenAt)[0];
-    assert.ok(tight.keep.some((k) => k.path === newest.path), `newest ${kind} is kept`);
-  }
-  assert.equal(tight.overCap, true);
+  for (const kind of ["daily", "weekly", "pre-migration", "pre-upgrade"]) for (let i = 0; i < 3; i += 1) entries.push({ kind, path: `${kind}${i}`, name: `${kind}${i}`, bytes: 10, takenAt: T0 + i * DAY });
+  const off = planRetention(entries, retentionPolicy(false));
+  assert.deepEqual(off.keep, []); assert.equal(off.remove.length, 12);
+  const on = planRetention(entries, retentionPolicy(true));
+  assert.deepEqual(on.keep.map((e) => e.path), ["daily2"]); assert.equal(on.remove.length, 11);
 });
 
-test("retention cap enforced on the 238-backup / 8.9 GB anti-pattern; other folders are never touched", (t) => {
+test("the sweep clears the 238-backup / 8.9 GB anti-pattern to one copy, then to none; other folders are never touched", (t) => {
   const dir = support(t);
   const DB = 79 * 1024 * 1024;
   const PER = Math.floor(8.9e9 / 238);
@@ -71,23 +59,15 @@ test("retention cap enforced on the 238-backup / 8.9 GB anti-pattern; other fold
   const before = listBackups(dir);
   const total = before.reduce((sum, e) => sum + e.bytes, 0);
   assert.equal(before.length, 278); assert.ok(total > 8.9e9);
-  const policy = defaultPolicy(DB);
-  const report = sweepBackups(dir, policy);
+  const report = sweepBackups(dir, retentionPolicy(true));
   const after = listBackups(dir);
-  const bytes = after.reduce((sum, e) => sum + e.bytes, 0);
-  const count = (kind) => after.filter((e) => e.kind === kind).length;
-  t.diagnostic(`P8 retention ${JSON.stringify({ before: before.length, beforeBytes: total, after: after.length, afterBytes: bytes, capBytes: policy.capBytes, daily: count("daily"), weekly: count("weekly"), preMigration: count("pre-migration"), removed: report.removed.length })}`);
-  assert.ok(bytes <= policy.capBytes, `kept ${bytes} B under the ${policy.capBytes} B cap`);
-  assert.equal(report.overCap, false); assert.deepEqual(report.failed, []);
-  assert.equal(count("daily"), 7); assert.equal(count("weekly"), 4);
-  assert.ok(count("pre-migration") >= 1);
-  assert.equal(report.removedBytes + report.keptBytes, total);
-  // The newest pre-migration copy is the one kept first.
-  const newestMigration = before.filter((e) => e.kind === "pre-migration").sort((a, b) => b.takenAt - a.takenAt)[0];
-  assert.ok(existsSync(newestMigration.path));
+  assert.deepEqual(after.map((e) => [e.kind, e.takenAt]), [["daily", T0 + 229 * DAY]], "the newest daily copy is the one kept");
+  assert.equal(report.kept, 1); assert.equal(report.removed.length, 277); assert.deepEqual(report.failed, []);
+  assert.equal(report.removedBytes, total - DB);
+  assert.equal(sweepBackups(dir, retentionPolicy(true)).removed.length, 0, "a second sweep is a no-op");
+  assert.equal(sweepBackups(dir, retentionPolicy(false)).removed.length, 1);
+  assert.equal(listBackups(dir).length, 0);
   assert.ok(existsSync(manual) && existsSync(imported), "manual and fq-import copies are not swept");
-  // A second sweep is a no-op.
-  assert.equal(sweepBackups(dir, policy).removed.length, 0);
 });
 
 test("a daily backup is an online copy that passes integrity_check and sits in backups/daily", async (t) => {
@@ -106,21 +86,13 @@ test("a daily backup is an online copy that passes integrity_check and sits in b
   }
 });
 
-test("a different build opening the database takes one pre-upgrade copy before writing; the same build takes none", async (t) => {
+test("a different build opening the database takes no copy (KAI-317)", async (t) => {
   const dir = support(t);
   let storage = await open(dir, "build-a");
   await createProject(storage, "made by build-a");
   await storage.close();
-  storage = await open(dir, "build-a"); await storage.close();
-  assert.equal(listBackups(dir).length, 0, "same build: no copy");
   storage = await open(dir, "build-b"); await storage.close();
-  const copies = listBackups(dir).filter((e) => e.kind === "pre-upgrade");
-  assert.equal(copies.length, 1);
-  assert.deepEqual(checkDatabaseFile(copies[0].path).integrity, ["ok"]);
-  const db = new Database(copies[0].path, { readonly: true });
-  try { assert.equal(db.prepare("SELECT count(*) FROM projects").pluck().get(), 1 + BUILT_IN_PROJECTS); } finally { db.close(); }
-  storage = await open(dir, "build-b"); await storage.close();
-  assert.equal(listBackups(dir).filter((e) => e.kind === "pre-upgrade").length, 1, "the new build is now the last opener");
+  assert.equal(listBackups(dir).length, 0);
 });
 
 /** A populated database with a daily backup taken after 3 projects and 2 more projects after it. */
@@ -193,12 +165,12 @@ test("a failure after the swap rolls back to the original database", async (t) =
   try { assert.equal(await storage.query("count", { table: "projects" }), 5 + BUILT_IN_PROJECTS); } finally { await storage.close(); }
 });
 
-test("an older backup migrates forward during restore, behind its own pre-migration copy", async (t) => {
+test("an older backup migrates forward during restore, and its pre-migration copy goes once that succeeds (KAI-317)", async (t) => {
   const { dir, backup } = await drillFixture(t);
   const migrations = mkdtempSync(join(tmpdir(), "kairos-p8-mig-")); t.after(() => rmSync(migrations, { recursive: true, force: true }));
   writeUpgradeMigrations(migrations, 1);
   const report = await restoreDatabase({ supportDir: dir, backupPath: backup, lock: lock(dir), appVersion: "test-next", migrationsDir: migrations });
   assert.equal(report.outcome, "restored", report.reason ?? "");
   assert.equal(report.restored.migratedFrom, SHIPPED_VERSION); assert.equal(report.restored.schemaVersion, SHIPPED_VERSION + 1);
-  assert.ok(listBackups(dir).some((e) => e.kind === "pre-migration"));
+  assert.deepEqual(listBackups(dir).filter((e) => e.kind === "pre-migration"), []);
 });

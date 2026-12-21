@@ -3,7 +3,7 @@
 // `post-checkout` hook makes `git worktree add` exit non-zero after the worktree exists (KAI-040
 // fixture, packages/git/test/environment.test.mjs). Every step commits `applying` before it acts
 // (M5 section 6.3 rule 2). Nothing here deletes a file, a worktree, or a lock.
-import { GitError, RepoMutex, checkOwnership, ensureExcluded, pathExists, readMarker, writeMarker, type Git } from "@kairos/git";
+import { GitError, RepoMutex, checkOwnership, ensureExcluded, pathExists, readMarker, samePath, writeMarker, type Git } from "@kairos/git";
 import { faultPoint } from "@kairos/storage";
 
 /** The writer calls provisioning needs (launch/module.ts handlers). */
@@ -56,7 +56,7 @@ export interface Observed {
 export async function observe(git: Git, p: ProvisionPayload): Promise<Observed> {
   const list = await git.worktreeList(p.common_dir);
   const ref = `refs/heads/${p.branch}`;
-  const listed = list.find((w) => w.path === p.path);
+  const listed = list.find((w) => samePath(w.path, p.path));
   return {
     path_present: pathExists(p.path),
     registered: listed !== undefined,

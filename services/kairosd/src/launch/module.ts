@@ -68,7 +68,8 @@ function dims(args: Args): { cols: number; rows: number } {
 
 interface WorkspaceRow {
   id: string;
-  repository_id: string;
+  /** Null for a KAI-327 folder workspace. */
+  repository_id: string | null;
   task_id: string | null;
   kind: string;
   machine_id: string;
@@ -142,8 +143,29 @@ function assignWorkspace(tx: LaunchTx, input: { agent_id: string; task_id: strin
   return { workspace_id: workspaceId, provision_operation_id: provision };
 }
 
+/**
+ * KAI-327 (M9 section 3.3, "Folder workspaces"): a `ready` folder workspace for a new agent and
+ * its immutable assignment. No Git, so no `workspace.provision` operation.
+ */
+function assignFolder(tx: LaunchTx, input: { agent_id: string; task_id: string }, folder: { path: string; machine_id: string }, parentId: string | null): string {
+  const workspaceId = tx.newId();
+  const now = tx.now();
+  tx.run(
+    `INSERT INTO workspaces (id, repository_id, task_id, kind, machine_id, immutable_path, branch, base_oid, state, created_at, updated_at)
+     VALUES (?, NULL, ?, 'folder', ?, ?, NULL, NULL, 'ready', ?, ?)`,
+    workspaceId, input.task_id, folder.machine_id, folder.path, now, now,
+  );
+  tx.run("INSERT INTO workspace_assignments (agent_id, workspace_id, assigned_at) VALUES (?, ?, ?)", input.agent_id, workspaceId, now);
+  const payload = { workspace_id: workspaceId, agent_id: input.agent_id, task_id: input.task_id, repository_id: null, kind: "folder", path: folder.path, branch: null, base_oid: null, state: "ready" };
+  tx.appendEvent("workspace.created", { type: "workspace", id: workspaceId }, payload, parentId === null ? {} : { operation_id: parentId });
+  return workspaceId;
+}
+
+/** What kairosd resolved before the intent: a repository and base commit, or a KAI-327 folder (realpath). */
+type Resolved = { repository_id: string; base_oid: string | null } | { folder: string; machine_id: string };
+
 /** Relaunch checks, M9 section 3.3's table: before any write. */
-function checkRelaunch(tx: LaunchTx, agentId: string, args: Args, resolved: { repository_id: string; base_oid: string | null } | null): WorkspaceRow | null {
+function checkRelaunch(tx: LaunchTx, agentId: string, args: Args, resolved: Resolved | null): WorkspaceRow | null {
   const assignment = tx.get("SELECT workspace_id FROM workspace_assignments WHERE agent_id = ?", agentId) as { workspace_id: string } | undefined;
   if (assignment === undefined) return null;
   const ws = tx.get("SELECT * FROM workspaces WHERE id = ?", assignment.workspace_id) as WorkspaceRow;
@@ -152,7 +174,7 @@ function checkRelaunch(tx: LaunchTx, agentId: string, args: Args, resolved: { re
   if (args["repository_id"] !== undefined && args["repository_id"] !== null && args["repository_id"] !== ws.repository_id) {
     refuse("E_INVALID_ARGUMENT", "a relaunch never moves an agent to another repository", { field: "repository_id" });
   }
-  if (args["base"] !== undefined && args["base"] !== null && (resolved === null || resolved.base_oid !== ws.base_oid)) {
+  if (args["base"] !== undefined && args["base"] !== null && (resolved === null || !("base_oid" in resolved) || resolved.base_oid !== ws.base_oid)) {
     refuse("E_INVALID_ARGUMENT", "a relaunch never moves an agent to another base", { field: "base" });
   }
   return ws;
@@ -175,7 +197,7 @@ function launchIntent(tx: LaunchTx, raw: unknown): unknown {
   const { cols, rows } = dims(args);
   let options = args["provider_options"];
   if (typeof options !== "object" || options === null || Array.isArray(options)) refuse("E_INVALID_ARGUMENT", "provider_options must be an object", { field: "provider_options" });
-  const resolved = (args["resolved"] ?? null) as { repository_id: string; base_oid: string | null } | null;
+  const resolved = (args["resolved"] ?? null) as Resolved | null;
   const relaunch = args["agent_id"] !== undefined && args["agent_id"] !== null;
   let agentId: string;
   if (relaunch) {
@@ -190,6 +212,12 @@ function launchIntent(tx: LaunchTx, raw: unknown): unknown {
       checkRelaunch(tx, agentId, args, resolved);
       if (holder !== undefined) refuse("E_SPAWN_CONFLICT", "another runtime holds this agent", { session_id: holder.id, runtime_epoch: holder.epoch, state: holder.state });
       options = { ...neverStartedOptions(tx, agentId), ...(options as Args) };
+      // KAI-191: a relaunch that names no node keeps the agent's own, so a node agent never comes back as a
+      // local one. `node: null` takes it away.
+      if (!("node" in (options as Args))) {
+        const saved = savedNode(tx, agentId);
+        if (saved !== null) options = { ...(options as Args), node: saved };
+      }
     }
   } else {
     if (!isId(args["new_agent_id"])) throw new Error("kairosd must mint new_agent_id for a new agent");
@@ -198,6 +226,10 @@ function launchIntent(tx: LaunchTx, raw: unknown): unknown {
   const open = tx.get(`SELECT id FROM operations WHERE resource_id = ? AND phase IN ('intended','applying','compensating','review')`, agentId) as { id: string } | undefined;
   if (open !== undefined) refuse("E_SPAWN_CONFLICT", "the agent has a launch in progress", { operation_id: open.id });
 
+  if ((options as Args)["node"] === null) {
+    const { node: _cleared, ...rest } = options as Args;
+    options = rest;
+  }
   const taskId = typeof args["task_id"] === "string" ? args["task_id"] : null;
   const parent = tx.openOperation(
     "agent.launch",
@@ -211,15 +243,19 @@ function launchIntent(tx: LaunchTx, raw: unknown): unknown {
   let provisionOp: string | null = null;
   const intent = createLaunchIntent(
     tx,
-    { task_id: args["task_id"], agent_id: relaunch ? agentId : null, repository_id: args["repository_id"] ?? null, provider: args["provider"], title: args["title"] ?? null, description: args["description"] ?? null,
+    { task_id: args["task_id"], agent_id: relaunch ? agentId : null, repository_id: args["repository_id"] ?? null, folder: args["folder"] ?? null, provider: args["provider"], title: args["title"] ?? null, description: args["description"] ?? null,
       // KAI-104: the launch's argv labels the agent's CLI, model, and effort (launch-labels.ts).
       provider_options: options },
     {
       assignWorkspace: (_tx, input) => {
-        if (resolved === null || resolved.repository_id !== input.repository_id || resolved.base_oid === null) {
+        if (input.folder !== undefined) {
+          if (resolved === null || !("folder" in resolved)) throw new Error("kairosd resolves the folder before the intent");
+          return assignFolder(tx, input, { path: resolved.folder, machine_id: resolved.machine_id }, parent);
+        }
+        if (resolved === null || !("repository_id" in resolved) || resolved.repository_id !== input.repository_id || resolved.base_oid === null) {
           return refuse("E_INVALID_ARGUMENT", "the repository choice changed while the launch was prepared; retry with a new command_id", { field: "repository_id" });
         }
-        const out = assignWorkspace(tx, input, { base_oid: resolved.base_oid, parent_id: parent });
+        const out = assignWorkspace(tx, { agent_id: input.agent_id, task_id: input.task_id, repository_id: resolved.repository_id }, { base_oid: resolved.base_oid, parent_id: parent });
         provisionOp = out.provision_operation_id;
         return out.workspace_id;
       },
@@ -249,6 +285,12 @@ function neverStartedOptions(tx: LaunchTx, agentId: string): Args {
   if (tx.get("SELECT 1 FROM sessions WHERE agent_id = ? AND (epoch > 1 OR state <> 'failed' OR ended IS NOT 'launch_failed')", agentId) !== undefined) return {};
   const row = tx.get("SELECT json_extract(recovery_payload, '$.provider_options') AS options FROM operations WHERE kind = 'agent.launch' AND resource_id = ? ORDER BY created_at DESC, id DESC LIMIT 1", agentId) as { options: string | null } | undefined;
   return row?.options == null ? {} : JSON.parse(row.options) as Args;
+}
+
+/** KAI-191: the node of the agent's latest launch, or null. */
+function savedNode(tx: LaunchTx, agentId: string): string | null {
+  const row = tx.get("SELECT json_extract(recovery_payload, '$.provider_options.node') AS node FROM operations WHERE kind = 'agent.launch' AND resource_id = ? ORDER BY created_at DESC, id DESC LIMIT 1", agentId) as { node: unknown } | undefined;
+  return typeof row?.node === "string" ? row.node : null;
 }
 
 /**

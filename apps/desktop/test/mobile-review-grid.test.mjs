@@ -10,7 +10,7 @@ import { demoBridge } from "../dist/renderer/mobile/demo-bridge.js";
 import { demoDrafts } from "../dist/renderer/mobile/demo-data.js";
 import { reviewAgents, reviewError } from "../dist/renderer/mobile/ReviewScreen.js";
 import { orchestratorPreview, plainPreview } from "../dist/renderer/mobile/SessionGrid.js";
-import { gridTiles, LIVE_PREVIEW_LIMIT, pinchVerdict, reviewTaskId, sessionTaskOf, unifiedDiff } from "../dist/renderer/mobile/review-model.js";
+import { gridTiles, LIVE_PREVIEW_LIMIT, pinchVerdict, reviewTaskId, swipeVerdict, sessionTaskOf, unifiedDiff } from "../dist/renderer/mobile/review-model.js";
 import { INITIAL_QCHAT, parseQChatState, adoptState } from "../dist/renderer/qchat/model.js";
 import { agentView, taskView } from "./fake-bridge.mjs";
 
@@ -127,11 +127,22 @@ test("the Agent tab's session grid shows the task's Orchestrator and every agent
   const open = task.agents[0].agent_id;
   const grid = html({ selectedAgentId: open, initialSessions: true });
   assert.match(grid, /data-testid="session-grid"/);
-  assert.match(grid, /<span class="m-top-title">Sessions<\/span>/);
+  assert.doesNotMatch(grid, /class="m-top"/, "KAI-158: no top bar on the Agent tab");
+  assert.ok(grid.includes(`<span class="m-strip-title">${task.title}</span>`), "the grid names its task");
   assert.match(grid, /data-testid="grid-orchestrator"/);
   for (const agent of task.agents) assert.match(grid, new RegExp(`data-testid="grid-agent-${agent.agent_id}"`));
   assert.match(grid, /class="m-grid-tile current"[^>]*data-testid="grid-agent-|data-testid="grid-agent-[^"]*" class="m-grid-tile current"/);
   const agent = html({ selectedAgentId: open });
   assert.doesNotMatch(agent, /session-grid/);
   assert.match(agent, /aria-label="All sessions of this task"/);
+  assert.doesNotMatch(agent, /class="m-top"|aria-label="Project: |aria-label="Settings"/, "KAI-158: no project menu or Settings over an agent");
+  assert.match(html({ selectedAgentId: open, initialSettings: true }), /aria-label="Close settings"/, "open Settings can always be closed");
+});
+
+test("KAI-158: a swipe folds the task info only when it is long enough and clearly up or down", () => {
+  assert.equal(swipeVerdict(0, -30), "up");
+  assert.equal(swipeVerdict(10, 40), "down");
+  assert.equal(swipeVerdict(0, -20), null, "a tap that slips a little");
+  assert.equal(swipeVerdict(40, -40), null, "diagonal");
+  assert.equal(swipeVerdict(-80, 26), null, "sideways");
 });

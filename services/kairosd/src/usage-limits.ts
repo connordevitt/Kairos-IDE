@@ -42,6 +42,7 @@ import { directCommand } from "./windows-command.js";
 import { findGh, Gh, gitChildEnvironment, type GhRun } from "@kairos/git";
 import { kspError } from "@kairos/ksp/ksp";
 import { failWith, type HandlerRegistry } from "./ksp/handlers.js";
+import { antigravitySignIn } from "./launch/antigravity-sign-in.js";
 import { candidateDirs, resolveBinary, SYSTEM_DIRS } from "./launch/resolve-binary.js";
 
 export const LIMIT_PROVIDERS = ["claude", "codex", "kimi", "copilot", "gemini", "antigravity"] as const;
@@ -590,7 +591,7 @@ export function agyRunner(env: NodeJS.ProcessEnv = process.env, systemDirs: read
     const { GEMINI_API_KEY: _key, AGY_ADC_AUTH: _adc, ...rest } = env;
     return new Promise((resolve) => {
       const [program, ...programArgs] = directCommand([path, ...args]);
-      const child = execFile(program!, programArgs, { cwd: env["HOME"] ?? "/", env: { ...rest, AGY_CLI_DISABLE_AUTO_UPDATE: "true" }, timeout: AGY_TIMEOUT_MS, killSignal: "SIGKILL", maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
+      const child = execFile(program!, programArgs, { cwd: env["HOME"] ?? "/", env: { ...rest, ...antigravitySignIn(env), AGY_CLI_DISABLE_AUTO_UPDATE: "true" }, timeout: AGY_TIMEOUT_MS, killSignal: "SIGKILL", maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
         const code = error === null ? 0 : typeof error.code === "number" ? error.code : null;
         resolve({ code, stdout, stderr, timedOut: error?.killed === true });
       });

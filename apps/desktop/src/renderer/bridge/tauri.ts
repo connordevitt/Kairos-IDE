@@ -161,6 +161,7 @@ export function tauriHost(core: TauriCore, web: KspWeb): BridgeHost {
     accounts: {
       status: (provider) => call("provider_status", { provider }),
       signIn: (provider) => call<void>("provider_sign_in", { provider }),
+      nodeSignIn: (node, provider) => call<void>("node_sign_in", { node, provider }),
       failureReports: (mode) => call("failure_reports", { mode: mode ?? null }),
     },
     // KAI-116 (M19): the workbench-only canvas commands (src-tauri/src/preview_canvas.rs).

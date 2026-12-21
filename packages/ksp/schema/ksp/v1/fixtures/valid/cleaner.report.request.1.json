@@ -1,0 +1,5 @@
+{
+  "type": "cleaner.report",
+  "direction": "request",
+  "body": {}
+}

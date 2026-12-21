@@ -30,7 +30,7 @@ export interface ImportCommandArgs {
   /** Present when the import creates the project. */
   create: { name: string } | null;
   /** The validated repository row (kairosd ran the Git checks), when one is added. */
-  repository: { machine_id: string; common_dir: string; primary_path: string; integration_ref: string } | null;
+  repository: { machine_id: string; common_dir: string; primary_path: string; integration_ref: string; origin_url?: string | null } | null;
   /** Stored on a project this import creates, when the build has `projects.task_prefix`. */
   task_prefix: string | null;
   creates: ImportTaskCreate[];

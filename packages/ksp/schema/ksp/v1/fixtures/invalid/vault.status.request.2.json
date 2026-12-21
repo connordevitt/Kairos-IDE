@@ -1,0 +1,12 @@
+{
+  "type": "vault.status",
+  "direction": "request",
+  "body": {
+    "project_id": 123
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/project_id",
+    "keyword": "type"
+  }
+}

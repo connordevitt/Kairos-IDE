@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { GitError } from "./errors.js";
 import { type Git, pathExists, realPath } from "./git.js";
 import type { WorktreeEntry } from "./porcelain.js";
+import { samePath } from "./paths.js";
 
 export const MARKER_NAME = "kairos-owner";
 export const EXCLUDE_LINE = "/.worktrees/";
@@ -123,7 +124,7 @@ export async function checkOwnership(git: Git, ws: WorkspaceFacts, repo: Reposit
   const real = path === null ? null : realPath(path);
   if (path === null || real !== path) failed.push("O1");
   if (ws.kind !== "linked" || !allowedStates.includes(ws.state)) failed.push("O2");
-  const listed = path === null ? undefined : (observed.list ?? (await git.worktreeList(repo.common_dir))).find((w) => w.path === path);
+  const listed = path === null ? undefined : (observed.list ?? (await git.worktreeList(repo.common_dir))).find((w) => samePath(w.path, path));
   if (listed === undefined) failed.push("O3");
   const branchRef = ws.branch === null ? null : `refs/heads/${ws.branch}`;
   const o4 = listed !== undefined && ((branchRef !== null && listed.branch === branchRef) || (listed.detached && ws.detached_tip !== undefined && ws.detached_tip !== null && listed.head === ws.detached_tip));
@@ -131,7 +132,7 @@ export async function checkOwnership(git: Git, ws: WorkspaceFacts, repo: Reposit
   const dirs = path !== null && pathExists(path) ? (observed.dirs !== undefined ? observed.dirs : await git.gitDirs(path)) : null;
   const marker = dirs === null ? null : readMarker(dirs.gitDir);
   if (marker === null || marker === "invalid" || marker.workspace_id !== ws.workspace_id || marker.install_id !== installId) failed.push("O5");
-  if (path === null || path === repo.primary_path || dirs === null || dirs.gitDir === dirs.commonDir) failed.push("O6");
+  if (path === null || samePath(path, repo.primary_path) || dirs === null || samePath(dirs.gitDir, dirs.commonDir)) failed.push("O6");
   return failed;
 }
 
@@ -152,10 +153,11 @@ export interface WorkspaceRow extends WorkspaceFacts {
 
 export interface WorkspaceView {
   workspace_id: string;
-  repository_id: string;
+  /** Null for a folder an agent works in directly (KAI-327). */
+  repository_id: string | null;
   task_id: string | null;
   agent_id: string | null;
-  kind: "primary" | "linked";
+  kind: "primary" | "linked" | "folder";
   path: string;
   trash_path: string | null;
   branch: string | null;

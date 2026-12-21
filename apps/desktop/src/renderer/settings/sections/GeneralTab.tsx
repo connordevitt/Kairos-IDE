@@ -14,9 +14,11 @@ import { NotificationSettings } from "../../queue/NotificationSettings.js";
 import { ProjectWizard } from "../../queue/ProjectWizard.js";
 import { viewPrefs } from "../../shell/view-prefs.js";
 import { TILES_PER_PAGE_CHOICES } from "../../supervise/model.js";
-import { IDLE_SUSPEND_CHOICES, idleDurationText, idleSuspendMinutes, resumeAfterRestart, type CoreSettings } from "../../api/core-agents.js";
+import { IDLE_SUSPEND_CHOICES, idleDurationText, idleSuspendMinutes, MAX_AGENTS_CHOICES, maxAgentsSetting, resumeAfterRestart, type CoreSettings } from "../../api/core-agents.js";
 import { aboutRows, KAIROSD_LOG_PATH, SETTINGS_FILE_PATH, shortcutGroups } from "../general-model.js";
+import type { HostSlots } from "../../load.js";
 import type { SettingsContext } from "../model.js";
+import { OnlyThere } from "../device/OnlyThere.js"; // KAI-306
 import { GroupHeading, Segmented, SettingCaption, SettingRow, SettingsSection, SettingToggle } from "../primitives.js";
 import { ReportsSettings } from "./ReportsSettings.js";
 import { DataFullNotice } from "../../viewers/DataFullNotice.js";
@@ -89,14 +91,15 @@ function ProjectsCard(props: { ctx: SettingsContext; onWizard: () => void }) {
   const [folder, setFolder] = useState<{ projectId: string; path: string | null; error: string | null } | null>(null);
   // KAI-187: All has no project folder or process; its folder is the user scope.
   const appScope = isAppProject(projectId);
+  const mobile = ctx.mobile === true;
   useEffect(() => {
-    if (projectId === null || isAppProject(projectId)) return;
+    if (mobile || projectId === null || isAppProject(projectId)) return;
     const run = { live: true };
     getDevelopment(ctx.bridge, projectId)
       .then((view) => { if (run.live) setFolder({ projectId, path: typeof view.project_dir === "string" ? view.project_dir : null, error: null }); })
       .catch((error: unknown) => { if (run.live) setFolder({ projectId, path: null, error: (error as Error).message }); });
     return () => { run.live = false; };
-  }, [ctx.bridge, projectId]);
+  }, [ctx.bridge, projectId, mobile]);
   const shownFolder = folder !== null && folder.projectId === projectId ? folder : null;
 
   /** Settings covers the workbench, so opening something returns to it. */
@@ -112,7 +115,7 @@ function ProjectsCard(props: { ctx: SettingsContext; onWizard: () => void }) {
 
   return (
     <SettingsSection title="Projects" id="project-settings"
-      detail="Choose a project to see its folder and files. Opening a file or view returns to the workbench to show it.">
+      detail={mobile ? `Projects paired from your ${remoteHost()}. Add or edit project folders on your ${remoteHost()} under Settings › General › Projects.` : "Choose a project to see its folder and files. Opening a file or view returns to the workbench to show it."}>
       {project === null || root === null ? (
         <SettingCaption>Add a project to organize tasks by repository.</SettingCaption>
       ) : (
@@ -121,38 +124,42 @@ function ProjectsCard(props: { ctx: SettingsContext; onWizard: () => void }) {
             <select aria-label={`Project: ${project.name}`} value={project.project_id} onChange={(e) => setChosen(e.target.value)}>
               {projects.map((p) => <option key={p.project_id} value={p.project_id}>{p.name}</option>)}
             </select>
-            <button type="button" onClick={props.onWizard} title="Create a project with the setup wizard">Add project</button>
+            {mobile ? null : <button type="button" onClick={props.onWizard} title="Create a project with the setup wizard">Add project</button>}
           </div>
           <div className="general-project-facts">
             {project.task_prefix !== undefined && project.task_prefix !== null && project.task_prefix !== "" ? <span>Task IDs: {project.task_prefix}-###</span> : null}
-            {appScope ? <span className="general-project-folder">All shows every project's tasks and holds tasks that belong to no project. Its data.md is your user preferences, read by every agent in every project.</span> : <span className="general-project-folder">
+            {appScope ? <span className="general-project-folder">All shows every project's tasks and holds tasks that belong to no project. Its data.md is your user preferences, read by every agent in every project.</span> : mobile ? null : <span className="general-project-folder">
               {shownFolder === null ? "Project folder: loading…"
                 : shownFolder.path !== null ? <>Project folder: <code className="general-code">{shownFolder.path}</code></>
                 : `Project folder unavailable: ${shownFolder.error ?? "kairosd did not report it"}`}
             </span>}
             {project.project_id === list.selectedProjectId ? <span className="general-active">✓ Active in the queue</span> : null}
           </div>
-          <DataFullNotice bridge={ctx.bridge} root={root} />{/* KAI-240 */}
-          <div className="settings-actions" role="group" aria-label="Open project files">
-            <button type="button" onClick={() => open(() => openProjectFile(null, `${project.name} files`))} title="The project folder: plan, data, and documents">Files</button>
-            {appScope ? null : <button type="button" onClick={() => open(() => openProjectFile("plan.md", `${project.name} plan`))} title="plan.md in the project folder">Plan</button>}
-            <button type="button" onClick={() => open(() => openProjectFile("data.md", appScope ? "All data · user preferences" : `${project.name} data`))}
-              title={appScope ? "data.md: your preferences, read by every agent in every project" : "data.md: durable facts saved from prompts"}>Data</button>
-            {appScope ? null : <button type="button" onClick={() => open(() => ctx.intents.openFiles({ kind: "repository", project_id: project.project_id }, `${project.name} repository`))} title="The project's repository, read-only">Repository</button>}
-            {ctx.intents.openDevelopment !== undefined && !appScope ? (
-              <button type="button" title="The project's development process, full screen (experimental)"
-                onClick={() => open(() => {
-                  if (project.project_id !== list.selectedProjectId) void ctx.model.selectProject(project.project_id);
-                  ctx.intents.openDevelopment?.();
-                })}>Process view</button>
-            ) : null}
-          </div>
-          {project.project_id !== list.selectedProjectId && !appScope ? <SettingCaption>Process view makes this project active in the queue; the other buttons do not.</SettingCaption> : null}
+          {mobile ? null : <DataFullNotice bridge={ctx.bridge} root={root} />}{/* KAI-240 */}
+          {mobile ? null : (
+            <div className="settings-actions" role="group" aria-label="Open project files">
+              <button type="button" onClick={() => open(() => openProjectFile(null, `${project.name} files`))} title="The project folder: plan, data, and documents">Files</button>
+              {appScope ? null : <button type="button" onClick={() => open(() => openProjectFile("plan.md", `${project.name} plan`))} title="plan.md in the project folder">Plan</button>}
+              <button type="button" onClick={() => open(() => openProjectFile("data.md", appScope ? "All data · user preferences" : `${project.name} data`))}
+                title={appScope ? "data.md: your preferences, read by every agent in every project" : "data.md: durable facts saved from prompts"}>Data</button>
+              {appScope ? null : <button type="button" onClick={() => open(() => ctx.intents.openFiles({ kind: "repository", project_id: project.project_id }, `${project.name} repository`))} title="The project's repository, read-only">Repository</button>}
+              {ctx.intents.openDevelopment !== undefined && !appScope ? (
+                <button type="button" title="The project's development process, full screen (experimental)"
+                  onClick={() => open(() => {
+                    if (project.project_id !== list.selectedProjectId) void ctx.model.selectProject(project.project_id);
+                    ctx.intents.openDevelopment?.();
+                  })}>Process view</button>
+              ) : null}
+            </div>
+          )}
+          {!mobile && project.project_id !== list.selectedProjectId && !appScope ? <SettingCaption>Process view makes this project active in the queue; the other buttons do not.</SettingCaption> : null}
         </>
       )}
-      <div className="settings-actions">
-        <button type="button" onClick={props.onWizard}>Open setup wizard</button>
-      </div>
+      {mobile ? null : (
+        <div className="settings-actions">
+          <button type="button" onClick={props.onWizard}>Open setup wizard</button>
+        </div>
+      )}
     </SettingsSection>
   );
 }
@@ -186,9 +193,11 @@ function SuperviseCard(props: { ctx: SettingsContext }) {
         <Segmented<string> label="Agent panes per page" value={String(prefs.panesPerPage)} choices={PANES_CHOICES}
           onChange={(next) => viewPrefs.update({ panesPerPage: Number(next) })} />
       </SettingRow>
-      <div className="settings-actions">
-        <button type="button" title="Every task's agents, a page at a time" onClick={() => { props.ctx.intents.setMode("supervise"); props.ctx.close(); }}>Browse sessions</button>
-      </div>
+      {props.ctx.mobile === true ? null : (
+        <div className="settings-actions">
+          <button type="button" title="Every task's agents, a page at a time" onClick={() => { props.ctx.intents.setMode("supervise"); props.ctx.close(); }}>Browse sessions</button>
+        </div>
+      )}
     </SettingsSection>
   );
 }
@@ -205,6 +214,18 @@ export function RestartCard(props: { ctx: SettingsContext }) {
       <SettingToggle label="Resume agents after a restart" checked={resumeAfterRestart(ctx.settings)} disabled={ctx.disabled}
         detail="On: every agent a restart, logout, or lost terminal host ended comes back by itself, in its own pane and conversation. Work that was running is not replayed. Off: each one waits for you to press Resume."
         onChange={(next) => ctx.change({ "sessions.resume_after_restart": next })} />
+    </SettingsSection>
+  );
+}
+
+/** KAI-317: the live database is the only copy unless this is on (backups.enabled); kairosd then keeps exactly one. */
+export function BackupCard(props: { ctx: SettingsContext }) {
+  const { ctx } = props;
+  return (
+    <SettingsSection title="Database backup" detail="Kairos keeps one database on each device, always up to date.">
+      <SettingToggle label="Keep a daily backup" checked={ctx.settings?.["backups.enabled"] ?? false} disabled={ctx.disabled}
+        detail="On: one extra copy stays on this device and is replaced every day; it takes as much space as the database. Off: there is no extra copy, and earlier ones are deleted within the hour."
+        onChange={(next) => ctx.change({ "backups.enabled": next })} />
     </SettingsSection>
   );
 }
@@ -233,6 +254,36 @@ export function IdleAgentsCard(props: { ctx: SettingsContext }) {
   );
 }
 
+/**
+ * KAI-178: Settings › Maximum agents (sessions.max_agents). Auto, the default, scales with the
+ * computer's memory. `slots` is the queue's own reading, so this asks kairosd for nothing. It is about
+ * this computer, so another device's page (KAI-306) passes null and the card names that device.
+ */
+export function MaxAgentsSetting(props: { ctx: SettingsContext; slots: HostSlots | null }) {
+  const { ctx, slots } = props;
+  const current = maxAgentsSetting(ctx.settings);
+  const choices = MAX_AGENTS_CHOICES.includes(current) ? MAX_AGENTS_CHOICES : [...MAX_AGENTS_CHOICES, current];
+  const wanted = current ?? slots?.auto;
+  // A host started before KAI-178 keeps its 64 until it restarts, whatever is chosen here.
+  const held = slots?.hostMax !== undefined && wanted !== undefined && wanted > slots.hostMax ? slots.hostMax : null;
+  return (
+    <SettingsSection title="Maximum agents" detail={ctx.otherDevice === undefined
+      ? `How many agents this ${remoteHost()} runs at once. An agent launched for a cluster node runs here too, so it counts.`
+      : `How many agents ${ctx.otherDevice} runs at once. An agent launched there for a cluster node runs on ${ctx.otherDevice} too, so it counts.`}>
+      <SettingRow label="Run at most" detail={`Auto allows about 4 agents per GB of memory, and at least 64. A waiting agent holds roughly 115 MB; a working one holds more. Lowering this stops nothing that is running.${held === null ? "" : ` The terminal host running now stops at ${held}; the higher limit starts when an update restarts it.`}`}>
+        <select aria-label="Maximum agents" value={current === null ? "auto" : String(current)} disabled={ctx.disabled}
+          onChange={(e) => ctx.change({ "sessions.max_agents": e.target.value === "auto" ? null : Number(e.target.value) })}>
+          {choices.map((n) => <option key={n ?? "auto"} value={n === null ? "auto" : String(n)}>{n === null ? slots?.auto === undefined ? "Auto" : `Auto (${slots.auto})` : String(n)}</option>)}
+        </select>
+      </SettingRow>
+    </SettingsSection>
+  );
+}
+
+function MaxAgentsCard(props: { ctx: SettingsContext }) {
+  return <MaxAgentsSetting ctx={props.ctx} slots={useListState(props.ctx.model).hostSlots} />;
+}
+
 function DiagnosticsCard(props: { ctx: SettingsContext }) {
   return (
     <SettingsSection title="Diagnostics" detail="Inspect token use, or find the configuration file for options that have no control here.">
@@ -250,6 +301,20 @@ function DiagnosticsCard(props: { ctx: SettingsContext }) {
 export function GeneralTab(props: { ctx: SettingsContext }) {
   const { ctx } = props;
   const [wizard, setWizard] = useState(false);
+  if (ctx.otherDevice !== undefined) {
+    return (
+      <>
+        <RestartCard ctx={ctx} />
+      <BackupCard ctx={ctx} />
+        <IdleAgentsCard ctx={ctx} />
+        {/* Absent from a Kairos older than KAI-178, which would refuse the change. */}
+        {ctx.settings !== null && "sessions.max_agents" in ctx.settings ? <MaxAgentsSetting ctx={ctx} slots={null} /> : null}
+        <NotificationSettings device={ctx.otherDevice} settings={ctx.settings as Record<string, unknown> | null} disabled={ctx.disabled}
+          change={(changes) => ctx.change(changes as Partial<CoreSettings>)} />
+        <OnlyThere device={ctx.otherDevice} items={["Updates and the installed version", "Project folders", "Keyboard shortcuts", "Agent panes per page", "Reports", "Diagnostics"]} />
+      </>
+    );
+  }
   return (
     <>
       <UpdatesCard ctx={ctx} />
@@ -258,7 +323,9 @@ export function GeneralTab(props: { ctx: SettingsContext }) {
       <ShortcutsCard />
       <SuperviseCard ctx={ctx} />
       <RestartCard ctx={ctx} />
+      <BackupCard ctx={ctx} />
       <IdleAgentsCard ctx={ctx} />
+      <MaxAgentsCard ctx={ctx} />
       <NotificationSettings settings={ctx.settings as Record<string, unknown> | null} disabled={ctx.disabled}
         change={(changes) => ctx.change(changes as Partial<CoreSettings>)} />
       <GroupHeading title="Reports" />

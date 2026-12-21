@@ -114,6 +114,15 @@ export function touchDistance(a: { clientX: number; clientY: number }, b: { clie
   return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
 }
 
+/**
+ * A one-finger swipe's verdict from its travel so far: "up" or "down" once it has gone 24 px and
+ * clearly more up or down than sideways, else null (KAI-158, folding the agent screen's task info).
+ */
+export function swipeVerdict(dx: number, dy: number): "up" | "down" | null {
+  if (Math.abs(dy) < 24 || Math.abs(dy) < 1.5 * Math.abs(dx)) return null;
+  return dy < 0 ? "up" : "down";
+}
+
 /** A pinch's verdict: "in" (fingers closed, zoom out) under 0.7 of the start, "out" past 1.4. */
 export function pinchVerdict(start: number, now: number): "in" | "out" | null {
   if (start <= 0) return null;

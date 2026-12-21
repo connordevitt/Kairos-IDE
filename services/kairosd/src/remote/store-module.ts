@@ -10,14 +10,19 @@
 //   device.pair_complete apply (the gateway's POST /api/pair): consume, or count a wrong try
 //   device.update        command: label, access, project scope; event device.updated
 //   device.revoke        command: revoked_at and reason; event device.revoked
+//   device.settings_update  command (KAI-306): the Mac's changes for one phone; event device.settings_updated
+//   device.settings_report  apply (KAI-306): a phone's own values and confirmations, and what it still has to apply
 //   device.touch         apply: last_seen_at (no event: presence is telemetry, not a domain change)
 //   remote.sweep         apply: expire offers past expires_at and revoke devices unused 30 days
 // Queries (reader):
 //   remote.settings      the one settings row, or the defaults before the first configure
 //   device.list          devices (revoked only when asked) and open offers
 //   device.get           one device row, revoked or not
+//   device.settings      one live device's settings record (KAI-306), or null before its first report
 //   remote.project_of    the project of each task, agent, session, workspace, or attention reference
 //   remote.receipt       one command receipt, for replay
+
+import { sameSettingValue } from "@kairos/domain/device-settings";
 
 type Args = Record<string, unknown>;
 
@@ -210,6 +215,8 @@ function deviceUpdate(tx: RemoteTx, raw: unknown): DeviceRow {
 
 function revoke(tx: RemoteTx, row: DeviceRow, reason: string | null): DeviceRow {
   tx.run("UPDATE devices SET revoked_at = ?, revoked_reason = ? WHERE device_id = ?", iso(tx.now()), reason, row.device_id);
+  // KAI-306: a revoked phone's settings go with it, for a manual revoke and for the idle sweep.
+  tx.run("DELETE FROM device_settings WHERE device_id = ?", row.device_id);
   const revoked = device(tx, row.device_id)!;
   tx.appendEvent("device.revoked", { type: "device", id: row.device_id }, { ...devicePayload(revoked), reason });
   return revoked;
@@ -220,6 +227,66 @@ function deviceRevoke(tx: RemoteTx, raw: unknown): DeviceRow {
   const row = device(tx, args["device_id"]) ?? refuse("E_NOT_FOUND", "no device with that device_id");
   if (row.revoked_at !== null) return row;
   return revoke(tx, row, typeof args["reason"] === "string" && args["reason"].length > 0 ? args["reason"] : null);
+}
+
+export type DeviceSettingsRow = { device_id: string; reported_json: string; reported_at: string; pending_json: string; revision: number };
+export type PendingSetting = { value: unknown; set_at: number; revision: number };
+
+const settingsRow = (db: Pick<QueryDb, "get">, id: unknown): DeviceSettingsRow | undefined =>
+  db.get("SELECT * FROM device_settings WHERE device_id = ?", id) as DeviceSettingsRow | undefined;
+const pendingOf = (row: DeviceSettingsRow | undefined): Record<string, PendingSetting> => (row === undefined ? {} : JSON.parse(row.pending_json) as Record<string, PendingSetting>);
+
+function liveDevice(tx: RemoteTx, id: unknown): DeviceRow {
+  const row = device(tx, id) ?? refuse("E_NOT_FOUND", "no device with that device_id");
+  return row.revoked_at === null ? row : refuse("E_DEVICE_REVOKED", "this device was revoked", { device_id: row.device_id });
+}
+
+/**
+ * KAI-306: the Mac's changes wait here until the phone confirms them. The receipt keeps only the
+ * device and revision, and the event only the key names, so revoking the device removes every value.
+ */
+function deviceSettingsUpdate(tx: RemoteTx, raw: unknown): { device_id: string; revision: number } {
+  const args = raw as Args;
+  const { device_id } = liveDevice(tx, args["device_id"]);
+  const row = settingsRow(tx, device_id) ?? refuse("E_INVALID_ARGUMENT", "this device has not reported its settings; update and open Kairos on it");
+  const reported = JSON.parse(row.reported_json) as Record<string, unknown>;
+  const changes = args["changes"] as Record<string, unknown>;
+  const unsupported = Object.keys(changes).filter((key) => !Object.hasOwn(reported, key));
+  if (unsupported.length > 0) return refuse("E_INVALID_ARGUMENT", `this device does not have its own ${unsupported.join(", ")}`);
+  const revision = row.revision + 1;
+  const pending = pendingOf(row);
+  for (const [key, value] of Object.entries(changes)) pending[key] = { value, set_at: tx.now(), revision };
+  tx.run("UPDATE device_settings SET pending_json = ?, revision = ? WHERE device_id = ?", JSON.stringify(pending), revision, device_id);
+  tx.appendEvent("device.settings_updated", { type: "device", id: device_id }, { device_id, revision, keys: Object.keys(changes).sort() });
+  return { device_id, revision };
+}
+
+/**
+ * KAI-306: a phone's report. Its values replace the last ones. A waiting change ends when the phone
+ * says it applied that revision, already has the value, no longer has the setting, or changed the
+ * setting itself after the Mac did: the later change wins, one setting at a time. `changed_at` is
+ * when the phone made each change, on this Mac's clock: the phone sends how long ago it was.
+ */
+function deviceSettingsReport(tx: RemoteTx, raw: unknown): { row: DeviceSettingsRow; changed: boolean } {
+  const args = raw as Args;
+  const { device_id } = liveDevice(tx, args["device_id"]);
+  const values = args["values"] as Record<string, unknown>;
+  const changedAt = args["changed_at"] as Record<string, number>;
+  const applied = typeof args["applied_revision"] === "number" ? args["applied_revision"] : -1;
+  const before = settingsRow(tx, device_id);
+  const pending = pendingOf(before);
+  const now = tx.now();
+  const kept = Object.fromEntries(Object.entries(pending).filter(([key, change]) => {
+    const phoneIsLater = (changedAt[key] ?? 0) > change.set_at;
+    return Object.hasOwn(values, key) && change.revision > applied && !phoneIsLater && !sameSettingValue(values[key], change.value);
+  }));
+  tx.run(
+    `INSERT INTO device_settings (device_id, reported_json, reported_at, pending_json, revision) VALUES (?, ?, ?, ?, 0)
+     ON CONFLICT (device_id) DO UPDATE SET reported_json = excluded.reported_json, reported_at = excluded.reported_at, pending_json = excluded.pending_json`,
+    device_id, JSON.stringify(values), iso(now), JSON.stringify(kept),
+  );
+  const changed = before === undefined || !sameSettingValue(JSON.parse(before.reported_json), values) || Object.keys(kept).length !== Object.keys(pending).length;
+  return { row: settingsRow(tx, device_id)!, changed };
 }
 
 function deviceTouch(tx: RemoteTx, raw: unknown): { touched: boolean } {
@@ -266,6 +333,8 @@ export const handlers: Record<string, (tx: RemoteTx, args: unknown) => unknown> 
   "device.pair_complete": pairComplete,
   "device.update": deviceUpdate,
   "device.revoke": deviceRevoke,
+  "device.settings_update": deviceSettingsUpdate,
+  "device.settings_report": deviceSettingsReport,
   "device.touch": deviceTouch,
   "remote.sweep": sweep,
 };
@@ -277,6 +346,7 @@ export const queries: Record<string, (db: QueryDb, params: unknown) => unknown> 
     offers: db.all("SELECT offer_id, access, project_scope, expires_at, state FROM pairing_offers WHERE state = 'open' ORDER BY created_at, offer_id"),
   }),
   "device.get": (db, raw) => device(db, (raw as Args)["device_id"]) ?? null,
+  "device.settings": (db, raw) => settingsRow(db, (raw as Args)["device_id"]) ?? null,
   /**
    * M12 project scope: the project each reference belongs to, or null (unknown record, or a
    * host-scoped one). Sessions here are durable ones; kairosd adds its in-memory Phase 0 records.

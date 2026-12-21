@@ -1,0 +1,14 @@
+{
+  "type": "vault.reveal",
+  "direction": "response",
+  "body": {
+    "key": "OK_KEY",
+    "kind": "secret",
+    "value": "x"
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/reveal_seconds",
+    "keyword": "required"
+  }
+}

@@ -69,7 +69,7 @@ export function traceToTask(db: DomainQueryDb): TraceReport {
              WHEN EXISTS (SELECT 1 FROM workspace_assignments wa JOIN agents a ON a.id = wa.agent_id
                           WHERE wa.workspace_id = w.id AND a.task_id <> w.task_id) THEN 'an assigned agent belongs to another task'
              ELSE NULL END AS reason
-      FROM workspaces w LEFT JOIN tasks t ON t.id = w.task_id WHERE w.kind = 'linked'`) as Row[],
+      FROM workspaces w LEFT JOIN tasks t ON t.id = w.task_id WHERE w.kind <> 'primary'`) as Row[],
   );
   const primaryWorkspaces = (db.get("SELECT count(*) AS n FROM workspaces WHERE kind = 'primary'") as { n: number }).n;
   classes["primary_assignment"] = check(

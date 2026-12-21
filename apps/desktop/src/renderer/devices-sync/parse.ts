@@ -179,7 +179,7 @@ export function parsePeers(body: unknown): Peers | null {
  * push, or `peer.configure`'s answer (each carries L2's SyncSwitch under `sync`). Fields the body
  * lacks keep `prev`'s values. `peer.state`'s pending_joins is a count, so the list is not read here.
  */
-export function parsePeerState(body: unknown, prev: Peers | null): Pick<Peers, "available" | "note" | "enabled" | "keepAllEvidence" | "phase" | "member" | "peerSetId" | "myJoin" | "connected"> {
+export function parsePeerState(body: unknown, prev: Peers | null): Pick<Peers, "available" | "note" | "enabled" | "keepAllEvidence" | "phase" | "member" | "peerSetId" | "myJoin" | "connected" | "label"> {
   const r = rec(body) ?? {};
   const s = rec(r["sync"]);
   const enabled = bool(s?.["enabled"]) ?? bool(r["enabled"]) ?? prev?.enabled ?? false;
@@ -194,6 +194,7 @@ export function parsePeerState(body: unknown, prev: Peers | null): Pick<Peers, "
     peerSetId: s !== null && "peer_set_id" in s ? str(s["peer_set_id"]) : "peer_set_id" in r ? str(r["peer_set_id"]) : prev?.peerSetId ?? null,
     myJoin: "my_join" in r ? parseMyJoin(r["my_join"]) : prev?.myJoin ?? null,
     connected: Array.isArray(r["connected"]) ? r["connected"].map(str).filter((x): x is string => x !== null) : prev?.connected ?? [],
+    label: str(s?.["label"]) ?? prev?.label ?? null,
   };
 }
 

@@ -112,7 +112,10 @@ setInterval(() => {}, 1000);
   chmodSync(hostBin, 0o755);
   const schema = migrationsWithPending(); t.after(schema.cleanup);
   const traces = [];
+  let modelCalls = 0;
   daemon = await startDaemon({ support, supportOverridden: true, version: "test", hostBin, strictKsp: true, migrationsDir: schema.dir,
+    // Kairos's own helper agents read every prompt too. Without this they start the machine's real provider CLIs.
+    testCoreAgentCall: async (request) => { modelCalls += 1; return request.schema.properties.activity ? { activity: "testing" } : { atoms: [] }; },
     echo: (line) => { const event = JSON.parse(line); traces.push(event); if (event.event === "host.start" && event.pid) host = event.pid; } });
   client = await ksp.KspClient.connect(socketPath(support), { strict: true });
   assert.equal((await client.hello({ token: readFileSync(join(support, "run", "ksp.token"), "utf8"), role: "desktop", capabilities: ["terminal.stream", "event.push"] })).ok, true);
@@ -149,5 +152,6 @@ setInterval(() => {}, 1000);
   await until("the resumed agent idle", async () => { const a = await agent(); return a.status_runtime?.runtime_epoch === 2 && a.status?.state === "waiting_input"; }).catch(explain);
   assert.deepEqual(stageOf("turn").map((e) => e.text), ["first prompt", "a typed message"], "nothing is replayed, and an idle agent gets no note");
   assert.deepEqual(refused(), []);
+  assert.ok(modelCalls > 0, "the helper agents asked this test's model");
   await client.request("session.terminate", { command_id: uuidv7(), session_id, runtime_epoch: 2, grace_ms: 500 });
 });

@@ -103,6 +103,7 @@ export const ERROR_CODES: Readonly<Record<string, ErrorRow>> = Object.freeze({
   // its owner host, which is not connected now (details.reason "offline"), or a relay this build lacks
   // (details.reason "relay_unavailable"). details names the owner: host_id and label.
   E_OWNER_UNAVAILABLE: row(false, "M21", "4.9"),
+  E_NODE_UNREACHABLE: row(true, "M12", "KAI-191"),
 });
 
 export type KspErr = { code: string; message: string; retryable: boolean; details?: Record<string, unknown> };

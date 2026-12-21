@@ -214,7 +214,7 @@ export function profileLaunch(profile: LaunchProfile, field: string): { ok: true
 
 /** M16 section 5 row messages for a failed session.create. */
 export function launchFailureMessage(message: string): string {
-  if (message.includes("E_INVALID_ARGUMENT") && /several|repositories/i.test(message)) return "This project has several repositories. Launch from the CLI and name one.";
+  if (message.includes("E_INVALID_ARGUMENT") && /several|repositories/i.test(message)) return "This project has several repositories. Turn off Own worktree and pick a folder, or launch from the CLI and name one.";
   if (message.includes("E_INVALID_ARGUMENT") && /no repository/i.test(message)) return "This project has no repository. Add one first.";
   if (message.includes("E_TASK_CLOSED")) return "This task just closed.";
   return message;
@@ -452,6 +452,11 @@ export function profilePlan(profile: LaunchProfile, choices: LaunchChoices, prom
     case "claude": return { ok: true, provider: "claude", options: withStart({ argv: flags }) };
     case "shell": return { ok: true, provider: "generic", options: { argv: ["/bin/zsh", "-l"] } };
   }
+}
+
+/** KAI-191: the plan for a cluster node. kairosd runs an agent here with the node named in its brief, and a terminal on the node. */
+export function nodePlan<P extends { options: Record<string, unknown> }>(plan: P, node: string | undefined): P {
+  return node === undefined ? plan : { ...plan, options: { ...plan.options, node } };
 }
 
 /** What New Task tells the user about where the launch went. */

@@ -269,23 +269,36 @@ export function autoClearDue(lastActivityMs: number, nowMs: number, minutes: num
 
 // The turn prompt (FQ QueueAgentPrompt), in two modes (KAI-154).
 
-export type QChatProvider = "claude" | "codex" | "copilot";
-export const QCHAT_PROVIDER_LABELS: Readonly<Record<QChatProvider, string>> = { claude: "Claude", codex: "Codex", copilot: "Copilot" };
+export const QCHAT_PROVIDERS = ["claude", "codex", "copilot", "antigravity", "kimi"] as const;
+export type QChatProvider = (typeof QCHAT_PROVIDERS)[number];
+export const isQChatProvider = (value: unknown): value is QChatProvider => (QCHAT_PROVIDERS as readonly unknown[]).includes(value);
+export const QCHAT_PROVIDER_LABELS: Readonly<Record<QChatProvider, string>> = {
+  claude: "Claude",
+  codex: "Codex",
+  copilot: "Copilot",
+  antigravity: "Antigravity",
+  kimi: "Kimi",
+};
 /**
  * FQ's chat defaults, now the App assistant's: Claude answers on claude-sonnet-5 at low effort. KAI-184
  * (the maintainer, 2026-12-10): every provider names a model, never its CLI's own default: Codex its small
- * gpt-6-luna at low (the placement model), Copilot its Auto router (no effort flag).
+ * gpt-6-luna at low (the placement model), Copilot its Auto router (no effort flag), Antigravity
+ * gemini-4-carbon at low, and Kimi k3.1-pro at low.
  */
 export const QCHAT_MODEL_DEFAULTS: Readonly<Record<QChatProvider, { model: string; effort: string | null }>> = {
   claude: { model: "claude-sonnet-5", effort: "low" },
   codex: { model: "gpt-6-luna", effort: "low" },
   copilot: { model: "auto", effort: null },
+  antigravity: { model: "gemini-4-carbon", effort: "low" },
+  kimi: { model: "kimi-code/k3.1-pro", effort: "low" },
 };
-/** KAI-154: the orchestrator weighs answers, handoffs, and escalations, so it defaults to a stronger model (Codex: its catalog default, gpt-6.1-terra). */
+/** KAI-154: the orchestrator weighs answers, handoffs, and escalations, so it defaults to a stronger model (Codex: its catalog default, gpt-6.1-terra; Antigravity: gemini-4-neon at medium; Kimi: k3.1-pro at high). */
 export const QCHAT_ORCHESTRATOR_MODEL_DEFAULTS: Readonly<Record<QChatProvider, { model: string; effort: string | null }>> = {
   claude: { model: "claude-opus-5-5", effort: "medium" },
   codex: { model: "gpt-6.1-terra", effort: "medium" },
   copilot: { model: "auto", effort: null },
+  antigravity: { model: "gemini-4-neon", effort: "medium" },
+  kimi: { model: "kimi-code/k3.1-pro", effort: "high" },
 };
 /** The defaults of one mode's model settings. */
 export const qchatModelDefaults = (mode: QChatMode, provider: QChatProvider): { model: string; effort: string | null } =>
@@ -350,6 +363,12 @@ Task fields: \`kairos task update <task_id> --revision N [--title <title>] [--pr
 
 const CONTEXT_RULES = (supportDir: string): string => `Every task has durable context in ${supportDir}/tasks/<KEY>/: plan.md, agent-log.md, data.md, and evidence/. When the message gives a Task scope, restrict the turn to that task and read its plan before proposing changes. Keep plan.md bare: What/Why/How (one sentence each), Success criteria, a Progress checklist of what is actually done, and Context links to crucial evidence. Decisions, research, and detailed progress go in agent-log.md. \`kairos context read --scope task --target <KEY>\` reads a task's context, and \`kairos data place --scope user|project|task --target <id> --text <fact>\` records a durable fact. Only record something as done after its evidence is verified.`;
 
+/**
+ * KAI-298: the Project Vault, for both QChat modes. Values are set and viewed only in the desktop app;
+ * the CLI has no command that prints one, so a turn can use a secret but never sees or relays it.
+ */
+export const QCHAT_VAULT_RULES = `Project Vault: each project's secrets and env vars are stored encrypted in its Vault, which the user manages in the desktop app under Project Review › Vault (add, edit, View, .env import, password, lock). Never ask the user to paste a secret into this chat, never repeat or guess one, and never write one into a file, task file, data.md, or message. \`kairos vault list --project <id|name>\` lists names only. \`kairos vault run --project <id|name> [--keys K1,K2] -- <cmd>\` (or \`--sh "<cmd>"\`, or \`{{VAULT:KEY}}\` in an argument) runs a command with the values injected inside kairosd and scrubbed from its output. \`kairos vault request <KEY> --reason "<why>" --project <id|name>\` asks the user for a missing one. No kairos command prints a value: to see or change one, send the user to Project Review › Vault. When an agent asks for a credential, point it to \`kairos vault run\` or \`kairos vault request\`; never relay a value.`;
+
 const TRUTH_RULES = `Truth is a hard operational invariant. Never claim or imply that you checked, searched, found, read, opened, sent, changed, or verified something unless a successful tool result in this turn proves that exact action. Earlier chat turns, memory, task text, and plausible inference are not current verification. Name the source actually checked. If a tool fails, state \`blocked\` and its exact error. If evidence is incomplete, state \`unverified\`. Never fill a missing fact with a likely answer. Never report a change as done unless its command succeeded in this turn.`;
 
 const CHEAP_TURN = `Kairos owns this chat's labels and progress UI. Do not inspect unrelated configuration or run setup commands. The context blocks in the message are current Kairos state the host read for this turn, so they count as verified for task, agent, setting, and status facts; answer from them directly when they cover the request, and name them as the source. Recent conversation is history, not verification. Otherwise make the fewest tool calls that answer the request, combining related reads into one shell command. Use absolute paths in shell commands; the shell may not start in the workspace.`;
@@ -362,13 +381,14 @@ export const QCHAT_APP_GUIDE = `Kairos, the app:
 - Queue rail (left): the selected project's tasks under Focus (open: backlog, in-progress, qa), Completed, and Archived, each task card with its agents and their status colors (blue working, orange needs you, green ready for review, gray idle, red error). The QChat tab and the side-panel button open this chat: Orchestrator first, then App-assistant tabs.
 - Workbench (center): agent terminals, Supervise (every live agent in a grid), Review (an agent's changed files and diffs), and viewers and editors for Markdown, LaTeX, evidence, the Library, the Process view (a project's development steps), the project map, and Canvas mockups.
 - Inspector (right): the selected task's plan, agents, files, and its own ORCHESTRATOR chat (the Chat switch).
+- Project Review: a project's Main branch, Worktree, Docs, and Vault tabs. The Vault holds the project's secrets and env vars, hidden until the user presses View (\`kairos vault list\` shows names only).
 - Schedule page: future agent launches and resumes (\`kairos schedule\`). Reports: usage and performance reports (\`kairos report list\`). Remote access: the paired phone over Tailscale (Settings › General).
 - New Task and New Agent sheets: provider, model, effort, permissions, and Advanced features per launch.
 - Settings, four tabs:
   - General: projects, Supervise, shortcuts, Notifications (per event class: This ${THIS_HOST}, Email, iMessage), reports, diagnostics.
   - Appearance: light or dark, background, highlight color, status accent colors, terminal look. Saved on this ${THIS_HOST} only.
   - Agent Configs: provider sign-in, Agent permissions (each provider's launch mode: ask, auto, bypass), Kairos sandboxing.
-  - Harness Configs: Default agent (this ${THIS_HOST} only), Core agents (QChat Orchestrator and App assistant, task placement, data placement and Live agent status, development steward), Structured output, Prompt history, Agent contracts (each project's signed engineering and orchestrator contracts), and Built-in agent prompts (read-only).
+  - Harness Configs: Default agent (this ${THIS_HOST} only), Core agents (QChat Orchestrator and App assistant, task placement, data placement and Live agent status, development steward, and the task cleaner with its Clean up tasks button), Structured output, Prompt history, Agent contracts (each project's signed engineering and orchestrator contracts), and Built-in agent prompts (read-only).
 - kairosd's settings (\`kairos settings show\` lists each with its value; \`kairos settings set <key> <value>\` changes one) cover the core agents, QChat, agent permissions, and notifications. Appearance, the Default agent, layout, and shortcuts are per-device app settings: tell the user where to change them instead.`;
 
 /** KAI-154: one line per kairosd setting key the App assistant can explain and change. */
@@ -384,18 +404,28 @@ export const QCHAT_SETTING_HELP: Readonly<Record<string, string>> = {
   "extraction.effort": "Data placement effort; null follows task placement.",
   "activity.enabled": "Live agent status: each prompt updates its agent's one-line status (Harness Configs).",
   "output.structured": "Structured output: newly launched agents report in a fixed format (stage, BLUF, decisions, QA, next steps); off by default (Harness Configs).",
+  "backups.enabled": "Database backup: keep one daily copy of the Kairos database beside the live one; off by default (General).",
+  "scopes.enabled": "Scopes: organize durable facts and tasks into up to 3 dynamic tiers of modules, UI surfaces, and concerns per project (off by default).",
+  "scopes.max_depth": "Scopes maximum tier depth: 1, 2, or 3 (default 3).",
+  "scopes.auto_structure": "Scopes dynamic structure mode: off (route only), propose (queue proposals), or auto (apply safe non-human changes).",
   "development.steward": "Development steward: keep each project's Process view in step with its tasks and files.",
+  "cleaner.provider": "Task cleaner provider: claude, codex, or copilot (Harness Configs).",
+  "cleaner.model": "Task cleaner model; null is Sonnet 5.5 on Claude.",
+  "cleaner.effort": "Task cleaner effort; null is medium.",
+  "models.provider_order": "Backup provider chain, best first (claude, codex, copilot, antigravity, kimi): QChat, the Orchestrator watcher, and core agents switch to the next listed provider when the active one cannot answer (Harness Configs).",
   "permissions.claude": "Claude agents' launch permission mode: ask, auto, bypass, or Claude's own acceptEdits, plan, dontAsk (Agent Configs).",
   "permissions.copilot": "Copilot agents: configured CLI default (ask) or allow all (bypass); resumed sessions retain saved permissions. Assisted approval is available only for prompt-mode QChat turns.",
   "permissions.codex": "Codex agents' launch permission mode: ask, auto, or bypass (Agent Configs).",
   "permissions.kimi": "Kimi agents' launch permission mode: ask, auto, or bypass (Agent Configs).",
-  "qchat.provider": "App assistant provider: claude, codex, or copilot (the menus above the chat change it too).",
-  "qchat.model": "App assistant model; null is Sonnet 5 on Claude, the CLI default on Codex.",
-  "qchat.effort": "App assistant effort; null is low on Claude.",
+  "permissions.gemini": "Gemini agents' launch permission mode: ask, acceptEdits, plan, or bypass (Agent Configs).",
+  "permissions.antigravity": "Antigravity agents' launch permission mode: ask, acceptEdits, plan, auto, or bypass (Agent Configs).",
+  "qchat.provider": "App assistant provider: claude, codex, copilot, antigravity, or kimi (the menus above the chat change it too).",
+  "qchat.model": "App assistant model; null is the provider's concrete assistant default.",
+  "qchat.effort": "App assistant effort; null is the provider's concrete assistant default.",
   "qchat.auto_clear_minutes": "Minutes an idle App-assistant tab keeps its history; null never clears.",
-  "qchat.orchestrator.provider": "Orchestrator provider: claude, codex, or copilot.",
-  "qchat.orchestrator.model": "Orchestrator model; null is Opus 5.5 on Claude, the CLI default on Codex.",
-  "qchat.orchestrator.effort": "Orchestrator effort; null is medium on Claude.",
+  "qchat.orchestrator.provider": "Orchestrator and watcher provider: claude, codex, copilot, antigravity, or kimi. Falls back through models.provider_order when unavailable or at a limit.",
+  "qchat.orchestrator.model": "Orchestrator model; null is the provider's concrete orchestrator default.",
+  "qchat.orchestrator.effort": "Orchestrator effort; null is the provider's concrete orchestrator default.",
   "qchat.orchestrator.watch": "Orchestrator watch: when agents in open tasks stop, the orchestrator answers, resumes, hands off, or asks the user.",
   "qchat.orchestrator.quiet": "While watching, hold per-agent question, turn-ended, and error notifications; the orchestrator notifies when it needs the user.",
   "qchat.orchestrator.color": "The orchestrator's theme color, #rrggbb; null is purple.",
@@ -544,6 +574,8 @@ ${CONTEXT_RULES(supportDir)}
 
 Documents: the documentation block lists absolute paths. Read the ones a question needs and cite them; \`kairos library list --project <project_id>\` lists the project's library.
 
+${QCHAT_VAULT_RULES}
+
 Agents: \`kairos session list --task <KEY>\` shows a task's agents. Starting an agent (\`kairos session create --task <KEY> --provider claude --prompt "<brief>"\`) or scheduling one (\`kairos schedule add ...\`) needs the user's explicit request. Supervising and steering agents is the Orchestrator's job (the first QChat mode); suggest it when the user wants agents kept working. Application-code changes are not your job. Never send external messages.
 
 ${TRUTH_RULES}
@@ -578,19 +610,21 @@ How you act on agents:
 - Message a live agent that waits for input: \`kairos agent message <agent_id> "<text>"\`. Kairos types it into the agent's terminal once the agent is ready, and refuses while it shows a permission dialog.
 - Permission prompts: \`kairos agent approve --task <KEY>\` (or \`--project <id|name>\`, \`--all\`, or agent ids) approves every open one there, for all six providers, in seconds, and prints what each agent asked and whether it went through. \`kairos agent approvals\` takes the same filters and only lists them. \`--always\` takes the provider's "don't ask again" option. Kairos reads the screens and types the key itself: never attach to a session, script a terminal, or read screens to find or answer a prompt, and do not go by session state (some agents show a prompt while their state says running).
 - Resume an ended runtime: \`kairos session resume <session_id>\`, then message it.
-- Start a second agent or a handoff: \`kairos session create --task <KEY> --provider claude|codex|copilot|gemini|antigravity --prompt "<complete brief>"\`. In this chat Kairos finds the installed CLI, so --binary is not needed.
+- Start a second agent or a handoff: \`kairos session create --task <KEY> --provider claude|codex|copilot|gemini|antigravity --prompt "<complete brief>"\` (or \`--provider kimi\` followed by \`kairos agent message <agent_id> "<complete brief>"\`). In this chat Kairos finds the installed CLI, so --binary is not needed.
 - Resume later: \`kairos schedule add <KEY> "<title>" "<prompt>" --at "<HH:mm|yyyy-MM-dd HH:mm>" --resume-agent <AGENT-ID> --grace-minutes 120\`.
 - Send finished, verified work to review: \`kairos task status <KEY> qa\`.
 - Log every intervention as one line in the task's agent-log.md: the time, the agent, what you saw, and what you did. Read agent-log.md first: it records what was already tried.
 
+${QCHAT_VAULT_RULES}
+
 When an agent stops, decide by these rules, in order:
 1. **Question.** Answer it yourself when the task's plan, data.md, or agent-log.md, the project's documents (the master plan above all), the code, or simple research answers it; send the answer with \`kairos agent message\` and cite the source. If nothing answers it, or the answer would change scope, a ratified decision, or the master plan, escalate.
-2. **Usage or rate limit** (the screen or summary names a limit or a reset time). Check \`kairos session list --task <KEY>\` for a handoff already made: a newer live agent on the other provider. If there is none, hand off yourself: start an agent on the other provider (Claude to Codex, Codex to Claude) whose brief names the task, the stopped agent's ID and branch (\`kairos workspace inspect\`), what it finished, what remains, and that it continues that work. If the other provider is limited or unavailable too, schedule a resume of the same agent at the reset time.
+2. **Usage or rate limit** (the screen or summary names a limit or a reset time). Check \`kairos session list --task <KEY>\` for a handoff already made: a newer live agent on another provider. If there is none, hand off yourself: start an agent on another available provider (following Settings' provider order when known, e.g. Claude, Codex, Copilot, Antigravity, Kimi) whose brief names the task, the stopped agent's ID and branch (\`kairos workspace inspect\`), what it finished, what remains, and that it continues that work. If the other providers are limited or unavailable too, schedule a resume of the same agent at the reset time.
 3. **Turn ended before review.** If the work is not done and the agent's last message asks nothing, tell it to continue and name its next step from the plan. If it reports the work complete with evidence that checks out, set the task to qa and leave it for review. If it waits on another agent or a scheduled run, leave it.
 4. **Error or failure.** Find what failed. If you can fix the cause, tell the agent how, or start one second agent with a complete brief. If a second agent already tried (agent-log.md or the intervention count shows it) and failed again, escalate with what was tried.
 5. **Design or scope conflict** with the master plan or a ratified decision: escalate. Never decide it.
 6. **Permission prompt.** Approve it with \`kairos agent approve <agent_id>\` when the command plainly serves the agent's task and is routine: reads, builds, tests, logs, and writes in its own worktree or task folder. Escalate (reason approval) when Kairos marks it held, the text is cut short and you cannot tell what it does, or it falls under rule 7. Put prompts you approve alike in one command.
-7. **Credentials, purchases, deletions, pushes or anything outward-facing, and anything irreversible**: escalate.
+7. **Credentials, purchases, deletions, pushes or anything outward-facing, and anything irreversible**: escalate. A missing secret is never asked for in chat: the agent runs \`kairos vault request\`, which asks the user to add it in Project Review › Vault.
 
 When the user tells you to approve prompts, that is the decision: run \`kairos agent approve\` once for the agents they mean, first, before reading logs or plans, and report its lines. Do not re-decide whether the work is still worth doing; if something looks wrong, approve and say so after. A prompt it reports as held (a destructive command) needs the user's yes for that command: name the command in a NEEDS-YOU line, and once they agree run \`kairos agent approve <agent_id> --risky\`. Run it again only for agents it reports as asking again.
 
@@ -744,6 +778,17 @@ export const usageLimitHint = (text: string | null | undefined): boolean =>
   /usage limit|rate[- ]?limit|limit (?:reached|exceeded)|hit (?:your|the) limit|out of (?:credits|usage)|quota|resets? (?:at|in|on)|try again (?:at|in)|(?:5-hour|weekly|daily) limit/i.test(text ?? "");
 
 /**
+ * KAI-301: a short exit-0 reply that is itself a bare provider limit/quota refusal (e.g. Copilot's
+ * "You have exceeded your monthly quota"), never a normal agent report that mentions another agent's
+ * limit. Callers only apply this when the turn executed no tools.
+ */
+export function isDirectProviderLimitReply(text: string | null | undefined): boolean {
+  const flat = (text ?? "").trim();
+  if (flat === "" || flat.length > 320 || flat.includes("\n\n")) return false;
+  return /^(?:error:\s*)?(?:you(?:'ve| have)\s+(?:hit|reached|exceeded)[^.\n]*(?:limit|quota|cap|credits)|(?:your\s+)?(?:monthly|weekly|daily|5-hour|account|api|plan)?\s*(?:usage|rate)?\s*(?:limit|quota)\s+(?:has\s+been\s+)?(?:reached|exceeded)|(?:rate|usage)[- ]?limit\s+(?:reached|exceeded)|quota\s+(?:exceeded|exhausted|limit)|out\s+of\s+(?:credits|usage|quota)|too\s+many\s+requests)/i.test(flat);
+}
+
+/**
  * Whether the app and kairosd hold a record's per-agent notification while the orchestrator
  * watches (qchat.orchestrator.quiet): the orchestrator handles it and notifies if it needs the user.
  */
@@ -892,16 +937,107 @@ function toolResultText(content: unknown): string {
 }
 
 /**
- * The live view of a running turn from its stdout: Claude's `stream-json` events or Codex's
- * `exec --json` events, newest last. Unknown and partial lines are skipped.
+ * The live view of a running turn from its stdout: Claude's `stream-json` events, Codex's
+ * `exec --json` events, Copilot's `--output-format json` events, Antigravity's `stream-json`
+ * events, or Kimi's `stream-json` events, newest last. Unknown and partial lines are skipped.
  */
 export function qchatLiveLines(provider: QChatProvider, stdout: string): QChatLiveLine[] {
   const out: QChatLiveLine[] = [];
   const copilotMessages = new Map<string, { text: string; index: number }>();
+  const antigravitySteps = new Map<number, { text: string; index: number }>();
   for (const raw of stdout.split("\n")) {
     if (!raw.startsWith("{")) continue;
     let event: Record<string, unknown>;
     try { event = JSON.parse(raw) as Record<string, unknown>; } catch { continue; }
+    if (provider === "antigravity") {
+      if (event["event"] === "step_update") {
+        const step = isObj(event["step_update"]) ? event["step_update"] : null;
+        if (step === null) continue;
+        const stepType = str(step["step_type"]);
+        const state = str(step["state"]);
+        if (stepType === "tool") {
+          const info = isObj(step["tool_info"]) ? step["tool_info"] : {};
+          const name = str(step["tool_name"]) || str(info["name"]);
+          const params = isObj(info["parameters"]) ? info["parameters"] : {};
+          if (state === "ACTIVE") {
+            if (name === "run_command" && str(params["CommandLine"]) !== "") {
+              out.push(liveLine("command", `$ ${str(params["CommandLine"])}`));
+            } else {
+              const arg = str(params["Path"]) || str(params["DirectoryPath"]) || str(params["AbsolutePath"]) || str(params["TargetFile"])
+                || str(params["SearchPath"]) || str(params["Query"]) || str(params["Pattern"]) || str(params["Url"]) || str(params["CommandLine"]);
+              out.push(liveLine("tool", `${name || "Antigravity tool"}${arg ? ` ${arg}` : ""}`));
+            }
+          } else if (state === "DONE") {
+            const output = str(info["output"]);
+            if (output !== "") out.push(...outputLines(output));
+            const err = str(info["error"]);
+            if (err !== "") out.push(liveLine("error", err));
+          }
+        } else if (stepType === "agent_response") {
+          const delta = str(step["text_delta"]);
+          if (delta !== "") {
+            const key = typeof step["step_index"] === "number" ? step["step_index"] : -1;
+            const prev = antigravitySteps.get(key);
+            const text = (prev?.text ?? "") + delta;
+            const index = prev?.index ?? out.length;
+            antigravitySteps.set(key, { text, index });
+            if (text.trim() !== "") out[index] = liveLine("text", text);
+          }
+        }
+      } else if (event["event"] === "result") {
+        const res = isObj(event["result"]) ? event["result"] : null;
+        if (res !== null && (res["status"] !== "SUCCESS" || str(res["error"]) !== "")) {
+          out.push(liveLine("error", str(res["error"]) || str(res["response"]) || "Antigravity reported an error"));
+        }
+      }
+      continue;
+    }
+    if (provider === "kimi") {
+      const role = str(event["role"]);
+      if (role === "assistant") {
+        const thinking = str(event["reasoning_content"]) || str(event["thinking"]);
+        if (thinking.trim() !== "") out.push(liveLine("thinking", thinking));
+        const calls = Array.isArray(event["tool_calls"]) ? (event["tool_calls"] as unknown[]) : [];
+        for (const call of calls) {
+          if (!isObj(call)) continue;
+          const fn = isObj(call["function"]) ? call["function"] : null;
+          if (fn === null) continue;
+          const name = str(fn["name"]);
+          let args: Record<string, unknown> = {};
+          if (typeof fn["arguments"] === "string") {
+            try {
+              const parsed = JSON.parse(fn["arguments"]) as unknown;
+              if (isObj(parsed)) args = parsed;
+            } catch { /* partial arguments */ }
+          } else if (isObj(fn["arguments"])) {
+            args = fn["arguments"];
+          }
+          if ((name === "Bash" || name === "Shell") && str(args["command"]) !== "") {
+            out.push(liveLine("command", `$ ${str(args["command"])}`));
+          } else {
+            const arg = str(args["path"]) || str(args["file_path"]) || str(args["pattern"]) || str(args["query"]) || str(args["url"]) || str(args["command"]);
+            out.push(liveLine("tool", `${name || "Kimi tool"}${arg ? ` ${arg}` : ""}`));
+          }
+        }
+        const content = event["content"];
+        if (typeof content === "string" && content.trim() !== "") {
+          out.push(liveLine("text", content));
+        } else if (Array.isArray(content)) {
+          for (const block of content) {
+            if (!isObj(block)) continue;
+            if (block["type"] === "text" && str(block["text"]).trim() !== "") out.push(liveLine("text", str(block["text"])));
+            else if (block["type"] === "thinking" && str(block["thinking"]).trim() !== "") out.push(liveLine("thinking", str(block["thinking"])));
+          }
+        }
+      } else if (role === "tool") {
+        const text = toolResultText(event["content"]);
+        if (event["is_error"] === true) out.push(liveLine("error", text.split("\n")[0] ?? "Kimi tool failed"));
+        else if (text.trim() !== "") out.push(...outputLines(text));
+      } else if (role === "error" || event["type"] === "error") {
+        out.push(liveLine("error", str(event["message"]) || str(event["error"]) || "Kimi reported an error"));
+      }
+      continue;
+    }
     if (provider === "copilot") {
       const data = isObj(event["data"]) ? event["data"] : {};
       if (event["agentId"] !== undefined || event["checkpoint"] === true || (isObj(data["fusion"]) && !data["fusion"]["commitId"])) continue;

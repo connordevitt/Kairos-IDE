@@ -1,0 +1,7 @@
+{
+  "type": "capacity.get",
+  "direction": "request",
+  "body": {
+    "node": "build-2"
+  }
+}

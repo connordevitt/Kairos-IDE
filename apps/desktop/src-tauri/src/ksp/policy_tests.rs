@@ -90,7 +90,8 @@ fn remote_panel_rows_pass_and_remote_only_rows_do_not() {
         assert!(Policy::new(ConnKind::Terminal).check_batch(&req(ty, json!({}))).is_err(), "{ty} on terminal");
     }
     let registered: Vec<String> = registry().into_iter().map(|(ty, _)| ty).collect();
-    for ty in ["remote.status", "remote.configure", "device.pair_begin", "device.pair_cancel", "device.list", "device.update", "device.revoke", "remote.whoami"] {
+    for ty in ["remote.status", "remote.configure", "device.pair_begin", "device.pair_cancel", "device.list", "device.update", "device.revoke", "remote.whoami"]
+    {
         assert!(registered.iter().any(|r| r == ty), "{ty} is in the M4 registry");
     }
     assert!(control().check_batch(&req("remote.whoami", json!({}))).is_err());
@@ -121,6 +122,18 @@ fn kai103_core_agent_entries_pass_on_control_and_stay_off_terminal() {
         assert!(control().check_batch(&evt(ty, json!({}))).is_err(), "{ty} as an event");
     }
     assert_eq!(KAI103_CONTROL_REQUESTS, &["settings.get", "settings.update", "prompt.record"]);
+}
+
+#[test]
+fn kai306_device_settings_entries_pass_on_control_and_stay_off_terminal() {
+    for ty in KAI306_CONTROL_REQUESTS {
+        assert!(CONTROL_REQUESTS.contains(ty), "{ty} is in CONTROL_REQUESTS");
+        assert!(control().check_batch(&req(ty, json!({}))).is_ok(), "{ty} on control");
+        assert!(Policy::new(ConnKind::Terminal).check_batch(&req(ty, json!({}))).is_err(), "{ty} on terminal");
+        assert!(control().check_batch(&evt(ty, json!({}))).is_err(), "{ty} as an event");
+    }
+    // The phone's side never leaves the desktop.
+    assert!(control().check_batch(&req("settings.device.report", json!({}))).is_err());
 }
 
 // KAI-127: Settings › Reports and Token analytics. usage.record stays off: the desktop never records usage.
@@ -157,6 +170,15 @@ fn kai129_capacity_entry_passes_on_control_and_stays_off_terminal() {
     assert!(control().check_batch(&evt("capacity.get", json!({}))).is_err());
 }
 
+// KAI-327: the launch sheets' worktree field's read is a control request, never terminal or an event.
+#[test]
+fn kai327_project_repositories_entry_passes_on_control_and_stays_off_terminal() {
+    assert!(CONTROL_REQUESTS.contains(&"project.repositories"));
+    assert!(control().check_batch(&req("project.repositories", json!({}))).is_ok());
+    assert!(Policy::new(ConnKind::Terminal).check_batch(&req("project.repositories", json!({}))).is_err());
+    assert!(control().check_batch(&evt("project.repositories", json!({}))).is_err());
+}
+
 // KAI-173: the status bar's usage-limit read is a control request, never terminal or an event.
 #[test]
 fn kai173_usage_limits_entry_passes_on_control_and_stays_off_terminal() {
@@ -164,6 +186,17 @@ fn kai173_usage_limits_entry_passes_on_control_and_stays_off_terminal() {
     assert!(control().check_batch(&req("usage.limits", json!({}))).is_ok());
     assert!(Policy::new(ConnKind::Terminal).check_batch(&req("usage.limits", json!({}))).is_err());
     assert!(control().check_batch(&evt("usage.limits", json!({}))).is_err());
+}
+
+// KAI-295: the task cleaner's requests are control requests, never terminal or events.
+#[test]
+fn kai295_cleaner_entries_pass_on_control_and_stay_off_terminal() {
+    for name in ["cleaner.run", "cleaner.report", "cleaner.decide"] {
+        assert!(CONTROL_REQUESTS.contains(&name));
+        assert!(control().check_batch(&req(name, json!({}))).is_ok());
+        assert!(Policy::new(ConnKind::Terminal).check_batch(&req(name, json!({}))).is_err());
+        assert!(control().check_batch(&evt(name, json!({}))).is_err());
+    }
 }
 
 // KAI-242: the launch menus' model list is a control request, never terminal or an event.
@@ -195,6 +228,17 @@ fn kai190_launch_devices_entry_passes_on_control_and_stays_off_terminal() {
     assert!(control().check_batch(&evt("launch.devices", json!({}))).is_err());
 }
 
+// KAI-191: a cluster node's status and its screen tunnel are control requests, never terminal or events.
+#[test]
+fn kai191_node_entries_pass_on_control_and_stay_off_terminal() {
+    for kind in ["node.status", "node.screen.open", "node.link", "node.accounts"] {
+        assert!(CONTROL_REQUESTS.contains(&kind));
+        assert!(control().check_batch(&req(kind, json!({}))).is_ok());
+        assert!(Policy::new(ConnKind::Terminal).check_batch(&req(kind, json!({}))).is_err());
+        assert!(control().check_batch(&evt(kind, json!({}))).is_err());
+    }
+}
+
 // KAI-193 L4: the Devices and sync rows are control requests, never terminal or events.
 #[test]
 fn kai193_devices_sync_entries_pass_on_control_and_stay_off_terminal() {
@@ -223,10 +267,7 @@ fn kai130_qchat_entries_pass_on_control_and_stay_off_terminal() {
         assert!(Policy::new(ConnKind::Terminal).check_batch(&req(t, json!({}))).is_err(), "{t}");
         assert!(control().check_batch(&evt(t, json!({}))).is_err(), "{t}");
     }
-    assert_eq!(
-        KAI130_CONTROL_REQUESTS,
-        &["qchat.get", "qchat.send", "qchat.stop", "qchat.clear", "qchat.tab.create", "qchat.tab.close", "qchat.tab.select"]
-    );
+    assert_eq!(KAI130_CONTROL_REQUESTS, &["qchat.get", "qchat.send", "qchat.stop", "qchat.clear", "qchat.tab.create", "qchat.tab.close", "qchat.tab.select"]);
 }
 
 // KAI-156 lane D: the outputs rows are control requests, never terminal or events, and never on the compact queue.
@@ -397,7 +438,10 @@ fn only_requests_leave_a_control_connection() {
 fn terminal_allowlist_passes_exactly_the_1_9a_types() {
     for (ty, kind) in registry() {
         let mut p = bound_terminal();
-        let body = with(key(S1, 2), json!({ "view_id": "v1", "after_seq": null, "max_bytes": 1, "takeover": false, "cols": 80, "rows": 24, "lease_gen": 1, "through_seq": 1 }));
+        let body = with(
+            key(S1, 2),
+            json!({ "view_id": "v1", "after_seq": null, "max_bytes": 1, "takeover": false, "cols": 80, "rows": 24, "lease_gen": 1, "through_seq": 1 }),
+        );
         let frame = match kind.as_str() {
             "evt" => evt(&ty, body),
             "binary" => input(S1, 2),
@@ -672,6 +716,20 @@ fn kai116_canvas_panel_passes_on_control_and_the_agent_side_stays_off() {
 fn kai119_canvas_draft_browser_and_frame_pass_on_control_only() {
     assert_eq!(KAI119_CONTROL_REQUESTS, &["canvas.draft.get", "canvas.draft.put", "canvas.browser", "canvas.frame"]);
     for ty in KAI119_CONTROL_REQUESTS {
+        assert!(CONTROL_REQUESTS.contains(ty), "{ty} is in CONTROL_REQUESTS");
+        assert!(control().check_batch(&req(ty, json!({}))).is_ok(), "{ty} on control");
+        assert!(Policy::new(ConnKind::Terminal).check_batch(&req(ty, json!({}))).is_err(), "{ty} on terminal");
+        assert!(Policy::read_only_control().check_batch(&req(ty, json!({}))).is_err(), "{ty} stays off the compact queue");
+        assert!(control().check_batch(&evt(ty, json!({}))).is_err(), "{ty} as an event");
+    }
+}
+
+// KAI-298: per-project encrypted Vault requests pass on the workbench control connection and stay
+// off terminal connections and the compact queue's read-only allowlist.
+#[test]
+fn kai298_vault_requests_pass_on_control_only() {
+    assert_eq!(KAI298_CONTROL_REQUESTS.len(), 13);
+    for ty in KAI298_CONTROL_REQUESTS {
         assert!(CONTROL_REQUESTS.contains(ty), "{ty} is in CONTROL_REQUESTS");
         assert!(control().check_batch(&req(ty, json!({}))).is_ok(), "{ty} on control");
         assert!(Policy::new(ConnKind::Terminal).check_batch(&req(ty, json!({}))).is_err(), "{ty} on terminal");

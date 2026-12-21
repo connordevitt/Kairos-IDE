@@ -113,12 +113,15 @@ async function runSnapshot(root, selection, { started, onSpawn }) {
     console.log(`ci:quick: ${workspace.name}: ${passed}/${tests}, ${skipped} skipped`);
     if (workspace.path === "benchmarks") await step("benchmarks/preflight", "python3", ["-m", "unittest"], join(root, "benchmarks/preflight"));
   }
+  if (selection.rust || selection.desktopRust) await step("Rust format", process.execPath, ["scripts/rust-checks.mjs", "fmt"]);
+  if (selection.rust) await step("Rust lints", process.execPath, ["scripts/rust-checks.mjs", "clippy", "pty"]);
   if (selection.rust) await step("Rust crate tests", "cargo", ["test", "--locked", "-p", "kairos-pty"]);
   if (selection.desktopRust) {
     const manifest = `${DESKTOP_RUST_DIR}/Cargo.toml`;
     // The crate arrives with KAI-077; a change to rust-toolchain.toml alone must not fail before it exists.
     if (existsSync(join(root, manifest))) {
       console.log(`ci:quick: Desktop Rust crate tests: marked ${touchDesktopSources(join(root, DESKTOP_RUST_DIR))} crate files newer than the shared target`);
+      await step("Desktop Rust lints", process.execPath, ["scripts/rust-checks.mjs", "clippy", "desktop"], root, 900_000, desktopCargoEnv(env));
       await step("Desktop Rust crate tests", "cargo", ["test", "--locked", "--manifest-path", manifest], root, 900_000, desktopCargoEnv(env));
       // KAI-079 WP14: launch the probe build hidden, start a throwaway kairosd through launchd, quit, check it survives.
       await step("Desktop launch smoke", "node", ["apps/desktop/scripts/launch-smoke.mjs", "--build"], root, 1_800_000, desktopCargoEnv(env));

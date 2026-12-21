@@ -565,3 +565,24 @@ test("schedule.list stops before the 200,000-byte answer budget and flags trunca
   assert.equal(cut.truncated, false);
   assert.equal(cut.schedules.length, 12);
 });
+
+test("schedule.list puts pending and claimed schedules ahead of earlier terminal rows", async (t) => {
+  const d = await boot(t);
+  const { task } = await seed(d.store);
+  const { agent_id } = await liveAgent(d.store, task.task_id);
+  const now = d.getClock();
+  const { schedule: completed } = await d.add(launchInput(task.task_id, { title: "Old done", fire_at: iso(T0 + 60_000) }));
+  await d.store.sql("UPDATE schedules SET state = 'completed', finished_at = ? WHERE id = ?", now, completed.id);
+  const { schedule: expired } = await d.add(resumeInput(task.task_id, agent_id, { title: "Old expired", fire_at: iso(T0 + 2 * 60_000), expires_at: iso(T0 + 10 * 60_000) }));
+  await d.store.sql("UPDATE schedules SET state = 'expired', finished_at = ? WHERE id = ?", now, expired.id);
+  const { schedule: claimed } = await d.add(resumeInput(task.task_id, agent_id, { title: "Running now", fire_at: iso(T0 + HOUR), expires_at: iso(T0 + 2 * HOUR) }));
+  await d.store.sql("UPDATE schedules SET state = 'claimed', claimed_at = ? WHERE id = ?", now, claimed.id);
+  const { schedule: pending } = await d.add(launchInput(task.task_id, { title: "Up next", fire_at: iso(T0 + 2 * HOUR) }));
+  // With limit 2, only the two active schedules should return even though the terminal rows have earlier fire_at.
+  const capped = await d.service.list({ limit: 2 });
+  assert.equal(capped.truncated, true);
+  assert.deepEqual(capped.schedules.map((s) => s.id), [claimed.id, pending.id]);
+  const all = await d.service.list({});
+  assert.equal(all.truncated, false);
+  assert.deepEqual(all.schedules.map((s) => s.id), [claimed.id, pending.id, completed.id, expired.id]);
+});

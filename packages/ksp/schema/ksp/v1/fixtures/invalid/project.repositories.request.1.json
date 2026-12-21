@@ -1,0 +1,10 @@
+{
+  "type": "project.repositories",
+  "direction": "request",
+  "body": {},
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/project_id",
+    "keyword": "required"
+  }
+}

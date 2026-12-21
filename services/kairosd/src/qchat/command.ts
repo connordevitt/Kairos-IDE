@@ -35,7 +35,8 @@
 // (handoffs and second agents), reading contracts, and web search for "simple research". Claude
 // streams its events (`stream-json`), so the panel shows the running turn live; the last line is
 // still the result envelope.
-import { copilotPrompt, copilotText } from "../core-agents/copilot.js";
+import { copilotEnvironment, copilotPrompt, copilotText } from "../core-agents/copilot.js";
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import type { PermissionMode } from "@kairos/providers";
@@ -75,17 +76,31 @@ export const COPILOT_USAGE_FILE = "usage.json";
 const QCHAT_BASE_COMMANDS = [
   "kairos --help", "kairos task", "kairos project list", "kairos context read", "kairos data place",
   "kairos session list", "kairos schedule", "kairos workspace inspect", "kairos library list", "kairos library show",
+  "kairos vault list", "kairos vault run", "kairos vault request",
 ] as const;
 /** The App assistant's: the base, plus settings, reports, project creation, and agents the user asks for. */
 export const QCHAT_KAIROS_COMMANDS = [...QCHAT_BASE_COMMANDS, "kairos project create", "kairos session create", "kairos settings", "kairos report list", "kairos report show"] as const;
 /** KAI-154: the Orchestrator's: the base, plus messaging, approving, resuming, and starting agents, and reading contracts. KAI-227: and the other Orchestrators (only All's turns may message them; apps/cli refuses the rest). */
-export const QCHAT_ORCHESTRATOR_COMMANDS = [...QCHAT_BASE_COMMANDS, "kairos session create", "kairos session resume", "kairos agent message", "kairos agent approvals", "kairos agent approve", "kairos contract show", "kairos orchestrator"] as const;
+export const QCHAT_ORCHESTRATOR_COMMANDS = [...QCHAT_BASE_COMMANDS, "kairos session create", "kairos session resume", "kairos agent message", "kairos agent approvals", "kairos agent approve", "kairos contract show", "kairos orchestrator", "kairos notify"] as const;
 
 /** Claude's allowed tools outside bypass. Its path rules take `//` for an absolute path. */
 export function claudeAllowedTools(support: string, mode: QChatMode = "assistant"): string[] {
   const tasks = `/${join(support, "tasks")}/**`;
   const commands = mode === "orchestrator" ? QCHAT_ORCHESTRATOR_COMMANDS : QCHAT_KAIROS_COMMANDS;
   return ["Read", "Glob", "Grep", ...commands.map((c) => `Bash(${c}:*)`), `Edit(${tasks})`, `Write(${tasks})`, ...(mode === "orchestrator" ? ["WebSearch", "WebFetch"] : [])];
+}
+
+/** Provider-specific environment additions for a QChat turn (workspace trust, thinking effort, credential helpers). */
+export function qchatProviderEnv(provider: QChatProvider, baseEnv: Record<string, string>, executable: string, effort: string | null): Record<string, string> {
+  if (provider === "copilot") return copilotEnvironment(baseEnv, executable);
+  if (provider === "kimi") {
+    return {
+      ...baseEnv,
+      KIMI_CODE_TRUST_WORKSPACE: "1",
+      ...(effort !== null && effort !== "" ? { KIMI_MODEL_THINKING_EFFORT: effort } : {}),
+    };
+  }
+  return baseEnv;
 }
 
 export function qchatCommand(input: QChatCommandInput): QChatCommand {
@@ -118,6 +133,37 @@ export function qchatCommand(input: QChatCommandInput): QChatCommand {
     else if (permission === "auto") argv.push("--assisted-approval");
     argv.push("-p", copilotPrompt(`${input.prompt}\n\n${COPILOT_QCHAT_TOOL_RULES}`));
     return { argv, cwd: turnDir };
+  }
+  if (provider === "antigravity") {
+    if (!input.prompt) throw new Error("Antigravity QChat needs its complete prompt");
+    const tasksDir = join(support, "tasks");
+    const trustedWorkspaces = cwd === tasksDir ? [cwd] : [cwd, tasksDir];
+    const settingsObj: Record<string, unknown> = permission === "bypass"
+      ? { trustedWorkspaces }
+      : { trustedWorkspaces, agentMode: permission === "acceptEdits" ? "accept-edits" : permission === "auto" || permission === "plan" ? permission : "", toolPermission: "request-review" };
+    const argv = [executable, "--output-format", "stream-json", "--disable-slash-commands", "--settings", JSON.stringify(settingsObj)];
+    if (model) argv.push("--model", model);
+    if (effort) argv.push("--effort", effort);
+    if (permission === "bypass") argv.push("--dangerously-skip-permissions");
+    else if (permission === "auto") argv.push("--mode", "auto");
+    else if (permission === "acceptEdits") argv.push("--mode", "accept-edits");
+    else if (permission === "plan") argv.push("--mode", "plan");
+    // Attached with `=` so leading `-` prompts are never parsed as flags and flags are never read as the prompt.
+    argv.push(`--print=${input.prompt}`);
+    return { argv, cwd };
+  }
+  if (provider === "kimi") {
+    if (!input.prompt) throw new Error("Kimi QChat needs its complete prompt");
+    // Qualified on Kimi 2.10.1: `--prompt` cannot be combined with `--auto`, `--yolo`, or `--plan`,
+    // runs tools directly in non-interactive mode, and accepts `--prompt=<text>` even with a leading `-`.
+    // Kimi exits 1 if `--add-dir` names a missing directory, so add `<support>/tasks` only when present.
+    // Thinking effort and workspace trust ride qchatProviderEnv (`KIMI_MODEL_THINKING_EFFORT`, `KIMI_CODE_TRUST_WORKSPACE`).
+    const argv = [executable, "--output-format", "stream-json"];
+    const tasksDir = join(support, "tasks");
+    if (tasksDir !== cwd && existsSync(tasksDir)) argv.push("--add-dir", tasksDir);
+    if (model) argv.push("-m", model);
+    argv.push(`--prompt=${input.prompt}`);
+    return { argv, cwd };
   }
   const root = permission === "ask" ? turnDir : cwd;
   const argv = [executable, "-a", "never", "exec", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check", "--color", "never", "--json",
@@ -277,10 +323,47 @@ function codexUsage(stdout: string): QChatTurnUsage | null {
   };
 }
 
-/** KAI-180: the usage a turn's stdout reports, or null when the provider reported none. */
+function antigravityUsage(stdout: string): QChatTurnUsage | null {
+  const events = jsonLines(stdout);
+  const init = events.find((e) => e["event"] === "init");
+  const initObj = record(init?.["init"]);
+  const model = typeof initObj?.["model"] === "string" ? initObj["model"] : null;
+  const resultEvent = [...events].reverse().find((e) => e["event"] === "result");
+  const result = record(resultEvent?.["result"]);
+  const resultUsage = record(result?.["usage"]);
+  if (result !== null && resultUsage !== null) {
+    const turns = result["num_turns"];
+    return {
+      input: tokens(resultUsage["input_tokens"]),
+      output: tokens(resultUsage["output_tokens"]),
+      cached: tokens(resultUsage["cache_read_tokens"]),
+      model,
+      complete: result["status"] === "SUCCESS",
+      costUsd: null,
+      modelTurns: typeof turns === "number" && Number.isSafeInteger(turns) && turns >= 0 ? turns : null,
+    };
+  }
+  const steps = events
+    .filter((e) => e["event"] === "step_update")
+    .map((e) => record(e["step_update"]))
+    .filter((s): s is Record<string, unknown> => s !== null && s["step_type"] === "agent_response" && s["state"] === "DONE" && record(s["usage"]) !== null);
+  if (steps.length === 0) return null;
+  return {
+    input: steps.reduce((sum, s) => sum + tokens(record(s["usage"])?.["input_tokens"]), 0),
+    output: steps.reduce((sum, s) => sum + tokens(record(s["usage"])?.["output_tokens"]), 0),
+    cached: steps.reduce((sum, s) => sum + tokens(record(s["usage"])?.["cache_read_tokens"]), 0),
+    model,
+    complete: false,
+    costUsd: null,
+    modelTurns: steps.length,
+  };
+}
+
+/** KAI-180 / KAI-301: the usage a turn's stdout reports, or null when the provider reported none. */
 export function qchatTurnUsage(provider: QChatProvider, stdout: string): QChatTurnUsage | null {
   // KAI-148 merge: Copilot's provider usage comes from its own usage file (service.ts collect), never stdout.
-  if (provider === "copilot") return null;
+  if (provider === "copilot" || provider === "kimi") return null;
+  if (provider === "antigravity") return antigravityUsage(stdout);
   return provider === "claude" ? claudeUsage(stdout) : codexUsage(stdout);
 }
 
@@ -289,4 +372,58 @@ export function copilotReply(stdout: string, stderr: string, code: number | null
   if (code !== null && code !== 0) return { ok: false, error: `Copilot failed${exitWords(code)}${tail(stderr) ? `: ${tail(stderr)}` : "."}` };
   try { return { ok: true, text: capped(copilotText(stdout, false)) }; }
   catch (error) { return { ok: false, error: `${error instanceof Error ? error.message : "Copilot returned no reply"}${tail(stderr) ? `: ${tail(stderr)}` : ""}` }; }
+}
+
+/** Antigravity `agy --output-format stream-json` result envelope. */
+export function antigravityReply(stdout: string, stderr: string, code: number | null): QChatReply {
+  const events = jsonLines(stdout);
+  const resultEvent = [...events].reverse().find((e) => e["event"] === "result");
+  const result = record(resultEvent?.["result"]);
+  if (result === null) {
+    const detail = tail(stderr) || tail(stdout);
+    return { ok: false, error: `Antigravity stopped without a reply${exitWords(code)}${detail ? `: ${detail}` : "."}` };
+  }
+  const response = typeof result["response"] === "string" ? result["response"].trim() : "";
+  const errorText = typeof result["error"] === "string" ? result["error"].trim() : "";
+  if (result["status"] !== "SUCCESS" || errorText !== "" || (code !== null && code !== 0)) {
+    const detail = errorText || response || tail(stderr) || String(result["status"] ?? "");
+    return { ok: false, error: `Antigravity failed${exitWords(code)}${detail ? `: ${tail(detail)}` : "."}` };
+  }
+  if (response === "") return { ok: false, error: "Antigravity returned an empty reply." };
+  return { ok: true, text: capped(response) };
+}
+
+function kimiContentText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((block) => (record(block)?.["type"] === "text" && typeof record(block)?.["text"] === "string" ? record(block)!["text"] as string : ""))
+      .filter((s) => s !== "")
+      .join("\n");
+  }
+  return "";
+}
+
+/** Kimi `kimi --output-format stream-json` NDJSON transcript: last non-empty assistant content. */
+export function kimiReply(stdout: string, stderr: string, code: number | null): QChatReply {
+  if (code !== null && code !== 0) {
+    const plainErrors = stdout.split("\n").filter((line) => !line.startsWith("{") && line.trim() !== "").join("\n");
+    const detail = tail(stderr) || tail(plainErrors) || tail(stdout);
+    return { ok: false, error: `Kimi failed${exitWords(code)}${detail ? `: ${detail}` : "."}` };
+  }
+  let reply = "";
+  let error = "";
+  for (const event of jsonLines(stdout)) {
+    if (event["role"] === "assistant") {
+      const text = kimiContentText(event["content"]).trim();
+      if (text !== "") reply = text;
+    } else if (event["role"] === "error" || event["type"] === "error") {
+      const msg = typeof event["message"] === "string" ? event["message"] : typeof event["error"] === "string" ? event["error"] : "";
+      if (msg !== "") error = msg;
+    }
+  }
+  if (error !== "" && reply === "") return { ok: false, error: `Kimi failed${exitWords(code)}: ${tail(error)}` };
+  if (reply !== "") return { ok: true, text: capped(reply) };
+  const detail = tail(stderr) || tail(stdout);
+  return { ok: false, error: `Kimi stopped without a reply${exitWords(code)}${detail ? `: ${detail}` : "."}` };
 }

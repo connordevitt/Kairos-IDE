@@ -78,7 +78,7 @@
   background: var(--fq-surface-sunken); border: 1px solid var(--fq-border-strong); border-radius: var(--fq-radius-sm);
   padding: 5px 8px;
 }
-.settings-page button:not(.settings-back):not(.settings-tabs button):not(.fq-segmented button):not(.bg-option):not(.hl-swatch) {
+.settings-page button:not(.settings-back):not(.settings-tabs button):not(.fq-segmented button):not(.bg-option):not(.hl-swatch):not(.settings-cleaner-open):not(.settings-order-grip) {
   font: inherit; color: var(--fq-text); cursor: pointer;
   padding: 5px 12px; background: var(--fq-surface-2); border: 1px solid var(--fq-border-strong); border-radius: var(--fq-radius-sm);
 }
@@ -103,6 +103,19 @@
 .settings-core-pickers select { min-width: 0; flex: 1 1 200px; max-width: 320px; }
 .settings-core-pickers select.settings-effort { flex: 0 1 130px; }
 .settings-row-control select { max-width: 300px; }
+
+/* KAI-295: the task cleaner's report: a question per row with Archive, Complete and Keep, then what was archived. */
+.settings-cleaner-group { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--fq-border); }
+.settings-cleaner-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.settings-cleaner-head, .settings-cleaner-group > summary { font-size: 12px; font-weight: 600; }
+.settings-cleaner-list { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow-y: auto; }
+.settings-cleaner-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; }
+.settings-cleaner-item + .settings-cleaner-item { border-top: 1px solid var(--fq-border); }
+.settings-cleaner-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.settings-cleaner-text small { font-size: 11.5px; color: var(--fq-text-muted); }
+.settings-cleaner-actions { flex: none; display: flex; gap: 6px; }
+button.settings-cleaner-open { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+button.settings-cleaner-open:hover { text-decoration: underline; }
 .settings-toggle input[role="switch"] { accent-color: var(--fq-accent); }
 /* The walkthrough's sign-in rows (SignInRows) inside a card. */
 .settings-sign-in .tour-account { background: var(--fq-surface-sunken); }
@@ -115,8 +128,15 @@
 .settings-row-control input[type="range"] { width: 180px; accent-color: var(--fq-accent); }
 .settings-join-at { min-width: 4ch; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--fq-text-muted); }
 .settings-provider-order { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-width: 420px; }
-.settings-provider-order li { display: flex; align-items: center; gap: 6px; }
-.settings-provider-order label { flex: 1; display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.settings-provider-order li { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 6px; }
+.settings-provider-order li:not(.off) { cursor: grab; }
+.settings-provider-order.dragging, .settings-provider-order.dragging li { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+.settings-provider-order.dragging li:not(.held) { transition: transform 120ms ease; }
+.settings-provider-order li.held { position: relative; z-index: 1; background: var(--fq-surface-sunken); box-shadow: 0 0 0 1px var(--fq-border); }
+.settings-provider-order .settings-order-grip { flex: none; box-sizing: border-box; width: 20px; padding: 2px 0; border: 0; background: none; color: var(--fq-text-faint); font-size: 14px; line-height: 1; text-align: center; cursor: inherit; touch-action: none; }
+.settings-provider-order li:hover button.settings-order-grip { color: var(--fq-text-muted); }
+@media (prefers-reduced-motion: reduce) { .settings-provider-order.dragging li { transition: none !important; } }
+.settings-provider-order label { flex: 1; display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: inherit; }
 .settings-provider-order small { color: var(--fq-text-muted); font-size: 11.5px; }
 .settings-provider-order .off span { color: var(--fq-text-muted); }
 .settings-matching { margin: 4px 0 12px; padding: 12px 14px; border: 1px solid var(--fq-border); border-radius: 6px; background: var(--fq-surface-sunken); }

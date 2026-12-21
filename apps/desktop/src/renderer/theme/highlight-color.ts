@@ -41,8 +41,8 @@ export type HighlightTokens = { accent: string; "accent-text": string; "accent-s
 
 /** tokens.css's own Blue accent tokens, per appearance. */
 export const BLUE_TOKENS: Readonly<Record<Mode, HighlightTokens>> = {
-  dark: { accent: "#0a84ff", "accent-text": "#4aa3ff", "accent-soft": "rgba(10, 132, 255, 0.18)", "on-accent": "#ffffff", "focus-ring": "0 0 0 3px rgba(10, 132, 255, 0.45)" },
-  light: { accent: "#007aff", "accent-text": "#0066d6", "accent-soft": "rgba(0, 122, 255, 0.12)", "on-accent": "#ffffff", "focus-ring": "0 0 0 3px rgba(0, 122, 255, 0.35)" },
+  dark: { accent: "#0a84ff", "accent-text": "#4aa3ff", "accent-soft": "rgba(10, 132, 255, 0.18)", "on-accent": "#ffffff", "focus-ring": "0 0 0 1px rgba(10, 132, 255, 0.5)" },
+  light: { accent: "#007aff", "accent-text": "#0066d6", "accent-soft": "rgba(0, 122, 255, 0.12)", "on-accent": "#ffffff", "focus-ring": "0 0 0 1px rgba(0, 122, 255, 0.42)" },
 };
 
 // ---------------------------------------------------------------- contrast
@@ -87,7 +87,7 @@ export function highlightTokens(base: string, mode: Mode, surfaces: { bg: string
     "accent-text": text,
     "accent-soft": rgba(base, mode === "dark" ? 0.18 : 0.12),
     "on-accent": onAccent(base),
-    "focus-ring": `0 0 0 3px ${rgba(base, mode === "dark" ? 0.45 : 0.35)}`,
+    "focus-ring": `0 0 0 1px ${rgba(base, mode === "dark" ? 0.5 : 0.42)}`,
   };
 }
 
@@ -159,6 +159,12 @@ export function readHighlight(storage: Pick<Storage, "getItem"> | null): Highlig
   try { return parseHighlight(storage?.getItem(HIGHLIGHT_KEY)); } catch { return DEFAULT_HIGHLIGHT; }
 }
 
+export type HighlightPatch = { preset?: HighlightChoice["preset"]; custom?: string };
+
+/** `current` with the patch's parts changed, checked like a stored choice. */
+export const mergeHighlight = (current: HighlightChoice, patch: HighlightPatch): HighlightChoice =>
+  parseHighlight(JSON.stringify({ preset: patch.preset ?? current.preset, custom: patch.custom ?? current.custom }));
+
 export class HighlightStore {
   #current: HighlightChoice;
   readonly #listeners = new Set<() => void>();
@@ -187,8 +193,8 @@ export class HighlightStore {
       else this.#root?.setAttribute("data-highlight", attribute);
     } catch { /* No document. */ }
   }
-  update(patch: { preset?: HighlightChoice["preset"]; custom?: string }): void {
-    const next = parseHighlight(JSON.stringify({ preset: patch.preset ?? this.#current.preset, custom: patch.custom ?? this.#current.custom }));
+  update(patch: HighlightPatch): void {
+    const next = mergeHighlight(this.#current, patch);
     if (sameHighlight(next, this.#current)) return;
     this.#current = next;
     try {

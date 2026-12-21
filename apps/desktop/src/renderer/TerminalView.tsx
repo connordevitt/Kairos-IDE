@@ -22,12 +22,15 @@ import { SCROLLBAR_WIDTH, drawnCell, gridFor, renderService, webglWidth } from "
 import { AttachRetries, BACKOFF_MAX_MS, BACKOFF_MIN_MS, SNAPSHOT_TRIES, type AttachDecision } from "./attach-policy.js";
 import { TerminalStream, SNAPSHOT_MAX_BYTES } from "./terminal-stream.js";
 import { TerminalRenderer, onForceDomChange, readForceDom, type RendererState, type WebglAddonLike } from "./terminal-renderer.js";
+import { planMessage } from "./agent-message.js";
+import { EarlierOutput, wheelReport } from "./terminal-alt-history.js";
 import { ReflowLayer, followLayout, reflowPalette, type ReflowHost, type TerminalLike } from "./terminal-reflow.js";
 import { FIRST_PROMPT_ENTER_GAP_MS, checkFirstPrompt, hasFirstPrompt } from "./first-prompt.js";
-import { DEFAULT_APPEARANCE, followTheme, onAppearanceChange, readAppTokens, readAppearance, terminalOptions, watchAppTheme, type TerminalAppearance } from "./terminal-appearance.js";
+import { onAppearanceChange, readAppTokens, readAppearance, resolveTheme, terminalOptions, watchAppTheme, type TerminalAppearance } from "./terminal-appearance.js";
 import { cellAt, clickCursorKeys } from "./terminal-click-cursor.js";
 import { useFileDropZone } from "./file-drop/useFileDrop.js"; // KAI-174
 import { terminalDropText } from "./file-drop/text.js";
+import { ChatSource, type ChatSnapshot } from "./terminal-chat.js"; // KAI-299
 
 /** M15 section 8: resize debounce and reconnect backoff. */
 const RESIZE_DEBOUNCE_MS = 100;
@@ -37,6 +40,8 @@ const RESIZE_DEBOUNCE_MS = 100;
  * message and its Enter go as two writes this far apart.
  */
 export const TEXT_GAP_MS = 120;
+/** KAI-299: the Chat view reads the terminal at most this often while output arrives. */
+export const CHAT_EMIT_MS = 200;
 /** KAI-122: the phone's follow mode keeps the font between these sizes when it fits the Mac's columns. */
 const FOLLOW_FONT_MIN = 7;
 const FOLLOW_FONT_MAX = 13;
@@ -57,7 +62,14 @@ export type TerminalViewHandle = {
   release: () => void;
   /** Types `text` into the terminal, asking for the lease first if the view lacks it. */
   sendText: (text: string) => void;
+  /** Sends a person's message to `provider`'s agent (agent-message.ts). Returns why it was not sent, or null. */
+  sendMessage: (text: string, provider: string) => string | null;
+  /** KAI-158: loads output from before the alternate screen's rows, where onEarlier says it is offered. */
+  showEarlier: () => void;
 };
+
+/** "Show earlier output": offered, being loaded, or null where it does not apply. */
+export type EarlierState = "offered" | "loading" | null;
 
 // @xterm/xterm ships ESM for the browser bundle and CJS for node (tests):
 // resolve the constructor across both shapes.
@@ -152,10 +164,25 @@ export function TerminalView(props: {
    * below the text.
    */
   inputSlot?: ReactNode;
+  /**
+   * KAI-158, follow mode only: offer "Show earlier output" above an agent that draws on the alternate
+   * screen and takes mouse wheel reports (Copilot, Codex, Kimi). The terminal has no scrollback there,
+   * so the agent itself is scrolled, which needs the writer lease: the host sets this only for a
+   * device that may type, and only the person's tap asks for it (terminal-alt-history.ts).
+   */
+  earlierOutput?: boolean;
   /** KAI-176: the agent's input row holds this text typed on the Mac; null when empty or not found. */
   onInputDraft?: (draft: string | null) => void;
   /** KAI-240: laid over the terminal's top edge, below its own notice; it takes no room, so the terminal keeps its size. */
   over?: ReactNode;
+  /**
+   * KAI-299: while true, the view reads its buffer for the Chat view (terminal-chat.ts) and hands each
+   * read to onChat, at most every CHAT_EMIT_MS while output arrives. The terminal itself is unchanged.
+   */
+  chat?: boolean;
+  onChat?: (snapshot: ChatSnapshot) => void;
+  /** KAI-158: whether earlier output can be loaded now, for the Chat view's own button (earlierOutput). */
+  onEarlier?: (state: EarlierState) => void;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const followRef = useRef<HTMLDivElement>(null);
@@ -164,6 +191,8 @@ export function TerminalView(props: {
   const scrollRef = useRef<HTMLDivElement>(null);
   const reflowRef = useRef<HTMLDivElement>(null);
   const reflowControl = useRef<((reflow: { fontSize: number } | null) => void) | null>(null);
+  const earlierControl = useRef<(() => void) | null>(null);
+  const chatControl = useRef<((on: boolean) => void) | null>(null);
   const [gridNote, setGridNote] = useState<string | null>(null);
   const [notice, setNotice] = useState<TerminalNotice | null>(null);
   const [takeoverOffered, setTakeoverOffered] = useState(false);
@@ -208,15 +237,22 @@ export function TerminalView(props: {
     let relayout = () => {};
     // Take control on the phone: raw keys type at xterm's cursor, so wrap mode shows the grid meanwhile.
     let keyboard = false;
+    // KAI-158: a request for earlier output waiting for the lease.
+    let leaseWaiter: ((granted: boolean) => void) | null = null;
+    const answerWaiter = (granted: boolean) => { const answer = leaseWaiter; leaseWaiter = null; answer?.(granted); };
+    /** Counts what a person did with the lease, so a request for earlier output knows whether to give it back. */
+    let personActs = 0;
     const setLease = (gen: number | null) => {
       const changed = (gen === null) !== (leaseGen === null);
       leaseGen = gen;
+      if (gen !== null) answerWaiter(true); else earlier?.stop();
       if (gen === null) keyboard = false;
       if (changed) {
         callbacks.current.onLeaseChange?.(gen !== null);
         relayout();
       }
     };
+    let earlier: EarlierOutput | null = null;
     let snapshotTries = 0;
     const attachRetries = new AttachRetries();
     let modelRetry: ReturnType<typeof setTimeout> | null = null;
@@ -227,15 +263,15 @@ export function TerminalView(props: {
     setGridNote(null);
 
     const follow = props.follow === true;
-    // KAI-128: Settings › Terminal (terminal-appearance.ts). The phone's follow
-    // mode keeps its own look and sizes the font itself, so it keeps the defaults,
-    // except its colors follow the app's light or dark mode (KAI-176, followTheme).
-    let appearance: TerminalAppearance = follow ? DEFAULT_APPEARANCE : readAppearance();
-    const fontFamily = follow ? DEFAULT_APPEARANCE.fontFamily : appearance.fontFamily;
+    // KAI-128 / KAI-161: Settings › Terminal (terminal-appearance.ts). In follow mode (phone),
+    // fontSize stays under follow scaling, while theme, colors, fontFamily, lineHeight, and cursor
+    // follow the synced (or separate phone) TerminalAppearance.
+    let appearance: TerminalAppearance = readAppearance();
+    const fontFamily = appearance.fontFamily;
     const fontSize = follow ? FOLLOW_FONT_MAX : appearance.fontSize;
-    let phoneTheme = follow ? followTheme() : null;
+    let phoneTheme = follow ? resolveTheme(appearance, readAppTokens()) : null;
     const term = new TerminalCtor({
-      ...(phoneTheme !== null ? { theme: phoneTheme } : terminalOptions(appearance, readAppTokens())),
+      ...terminalOptions(appearance, readAppTokens(), follow ? { fontSize: false } : {}),
       fontFamily, fontSize, allowProposedApi: true, disableStdin: props.readOnly === true,
     });
     termRef.current = term;
@@ -297,7 +333,8 @@ export function TerminalView(props: {
     /** Queues text to type, asking for the lease first if the view lacks it. */
     const queueText = (items: { text: string; gap: number }[]) => {
       if (disposed || ended || items.length === 0) return;
-      const waiting = pendingText.length > 0;
+      personActs += 1;
+      const waiting = pendingText.length > 0 || leaseWaiter !== null;
       pendingText.push(...items);
       if (leaseGen !== null) { pump(); return; }
       if (wantLease && waiting) return; // A lease request is already out.
@@ -317,7 +354,7 @@ export function TerminalView(props: {
       ...(phoneTheme !== null ? { palette: reflowPalette(phoneTheme) } : {}),
       onUserScroll: () => callbacks.current.onUserScroll?.(),
       findInput: slotRef.current !== null,
-      onLayout: () => placeSlot(),
+      onLayout: () => { placeSlot(); placeEarlier(); },
     });
 
     // KAI-176: the input slot over the agent's input row, or at the bottom below the text.
@@ -372,9 +409,115 @@ export function TerminalView(props: {
     }
     const onRender = follow ? term.onRender(stickToBottom) : null;
     const onTermResize = follow ? term.onResize(() => { fitFont(); stickToBottom(); layer?.schedule(); }) : null;
-    const onParsed = layer === null ? null : term.onWriteParsed(() => layer.schedule());
+    // KAI-158: the text layer keeps what scrolls off an alternate screen, so it reads every whole frame:
+    // at the end of a synchronized one (?2026l), else once a write is parsed.
+    // The Chat view keeps its own history, so while it shows, its count is the one a request follows.
+    const captureFrame = () => {
+      const shown = layer?.capture() ?? 0;
+      earlier?.frame(chatOn ? chatSource.capture() : shown);
+    };
+    const onParsed = layer === null ? null : term.onWriteParsed(() => {
+      if (earlier?.running === true && !term.modes.synchronizedOutputMode) captureFrame();
+      layer.schedule();
+    });
+    /** Whether the agent asked for mouse reports in the SGR form (?1006h), the only one typed here. */
+    let sgrMouse = false;
+    const privateMode = (on: boolean) => (params: (number | number[])[]) => {
+      if (params.includes(1006)) sgrMouse = on;
+      if (!on && params.includes(2026)) captureFrame();
+      return false; // xterm's own handling goes on.
+    };
+    const frameHooks = layer === null ? [] : [
+      term.parser.registerCsiHandler({ prefix: "?", final: "h" }, privateMode(true)),
+      term.parser.registerCsiHandler({ prefix: "?", final: "l" }, privateMode(false)),
+    ];
     // KAI-157: Codex and Kimi switch to the alternate screen, which the wrap layer reflows too.
     const onBuffer = follow ? term.buffer.onBufferChange(() => { layer?.bufferChanged(); relayout(); }) : null;
+
+    // KAI-299: the Chat view's reads. Off, it costs one flag check per parsed write.
+    let chatOn = props.chat === true;
+    let chatTimer: ReturnType<typeof setTimeout> | null = null;
+    let chatLast = 0;
+    const chatSource = new ChatSource(term as unknown as TerminalLike);
+    const emitChat = () => {
+      chatTimer = null;
+      if (!chatOn || disposed || earlier?.running === true) return; // Scrolled for earlier output: read once it is back.
+      chatLast = Date.now();
+      callbacks.current.onChat?.(chatSource.snapshot());
+    };
+    const scheduleChat = () => {
+      if (!chatOn || disposed || chatTimer !== null) return;
+      chatTimer = setTimeout(emitChat, Math.max(0, CHAT_EMIT_MS - (Date.now() - chatLast)));
+    };
+    const chatHooks = [
+      term.onWriteParsed(scheduleChat),
+      term.onResize(scheduleChat),
+      term.buffer.onBufferChange(() => { chatSource.bufferChanged(); scheduleChat(); }),
+      // A whole frame of the alternate screen ends (?2026l): keep the rows it scrolled off.
+      term.parser.registerCsiHandler({ prefix: "?", final: "l" }, (params) => {
+        if (chatOn && layer === null && params.includes(2026)) chatSource.capture(); // With a layer, captureFrame does it.
+        return false;
+      }),
+    ];
+    chatControl.current = (on) => {
+      chatOn = on;
+      if (on) { chatSource.capture(); scheduleChat(); }
+      placeEarlier();
+    };
+
+    // KAI-158: "Show earlier output", the first thing above the text.
+    const seen = () => (chatOn || layer === null ? chatSource.history : layer.history);
+    let earlierState: EarlierState = null;
+    earlier = layer === null ? null : new EarlierOutput({
+      history: {
+        get length() { return seen().length; },
+        get height() { return seen().height; },
+        get complete() { return seen().complete; },
+        set complete(complete) { seen().complete = complete; },
+      },
+      wheel: (up, ticks) => {
+        if (leaseGen === null || disposed) return;
+        sendBytes(wheelReport(up, Math.ceil(term.cols / 2), Math.ceil(term.rows / 3)).repeat(ticks));
+      },
+    });
+    const earlierButton = layer === null || earlier === null ? null : document.createElement("button");
+    function placeEarlier() {
+      if (disposed || earlierButton === null || layer === null) return;
+      const offered = callbacks.current.earlierOutput === true && !ended && !seen().complete
+        && term.buffer.active.type === "alternate" && sgrMouse && term.modes.mouseTrackingMode !== "none";
+      const busy = earlier?.running === true || leaseWaiter !== null;
+      earlierButton.disabled = busy;
+      earlierButton.textContent = busy ? "Loading earlier output…" : "Show earlier output";
+      layer.setTop(offered ? earlierButton : null);
+      const state = !offered ? null : busy ? "loading" : "offered";
+      if (state !== earlierState) { earlierState = state; callbacks.current.onEarlier?.(state); }
+    }
+    earlierControl.current = placeEarlier;
+    const showEarlier = async () => {
+      if (disposed || ended || layer === null || earlier === null || earlier.running || leaseWaiter !== null) return;
+      const acts = personActs, had = leaseGen !== null;
+      if (!had) {
+        const granted = new Promise<boolean>((resolve) => { leaseWaiter = resolve; });
+        placeEarlier();
+        if (!(wantLease && pendingText.length > 0)) { wantLease = true; sendTakeoverTried = false; requestLease(false); }
+        if (!await granted || disposed) { placeEarlier(); return; }
+      }
+      layer.hold(true);
+      const loading = earlier.fetch();
+      placeEarlier();
+      await loading;
+      if (disposed) return;
+      emitChat();
+      placeEarlier();
+      layer.hold(false);
+      // Taken only to scroll: given back, unless the person typed or took control meanwhile.
+      if (!had && personActs === acts) giveBackLease();
+    };
+    if (earlierButton !== null) {
+      earlierButton.type = "button";
+      earlierButton.className = "rl-earlier";
+      earlierButton.addEventListener("click", () => { void showEarlier(); });
+    }
     // Shown synchronously, so Take control can focus the grid in the same tap.
     let note: string | null = null;
     relayout = () => {
@@ -483,16 +626,18 @@ export function TerminalView(props: {
           if (msg["code"] === "E_ACCESS_LEVEL") {
             // kairosd refused this device input at all; offering a takeover would only fail again.
             wantLease = false; pendingText = [];
+            answerWaiter(false);
             raiseNotice({ kind: "error", message: "This device cannot type into terminals: it needs Operate access." });
             break;
           }
           // Another live client holds it (M15 section 5.3). Only a person's act
           // takes over: a click, or a message they sent from the phone (KAI-122).
-          if (pendingText.length > 0 && !sendTakeoverTried) {
+          if ((pendingText.length > 0 || leaseWaiter !== null) && !sendTakeoverTried) {
             sendTakeoverTried = true;
             requestLease(true);
             break;
           }
+          answerWaiter(false);
           setTakeoverOffered(true);
           raiseNotice({ kind: "lease", state: "held" });
           break;
@@ -551,6 +696,7 @@ export function TerminalView(props: {
         }
         case "closed": {
           if (disposed) return;
+          answerWaiter(false);
           if (modelRetry !== null) clearTimeout(modelRetry); // The next connection attaches by itself.
           modelRetry = null;
           stream.begin();
@@ -656,15 +802,31 @@ export function TerminalView(props: {
     };
     paintWrap();
     let glassAlpha = follow ? undefined : readAppTokens().glass;
-    const appearanceWatch = follow ? null : onAppearanceChange((next) => { appearance = next; applyAppearance(); });
+    const applyFollowAppearance = () => {
+      if (disposed) return;
+      const nextTheme = resolveTheme(appearance, readAppTokens());
+      const options = terminalOptions(appearance, readAppTokens(), { fontSize: false });
+      const live = term.options as unknown as Record<string, unknown>;
+      for (const [name, value] of Object.entries(options)) {
+        if (name === "theme") {
+          const key = JSON.stringify(value);
+          if (key !== themeKey) { themeKey = key; live[name] = value; }
+        } else if (live[name] !== value) live[name] = value;
+      }
+      phoneTheme = nextTheme;
+      layer?.setPalette(reflowPalette(nextTheme));
+      paintWrap();
+      fitWithLease();
+    };
+    const appearanceWatch = onAppearanceChange((next) => {
+      appearance = next;
+      if (follow) applyFollowAppearance();
+      else applyAppearance();
+    });
     const themeWatch = follow
-      // KAI-176: the phone's grid and text layer switch colors with Settings › Appearance (or iOS).
+      // KAI-176 / KAI-161: the phone's grid and text layer switch colors with Settings › Appearance (or iOS).
       ? watchAppTheme(() => {
-        const next = followTheme();
-        if (disposed || next === phoneTheme) return;
-        phoneTheme = next;
-        term.options.theme = next;
-        layer?.setPalette(reflowPalette(next));
+        if (appearance.theme === "kairos") applyFollowAppearance();
       })
       // KAI-223: Liquid Glass's opacity applies to every terminal theme, so a change to it restyles them all.
       : watchAppTheme(() => {
@@ -768,28 +930,44 @@ export function TerminalView(props: {
       },
     };
 
+    /** The screen's rows as text. */
+    const screenRows = () => {
+      const buffer = term.buffer.active;
+      return Array.from({ length: term.rows }, (_, row) => buffer.getLine(buffer.baseY + row)?.translateToString(true) ?? "");
+    };
+
+    /** There is no lease.release: the view stops typing, and the next writer takes the lease. */
+    function giveBackLease() {
+      wantLease = false; pendingText = [];
+      send({ kind: "release" }); // Always: the bridge may still be asking after the view was told it is lost.
+      keyboard = false;
+      setLease(null);
+      relayout();
+    }
+
     callbacks.current.handleRef?.({
       focus: () => term.focus(),
       dimensions: fit,
       takeControl: (takeover = false) => {
         if (disposed || ended) return;
+        personActs += 1;
         wantLease = true;
         keyboard = true;
         relayout();
         if (takeover) setTakeoverOffered(false);
         requestLease(takeover);
       },
-      release: () => {
-        wantLease = false; pendingText = [];
-        send({ kind: "release" }); // Always: the bridge may still be asking after the view was told it is lost.
-        keyboard = false;
-        setLease(null);
-        relayout();
-      },
+      release: giveBackLease,
       sendText: (text) => {
         if (text === "") return;
         queueText([{ text, gap: TEXT_GAP_MS }]);
       },
+      sendMessage: (text, provider) => {
+        const plan = planMessage({ text, provider, screen: screenRows(), bracketedPaste: term.modes.bracketedPasteMode, gap: TEXT_GAP_MS });
+        if (plan.refused === null) queueText(plan.writes);
+        return plan.refused;
+      },
+      showEarlier: () => { void showEarlier(); },
     });
 
     // A launch prompt Kimi cannot take in argv (first-prompt.ts): while one waits for this exact
@@ -804,9 +982,7 @@ export function TerminalView(props: {
     };
     const checkFirst = () => {
       if (disposed) return;
-      const buffer = term.buffer.active;
-      const lines = Array.from({ length: term.rows }, (_, row) => buffer.getLine(buffer.baseY + row)?.translateToString(true) ?? "");
-      const check = checkFirstPrompt(firstKey, lines);
+      const check = checkFirstPrompt(firstKey, screenRows());
       if (check.kind === "waiting") {
         if (firstTimer === null) firstTimer = setTimeout(() => { firstTimer = null; checkFirst(); }, Math.max(0, check.deadline - Date.now()) + 50);
         return;
@@ -841,14 +1017,21 @@ export function TerminalView(props: {
 
     return () => {
       reflowControl.current = null;
+      chatControl.current = null;
+      for (const hook of chatHooks) hook.dispose();
+      if (chatTimer !== null) clearTimeout(chatTimer);
+      earlierControl.current = null;
       dropPaste.current = null;
       stopFirstPrompt();
       layer?.dispose();
+      for (const hook of frameHooks) hook.dispose();
       slotObserver?.disconnect();
       onParsed?.dispose();
       onBuffer?.dispose();
       onCell?.dispose();
       disposed = true;
+      answerWaiter(false);
+      earlier?.stop();
       if (modelRetry !== null) clearTimeout(modelRetry);
       retryRef.current = null;
       probeCleanup?.();
@@ -890,6 +1073,10 @@ export function TerminalView(props: {
   useEffect(() => {
     rendererRef.current?.hostVisible(props.visible !== false);
   }, [props.visible]);
+
+  useEffect(() => { earlierControl.current?.(); }, [props.earlierOutput]);
+
+  useEffect(() => { chatControl.current?.(props.chat === true); }, [props.chat]);
 
   const reflowSize = props.reflow?.fontSize ?? null;
   useEffect(() => {

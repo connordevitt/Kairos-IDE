@@ -5,7 +5,7 @@
 // squash-merged work and keeps genuinely unmerged work; fingerprint sees a second edit.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ARCHIVE_IDENTITY, ZERO_OID, archiveRef, slugOfWorktree, trashManifestPath, trashPath, utcStamp } from "@kairos/git";
@@ -186,4 +186,37 @@ test("fingerprint: clean is clean; a second edit to a modified file changes the 
   assert.notEqual(one.hash, two.hash);
   git(path, "checkout", "-q", "--detach");
   assert.equal((await g.fingerprint(path)).hash, two.hash, "the branch header is outside the hash");
+});
+
+test("KAI-317: a discarded worktree is restored at its path, on its branch or detached, with its changes uncommitted", async (t) => {
+  const { repo, path, branch } = withWorktree(t);
+  const g = testGit();
+  const at = { primary: repo.primary, commonDir: repo.commonDir };
+  writeFileSync(join(path, ".gitignore"), "build/\n");
+  git(path, "add", ".gitignore");
+  git(path, "commit", "-q", "-m", "ignore");
+  const tip = git(path, "rev-parse", "HEAD");
+  mkdirSync(join(path, "build"));
+  writeFileSync(join(path, "build", "out.o"), "ignored\n");
+  writeFileSync(join(path, "README.md"), "edited\n");
+  writeFileSync(join(path, "new.txt"), "untracked\n");
+  assert.deepEqual((await g.ignoredDirs(path)).map((d) => d.replace(/\/$/, "")), ["build"]);
+  const snap = (await g.snapshot(path, "kairos archive: test")).oid;
+
+  rmSync(path, { recursive: true, force: true });
+  await g.worktreePrune(at);
+  assert.equal((await g.worktreeList(repo.commonDir)).some((w) => w.path === path), false, "Git forgot the removed folder");
+  await g.deleteBranch(at, branch, tip);
+
+  await g.worktreeRestore(at, path, branch, tip, snap);
+  assert.equal(git(path, "rev-parse", "--abbrev-ref", "HEAD"), branch);
+  assert.equal(git(path, "rev-parse", "HEAD"), tip, "the deleted branch is back at its commit, without the snapshot on it");
+  assert.equal(readFileSync(join(path, "README.md"), "utf8"), "edited\n");
+  assert.deepEqual(git(path, "status", "--porcelain").split("\n").map((l) => l.trim()).sort(), ["?? new.txt", "M README.md"]);
+  await assert.rejects(g.worktreeRestore(at, path, branch, tip, null), (e) => e.code === "E_PATH_OCCUPIED");
+
+  await g.worktreeRemove(at, path);
+  await g.worktreeRestore(at, path, null, tip, null);
+  assert.equal(git(path, "rev-parse", "--abbrev-ref", "HEAD"), "HEAD");
+  assert.equal(git(path, "status", "--porcelain"), "");
 });

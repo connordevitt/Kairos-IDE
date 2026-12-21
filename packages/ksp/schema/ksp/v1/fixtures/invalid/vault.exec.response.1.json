@@ -1,0 +1,12 @@
+{
+  "type": "vault.exec",
+  "direction": "response",
+  "body": {
+    "exit_code": 0
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/signal",
+    "keyword": "required"
+  }
+}

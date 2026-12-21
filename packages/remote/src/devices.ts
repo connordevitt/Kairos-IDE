@@ -19,6 +19,8 @@ export type TailnetDevice = {
   desktop: boolean;
   online: boolean;
   self: boolean;
+  /** True when the machine belongs to another Tailscale account and was shared into this tailnet. */
+  foreign: boolean;
   /** ISO time the control plane last saw it; null while online or when never reported. */
   lastSeen: string | null;
   tailscaleIps: string[];
@@ -42,7 +44,19 @@ function isoTime(text: string): string | null {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
 
-function device(node: Record<string, unknown>, self: boolean): TailnetDevice | null {
+/** WireGuard drops a session 180 s after its handshake, so a newer one means the peer answered just now. */
+export const LIVE_HANDSHAKE_MS = 180_000;
+
+/**
+ * The control plane's `Online` goes stale for a machine shared from another tailnet: it can read
+ * false, with an old LastSeen, while traffic flows (KAI-191). A live WireGuard session settles it.
+ */
+function reachedLately(node: Record<string, unknown>, now: number): boolean {
+  const at = Date.parse(str(node["LastHandshake"]) ?? "");
+  return Number.isFinite(at) && Math.abs(now - at) < LIVE_HANDSHAKE_MS;
+}
+
+function device(node: Record<string, unknown>, self: boolean, owner: unknown, now: number): TailnetDevice | null {
   const id = str(node["ID"]);
   if (id === null) return null;
   const dns = str(node["DNSName"]);
@@ -52,26 +66,28 @@ function device(node: Record<string, unknown>, self: boolean): TailnetDevice | n
   const host = str(node["HostName"]);
   const name = host !== null && host !== "localhost" ? host : dnsName?.split(".")[0] ?? host ?? id;
   const seen = str(node["LastSeen"]);
-  const online = self ? node["Online"] !== false : node["Online"] === true;
+  const online = self ? node["Online"] !== false : node["Online"] === true || reachedLately(node, now);
   return {
     id, name, dnsName, os, desktop: isDesktopOs(os), online, self,
+    foreign: !self && typeof owner === "number" && typeof node["UserID"] === "number" && node["UserID"] !== owner,
     lastSeen: online || seen === null || ZERO_TIME.test(seen) ? null : isoTime(seen),
     tailscaleIps: strings(node["TailscaleIPs"]),
   };
 }
 
 /** Self first, then peers by name. A peer without an ID is skipped. */
-export function parseDevices(stdout: string): TailnetDevices {
+export function parseDevices(stdout: string, now: number = Date.now()): TailnetDevices {
   const root = parseCliJson(stdout);
   if (!isObject(root)) throw new RemoteError("E_TAILSCALE_STOPPED", "tailscale status --json printed no JSON", { output: keepOutput(stdout) });
   const backendState = str(root["BackendState"]) ?? "NoState";
+  const owner = isObject(root["Self"]) ? root["Self"]["UserID"] : undefined;
   const devices: TailnetDevice[] = [];
   if (isObject(root["Self"])) {
-    const own = device(root["Self"], true);
+    const own = device(root["Self"], true, owner, now);
     if (own !== null) devices.push({ ...own, online: own.online && backendState === "Running" });
   }
   const peers = isObject(root["Peer"]) ? Object.values(root["Peer"]) : [];
-  const listed = peers.flatMap((p) => (isObject(p) ? [device(p, false)] : [])).filter((d): d is TailnetDevice => d !== null);
+  const listed = peers.flatMap((p) => (isObject(p) ? [device(p, false, owner, now)] : [])).filter((d): d is TailnetDevice => d !== null);
   // Peer status is stale while this node is not connected, so nobody counts as online then.
   const live = backendState === "Running" ? listed : listed.map((d) => ({ ...d, online: false }));
   live.sort((a, b) => a.name.localeCompare(b.name));

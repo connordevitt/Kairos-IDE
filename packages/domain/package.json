@@ -37,6 +37,10 @@
       "types": "./src/development/index.ts",
       "default": "./dist/development/index.js"
     },
+    "./scopes": {
+      "types": "./src/scopes/index.ts",
+      "default": "./dist/scopes/index.js"
+    },
     "./schedule": {
       "types": "./src/schedule/index.ts",
       "default": "./dist/schedule/index.js"
@@ -72,6 +76,30 @@
     "./task-matching": {
       "types": "./src/task-matching.ts",
       "default": "./dist/task-matching.js"
+    },
+    "./task-cleaner": {
+      "types": "./src/task-cleaner.ts",
+      "default": "./dist/task-cleaner.js"
+    },
+    "./provider-accounts": {
+      "types": "./src/provider-accounts.ts",
+      "default": "./dist/provider-accounts.js"
+    },
+    "./appearance-settings": {
+      "types": "./src/appearance-settings.ts",
+      "default": "./dist/appearance-settings.js"
+    },
+    "./device-settings": {
+      "types": "./src/device-settings.ts",
+      "default": "./dist/device-settings.js"
+    },
+    "./vault": {
+      "types": "./src/vault.ts",
+      "default": "./dist/vault.js"
+    },
+    "./cli-install": {
+      "types": "./src/cli-install.ts",
+      "default": "./dist/cli-install.js"
     }
   }
 }

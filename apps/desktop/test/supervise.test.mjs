@@ -20,6 +20,7 @@ import { WorkbenchServicesContext } from "../dist/renderer/workbench/services.js
 import { BridgeContext } from "../dist/renderer/bridge.js";
 import { FakeBridge, agentView, statusView, taskView } from "./fake-bridge.mjs";
 import { FakeTimers, MemoryStore } from "./workbench-fakes.mjs";
+import { THIS_HOST } from "@kairos/domain/host";
 
 const ended = (id, task) => agentView({ agent_id: id, task_id: task, status: { ...statusView(), state: "completed", ended: "exited" } });
 const live = (id, task, extra = {}) => agentView({ agent_id: id, task_id: task, runtime: { session_id: `s-${id}`, runtime_epoch: 1 }, ...extra });
@@ -238,7 +239,7 @@ test("KAI-231: a tile's provider glyph is its Pause or Play button; no separate 
     const out = tile(agent);
     assert.match(out, new RegExp(`<span class="sv-tile-agent"[^>]*><button type="button" class="sv-run sv-run-icon"[^>]*aria-label="${action} agent Pipeline filter"[^>]*><span class="sv-run-glyph"><svg[^>]*aria-label="Claude".*?</svg></span><span class="sv-run-action"><svg.*?</svg></span></button><span class="sv-tile-name">Pipeline filter</span></span>`));
     assert.equal(out.match(/class="sv-run[ "]/g).length, 1);
-    assert.match(out, /<span class="sv-status[^>]*>[^<]*<\/span><span class="sv-resolve">/, "the status runs up to the resolve button");
+    assert.match(out, /<button type="button" class="fq-menu-button sv-status[^>]*aria-haspopup="menu"[^>]*>[^<]*<\/button><span class="sv-resolve">/, "the status runs up to the resolve button");
   }
   const command = tile(live("a1", "t1", { provider: "generic", cli: "claude", title: "Pipeline filter" }));
   assert.match(command, /<span class="sv-tile-agent"[^>]*><svg[^>]*aria-label="Claude"/, "no control: the plain glyph");
@@ -282,11 +283,11 @@ test("KAI-231: the minimal pane is the name, agent count, and state; its icon si
   const pausable = live("a1", "t1", { provider: "claude", cli: "claude", title: "Pipeline filter", provider_session_id: "c1" });
   const list = [taskView({ task_id: "t1", title: "One", agents: [pausable, live("a2", "t1")] })];
   const out = render(list);
-  assert.match(out, /<header class="sv-tile-head minimal[^>]*><span class="sv-min-name">One<\/span><span class="sv-count">2 agents<\/span><span class="sv-state tone-working">running · [^<]+<\/span><\/header>/);
+  assert.match(out, new RegExp(String.raw`<header class="sv-tile-head minimal[^>]*><span class="sv-min-name">One</span><span class="sv-count">2 agents</span><button type="button" class="fq-menu-button sv-state tone-working"[^>]*title="Runs on This ${THIS_HOST}\n[^"]*">running · [^<]+</button></header>`));
   assert.doesNotMatch(out, /sv-resolve|sv-attention|sv-grip|sv-tile-name|sv-status|· hook/);
   assert.match(out, /<\/div><footer class="sv-tile-foot"><button type="button" class="fq-menu-button sv-run sv-run-icon" aria-label="Pause agent Pipeline filter"/);
   const inside = render(list, { taskId: "t1", page: 0, reveal: null });
-  assert.match(inside, /<span class="sv-min-name">Pipeline filter<\/span><span class="sv-state/, "inside a task: the agent's name, no count");
+  assert.match(inside, /<span class="sv-min-name">Pipeline filter<\/span><button type="button" class="fq-menu-button sv-state/, "inside a task: the agent's name, no count");
 });
 
 test("the panel explains an empty multiplexer", () => {
@@ -525,4 +526,21 @@ test("KAI-231: minimal pane header lets the title fill all free space up to agen
   assert.match(css, /\.sv-min-name\s*\{[^}]*flex:\s*1 1 0%;/);
   assert.match(css, /\.sv-count\s*\{[^}]*flex:\s*none;/);
   assert.match(css, /\.sv-state\s*\{[^}]*margin-left:\s*0;/);
+});
+
+test("KAI-300: a Maximal pane shows the device beside its status; a Minimal pane on the state's hover and in its bottom strip", async (t) => {
+  const { setThisDeviceLabel } = await import("../dist/renderer/device-origin.js");
+  t.after(() => { setThisDeviceLabel(null); viewPrefs.update({ supervisePanes: "maximal" }); });
+  setThisDeviceLabel("Mac Studio");
+  const list = [taskView({ task_id: "t1", title: "One", agents: [live("a1", "t1", { role: "orchestrator", role_source: "appointed" }), live("a2", "t1", { host: { host_id: "h2", label: "MacBook", online: true } })] })];
+  const inside = { taskId: "t1", page: 0, reveal: null };
+  const maximal = render(list, inside);
+  assert.match(maximal, /<span class="fq-device fq-device-self sv-device" title="Runs on Mac Studio.">Mac Studio<\/span><button type="button" class="fq-menu-button sv-status/);
+  assert.match(maximal, /<span class="fq-badge fq-host-badge fq-device sv-device"[^>]*>on MacBook<\/span><button type="button" class="fq-menu-button sv-status/);
+  assert.doesNotMatch(maximal, /sv-foot-device/);
+  viewPrefs.update({ supervisePanes: "minimal" });
+  const minimal = render(list, inside);
+  assert.match(minimal, /<button type="button" class="fq-menu-button sv-state[^"]*"[^>]*title="Runs on Mac Studio\n/);
+  assert.match(minimal, /<span class="fq-device fq-device-self sv-device sv-foot-device" title="Runs on Mac Studio.">Mac Studio<\/span><span class="role-badge-slot">/, "the device, then the orchestrator's icon, bottom right");
+  assert.match(minimal, /<button type="button" class="fq-menu-button sv-state[^"]*"[^>]*title="Runs on MacBook\n/);
 });

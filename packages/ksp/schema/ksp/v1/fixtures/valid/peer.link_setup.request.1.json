@@ -1,0 +1,13 @@
+{
+  "type": "peer.link_setup",
+  "direction": "request",
+  "body": {
+    "command_id": "01a285c9-d086-742d-8229-068277afc17a",
+    "password": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "github": {
+      "login": "fixture",
+      "id": 42
+    },
+    "from": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f70b002"
+  }
+}

@@ -17,9 +17,18 @@ import { createHash } from "node:crypto";
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import { fillTaskPlan } from "@kairos/context";
+import { fillTaskPlan, placeScopeFact } from "@kairos/context";
 import type { AgentView, TaskView } from "@kairos/domain";
+import { activeScopes, type ProjectScopes } from "@kairos/domain/scopes";
 import { sameWork } from "@kairos/domain/task-matching";
+import {
+  COARSE_SCOPE_SCHEMA,
+  COARSE_SCOPE_SYSTEM_PROMPT,
+  SCOPED_EXTRACTION_SCHEMA,
+  buildScopedExtractionMessage,
+  resolveScopeCandidates,
+  validateScopedAtom,
+} from "../scopes/routing.js";
 import { ACTIVITY_ATTEMPTS, ACTIVITY_SCHEMA, ACTIVITY_SYSTEM_PROMPT, activityMessage, activityRetryMessage, validatedActivity } from "./activity.js";
 import { callWithFallback, ProviderCooldowns } from "./fallback.js";
 import { callModel, ModelCallError, oneLine, type ModelRequest } from "./model-call.js";
@@ -87,6 +96,11 @@ export interface CoreAgentsOptions {
   call?: (request: ModelRequest) => Promise<Record<string, unknown>>;
   /** Providers that refused lately, shared with the task matcher and the steward. */
   cooldowns?: ProviderCooldowns;
+  /** KAI-316: optional Hybrid Dynamic 3-Tier Scopes store & steward trigger. */
+  scopes?: {
+    load(projectId: string): Promise<ProjectScopes | null>;
+    onFactPlaced?(projectId: string): void;
+  };
   now?: () => number;
 }
 
@@ -206,7 +220,7 @@ export function createCoreAgents(options: CoreAgentsOptions): CoreAgents {
       const page = await options.identity.tasksAfter(null, after, PAGE);
       for (const t of page) {
         if (t.task_id === taskId) current = t.key.toUpperCase();
-        if (OPEN_STATUSES.has(t.status)) tasks.push({ id: t.key.toUpperCase(), project_id: t.project_id, title: t.title, summary: t.summary ?? "" });
+        if (OPEN_STATUSES.has(t.status) && !t.archived) tasks.push({ id: t.key.toUpperCase(), project_id: t.project_id, title: t.title, summary: t.summary ?? "" });
       }
       if (page.length < PAGE) break;
       after = page[page.length - 1]!.task_id;
@@ -217,12 +231,12 @@ export function createCoreAgents(options: CoreAgentsOptions): CoreAgents {
   /** Deferred-task creation, one at a time: two agents' prompts often defer the same work at once. */
   let creating: Promise<unknown> = Promise.resolve();
 
-  /** Creates a deferred task, or answers the open task in the project that already describes it. */
+  /** Creates a deferred task, or answers the open task in the project that already describes it (never an archived one: the request would be lost). */
   function deferTask(atom: Atom): Promise<{ task_id: string | null; duplicate: boolean }> {
     const work = creating.catch(() => undefined).then(async () => {
       for (let after: string | null = null; ;) {
         const page = await options.identity.tasksAfter(atom.target_id, after, PAGE);
-        const same = page.find((t) => OPEN_STATUSES.has(t.status) && sameWork(t.summary ?? "", atom.text));
+        const same = page.find((t) => OPEN_STATUSES.has(t.status) && !t.archived && sameWork(t.summary ?? "", atom.text));
         if (same !== undefined) return { task_id: same.task_id, duplicate: true };
         if (page.length < PAGE) break;
         after = page[page.length - 1]!.task_id;
@@ -237,8 +251,78 @@ export function createCoreAgents(options: CoreAgentsOptions): CoreAgents {
   /** The data extraction agent for one prompt. */
   async function extract(task: TaskView, agentId: string | null, prompt: string): Promise<void> {
     const started = now();
-    const model = extractionModel(settings());
+    const current = settings();
+    const model = extractionModel(current);
     const { catalog, currentKey } = await catalogFor(task.project_id, task.task_id, prompt);
+    // KAI-316: use hierarchical scoped extraction only when enabled globally AND in the project's scopes.json.
+    let scopeRegistry: ProjectScopes | null = null;
+    if (current["scopes.enabled"] && options.scopes !== undefined) {
+      const loaded = await options.scopes.load(task.project_id).catch(() => null);
+      if (loaded !== null && loaded.enabled && activeScopes(loaded).length > 0) scopeRegistry = loaded;
+    }
+    if (scopeRegistry !== null) {
+      const candidates = await resolveScopeCandidates(
+        scopeRegistry,
+        catalog.name,
+        { text: prompt },
+        async (coarseMsg) => {
+          const coarse = await call({ settings: model, message: coarseMsg, schema: COARSE_SCOPE_SCHEMA, systemPrompt: COARSE_SCOPE_SYSTEM_PROMPT });
+          return typeof coarse["scope_id"] === "string" ? coarse["scope_id"] : null;
+        },
+      );
+      const allowedIds = new Set(candidates.map((c) => c.scope.id));
+      let answer: Record<string, unknown>;
+      try {
+        answer = await call({
+          settings: model,
+          message: buildScopedExtractionMessage(catalog, currentKey, prompt, candidates),
+          schema: SCOPED_EXTRACTION_SCHEMA,
+          systemPrompt: EXTRACTION_SYSTEM_PROMPT,
+        });
+      } catch (error) {
+        trace("core.extraction", { task_id: task.key, agent_id: agentId, provider: model.provider, model: model.model, outcome: "failed", scoped: true, message: oneLineError(error), ms: now() - started });
+        return;
+      }
+      const atoms = Array.isArray(answer["atoms"]) ? answer["atoms"] : [];
+      const accepted: ReturnType<typeof validateScopedAtom>[] = [];
+      const inboxed: string[] = [];
+      for (const raw of atoms) {
+        const result = validateScopedAtom(raw, catalog, scopeRegistry, allowedIds, prompt);
+        if (result === null) continue;
+        if (result.inbox !== null) inboxed.push(result.inbox);
+        else accepted.push(result);
+      }
+      const placed: object[] = [];
+      for (const entry of accepted) {
+        if (entry === null) continue;
+        try {
+          if (entry.atom.destination === "scope") {
+            const receipt = await placeScopeFact(options.support, {
+              item_id: options.newId(),
+              placer_id: "kairosd-scoped",
+              project_id: task.project_id,
+              scope_id: entry.atom.scope_id,
+              ancestor_scope_ids: entry.atom.ancestor_scope_ids,
+              text: entry.atom.text,
+              now: () => new Date(now()).toISOString(),
+            });
+            placed.push({ destination: "scope", target_id: entry.atom.scope_id, outcome: receipt.outcome, code: receipt.code });
+          } else if (entry.atom.atom.destination === "new_task") {
+            placed.push({ destination: "new_task", target_id: entry.atom.atom.target_id, ...await deferTask(entry.atom.atom) });
+          } else {
+            const receipt = await options.place({ command_id: options.newId(), scope: entry.atom.atom.destination, target_id: entry.atom.atom.target_id, text: entry.atom.atom.text }, "desktop") as Record<string, unknown>;
+            const r = (receipt["placement"] ?? receipt) as Record<string, unknown>;
+            placed.push({ destination: entry.atom.atom.destination, target_id: entry.atom.atom.target_id, outcome: r["outcome"] ?? null, code: r["code"] ?? null });
+          }
+        } catch (error) {
+          const targetId = entry.atom.destination === "scope" ? entry.atom.scope_id : entry.atom.atom.target_id;
+          placed.push({ destination: entry.atom.destination, target_id: targetId, outcome: "failed", message: oneLineError(error) });
+        }
+      }
+      options.scopes?.onFactPlaced?.(task.project_id);
+      trace("core.extraction", { task_id: task.key, agent_id: agentId, provider: model.provider, model: model.model, outcome: "ok", scoped: true, proposed: atoms.length, accepted: accepted.length, inboxed: inboxed.length, inbox_reasons: inboxed.slice(0, 10), placed, ms: now() - started });
+      return;
+    }
     let answer: Record<string, unknown>;
     try {
       answer = await call({ settings: model, message: extractionMessage(catalog, currentKey, prompt), schema: EXTRACTION_SCHEMA, systemPrompt: EXTRACTION_SYSTEM_PROMPT });
@@ -269,6 +353,7 @@ export function createCoreAgents(options: CoreAgentsOptions): CoreAgents {
         placed.push({ destination: atom.destination, target_id: atom.target_id, outcome: "failed", message: oneLineError(error) });
       }
     }
+    if (current["scopes.enabled"] && placed.length > 0) options.scopes?.onFactPlaced?.(task.project_id);
     // Counts, targets, and reasons only; no fact or prompt text (M6 section 4.2, P5).
     trace("core.extraction", { task_id: task.key, agent_id: agentId, provider: model.provider, model: model.model, outcome: "ok", proposed: atoms.length, accepted: accepted.length, inboxed: inboxed.length, inbox_reasons: inboxed.slice(0, 10), placed, ms: now() - started });
   }

@@ -15,11 +15,9 @@ button.role-badge:hover, button.role-badge[aria-expanded="true"] { box-shadow: 0
 button.role-badge:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--fq-role); }
 .role-badge-label { padding-right: 3px; }
 
-/* The row's bottom right corner. The last line ends before it, so it covers no text and moves no other line. */
-.queue-rail .fq-agent.orchestrates { position: relative; }
-.queue-rail .fq-agent.orchestrates:not(.compact) > .fq-agent-body > :last-child { padding-right: 24px; }
-.queue-rail .fq-agent > .role-badge-slot, .queue-rail .fq-agent > .role-badge { position: absolute; right: 6px; bottom: 6px; }
-.queue-rail .fq-agent.compact > .role-badge-slot, .queue-rail .fq-agent.compact > .role-badge { position: static; margin: 0 -4px 0 -2px; }
+/* A full row: the icon ends the row's last line, in its bottom right corner, after the device it runs on
+   (KAI-300, queue.css .fq-agent-corner). A one-line row: it ends the line. */
+.queue-rail .fq-agent.compact > .role-badge-slot, .queue-rail .fq-agent.compact > .role-badge { margin: 0 -4px 0 -2px; }
 .queue-rail .fq-agent.compact .role-badge { height: 18px; min-width: 18px; padding: 0 2px; }
 .queue-rail .fq-agent.compact .role-badge .fq-icon { width: 12px; height: 12px; }
 .sv-tile-foot > .role-badge-slot, .sv-tile-foot > .role-badge { margin-left: auto; }

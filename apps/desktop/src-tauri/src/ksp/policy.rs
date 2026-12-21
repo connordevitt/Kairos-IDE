@@ -80,7 +80,15 @@ pub const CONTROL_REQUESTS: &[&str] = &[
     // KAI-103: core agent settings and the sheets' launch prompt.
     "settings.get",
     "settings.update",
+    // KAI-295: Settings › Task cleaner (start a run, read its report, archive or keep a task).
+    "cleaner.run",
+    "cleaner.report",
+    "cleaner.decide",
     "prompt.record",
+    // KAI-306: a paired phone's own settings (Settings, the device menu). settings.device.report is the
+    // phone's side and stays off the desktop. An older kairosd answers that it does not know them.
+    "settings.device.get",
+    "settings.device.update",
     // KAI-110 lane 3: the project wizard (project.choose_path is desktop only in the registry).
     "project.discover",
     "project.github_check",
@@ -140,6 +148,9 @@ pub const CONTROL_REQUESTS: &[&str] = &[
     // KAI-129: the capacity panel (this Mac's CPU and memory load). Read-only; an older kairosd
     // answers that it does not know it, and the panel says the reading is unavailable.
     "capacity.get",
+    // KAI-327: the worktree field of New Task and New Agent (a project's checkouts and its folder).
+    // Read-only; an older kairosd answers that it does not know it, and the sheets hide the field.
+    "project.repositories",
     // KAI-173: the status bar's provider usage-limit meters. Read-only; an older kairosd answers
     // that it does not know it, and the status bar shows no meters.
     "usage.limits",
@@ -149,6 +160,14 @@ pub const CONTROL_REQUESTS: &[&str] = &[
     // KAI-190: New Task's Device box (this Mac and the tailnet's desktops). Read-only; an older
     // kairosd answers that it does not know it, and the box lists this Mac alone.
     "launch.devices",
+    // KAI-191: the chosen cluster node. node.status reads it over SSH; node.screen.open holds a tunnel
+    // on this Mac's loopback for Open screen. An older kairosd answers that it does not know them.
+    "node.status",
+    "node.screen.open",
+    "node.link",
+    // KAI-306: each agent CLI's sign-in state on a cluster node. Signing in is no KSP request: it opens
+    // a terminal window on this computer (accounts.rs `node_sign_in`).
+    "node.accounts",
     // KAI-195: the Drain now notice at the top of Focus. install.status reads what this Mac owes a
     // drain; install.drain starts one (the button press is the maintainer's approval). An older kairosd
     // answers that it does not know them, and the notice stays hidden.
@@ -196,6 +215,37 @@ pub const CONTROL_REQUESTS: &[&str] = &[
     "peer.join_approve",
     "peer.join_deny",
     "peer.revoke",
+    // KAI-298: per-project encrypted Vault for secrets and environment variables.
+    "vault.status",
+    "vault.list",
+    "vault.set",
+    "vault.delete",
+    "vault.reveal",
+    "vault.import_env",
+    "vault.configure",
+    "vault.unlock",
+    "vault.lock",
+    "vault.exec",
+    "vault.request",
+    "vault.dismiss_request",
+    "vault.audit",
+];
+
+/// KAI-298's entries above (per-project encrypted Vault).
+pub const KAI298_CONTROL_REQUESTS: &[&str] = &[
+    "vault.status",
+    "vault.list",
+    "vault.set",
+    "vault.delete",
+    "vault.reveal",
+    "vault.import_env",
+    "vault.configure",
+    "vault.unlock",
+    "vault.lock",
+    "vault.exec",
+    "vault.request",
+    "vault.dismiss_request",
+    "vault.audit",
 ];
 
 /// KAI-193 L4's entries above (the Devices and sync screen).
@@ -248,8 +298,7 @@ pub const KAI127_CONTROL_REQUESTS: &[&str] = &[
 pub const KAI118_CONTROL_REQUESTS: &[&str] = &["notification.claim", "notification.report"];
 
 /// KAI-116's entries above (the M19 canvas panel).
-pub const KAI116_CONTROL_REQUESTS: &[&str] =
-    &["canvas.list", "canvas.get", "canvas.read", "canvas.watch", "canvas.feedback", "canvas.upload", "canvas.end"];
+pub const KAI116_CONTROL_REQUESTS: &[&str] = &["canvas.list", "canvas.get", "canvas.read", "canvas.watch", "canvas.feedback", "canvas.upload", "canvas.end"];
 
 /// KAI-119's entries above (the M19 canvas draft, Open in browser, and the frame path).
 pub const KAI119_CONTROL_REQUESTS: &[&str] = &["canvas.draft.get", "canvas.draft.put", "canvas.browser", "canvas.frame"];
@@ -262,6 +311,9 @@ pub const KAI110_LANE1_CONTROL_REQUESTS: &[&str] = &["development.get", "develop
 
 /// KAI-103's entries above (Settings sheet and the New Task / New Agent launch prompt).
 pub const KAI103_CONTROL_REQUESTS: &[&str] = &["settings.get", "settings.update", "prompt.record"];
+
+/// KAI-306's entries above (a paired phone's own settings).
+pub const KAI306_CONTROL_REQUESTS: &[&str] = &["settings.device.get", "settings.device.update"];
 
 /// KAI-110 lane 2's entries above (the steward, agent contracts, guidelines, and the project map).
 pub const KAI110_LANE2_CONTROL_REQUESTS: &[&str] = &[
@@ -505,12 +557,8 @@ fn envelope_of(map: &Map<String, Value>) -> Result<Envelope<'_>, Denied> {
 /// Outline 1.9a item 1's body rules for the control connection.
 fn control_body_rules(ty: &str, body: &Map<String, Value>) -> Result<(), Denied> {
     match ty {
-        "attention.set" if body.get("op") != Some(&Value::from("acknowledge")) => {
-            deny("attention.set is allowed only with op \"acknowledge\"")
-        }
-        "attention.list"
-            if body.get("scope") != Some(&Value::from("host")) || body.get("open") != Some(&Value::Bool(true)) =>
-        {
+        "attention.set" if body.get("op") != Some(&Value::from("acknowledge")) => deny("attention.set is allowed only with op \"acknowledge\""),
+        "attention.list" if body.get("scope") != Some(&Value::from("host")) || body.get("open") != Some(&Value::Bool(true)) => {
             deny("attention.list is allowed only with scope \"host\" and open true")
         }
         _ => Ok(()),
@@ -527,9 +575,7 @@ fn bind_terminal(envelope: &Envelope<'_>, bind: &mut Bind) -> Result<(), Denied>
         return deny("body names no canonical session_id");
     };
     // M4 `Epoch` is 0 to 2^32-1; a wider one could never match a binary frame.
-    let Some(runtime_epoch) =
-        body.get("runtime_epoch").filter(|v| v.is_u64()).and_then(Value::as_u64).and_then(|e| u32::try_from(e).ok())
-    else {
+    let Some(runtime_epoch) = body.get("runtime_epoch").filter(|v| v.is_u64()).and_then(Value::as_u64).and_then(|e| u32::try_from(e).ok()) else {
         return deny("body names no runtime_epoch from 0 to 4294967295");
     };
     let view_id = match body.get("view_id") {
@@ -545,11 +591,7 @@ fn bind_terminal(envelope: &Envelope<'_>, bind: &mut Bind) -> Result<(), Denied>
     match &bind.binding {
         None if ty == "session.attach" => {
             *bind = Bind {
-                binding: Some(Binding {
-                    session_id: session_id.to_string(),
-                    runtime_epoch,
-                    view_id: view_id.unwrap_or_default().to_string(),
-                }),
+                binding: Some(Binding { session_id: session_id.to_string(), runtime_epoch, view_id: view_id.unwrap_or_default().to_string() }),
                 confirmed: false,
                 pending: vec![attach_id()],
             };

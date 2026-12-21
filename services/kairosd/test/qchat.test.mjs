@@ -9,8 +9,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { ksp } from "@kairos/ksp";
-import { claudeAllowedTools, claudeReply, codexReply, QCHAT_KAIROS_COMMANDS, QCHAT_ORCHESTRATOR_COMMANDS, qchatCommand, qchatTurnUsage } from "../dist/qchat/command.js";
-import { createQChatService, messageWindow, runtimeCli, turnEnvironment } from "../dist/qchat/service.js";
+import { antigravityReply, claudeAllowedTools, claudeReply, codexReply, kimiReply, QCHAT_KAIROS_COMMANDS, QCHAT_ORCHESTRATOR_COMMANDS, qchatCommand, qchatProviderEnv, qchatTurnUsage } from "../dist/qchat/command.js";
+import { createQChatService, messageWindow, qchatFallbackChain, runtimeCli, turnEnvironment } from "../dist/qchat/service.js";
+import { COOLDOWN_MS, ProviderCooldowns } from "../dist/core-agents/fallback.js";
+import { providerProgram } from "../dist/launch/resolve-binary.js";
 import { registerQChat } from "../dist/qchat/register.js";
 import { HandlerRegistry } from "../dist/ksp/handlers.js";
 import { startDaemon } from "../dist/daemon.js";
@@ -1115,4 +1117,194 @@ test("Copilot assistant and orchestrator complete native streams and account onl
     assert.ok(turn.argv.includes("builtin:*")); assert.ok(turn.argv.at(-1).includes(turn.prompt));
     assert.ok(turn.env.PATH.split(":").includes("/opt/homebrew/bin"));
   }
+});
+
+test("KAI-301: Antigravity and Kimi commands, env, replies, usage, and binary program mapping", () => {
+  assert.equal(providerProgram("antigravity"), "agy");
+  assert.equal(providerProgram("kimi"), "kimi");
+
+  const agy = qchatCommand({
+    provider: "antigravity", mode: "orchestrator", executable: "/opt/homebrew/bin/agy",
+    model: "gemini-4-neon", effort: "medium", permission: "bypass", cwd: "/repo", support: "/S", turnDir: "/S/qchat/turns/t1",
+    prompt: "-leading dash prompt",
+  });
+  assert.equal(agy.cwd, "/repo");
+  assert.ok(agy.argv.includes("--output-format") && agy.argv.includes("stream-json"));
+  assert.ok(agy.argv.includes("--disable-slash-commands"));
+  assert.ok(agy.argv.includes("--model") && agy.argv.includes("gemini-4-neon"));
+  assert.ok(agy.argv.includes("--effort") && agy.argv.includes("medium"));
+  assert.ok(agy.argv.includes("--dangerously-skip-permissions"));
+  assert.equal(agy.argv.at(-1), "--print=-leading dash prompt");
+  const agySettings = JSON.parse(agy.argv[agy.argv.indexOf("--settings") + 1]);
+  assert.deepEqual(agySettings.trustedWorkspaces, ["/repo", "/S/tasks"]);
+
+  const agyAuto = qchatCommand({
+    provider: "antigravity", mode: "assistant", executable: "/opt/homebrew/bin/agy",
+    model: "gemini-4-carbon", effort: "low", permission: "auto", cwd: "/repo", support: "/S", turnDir: "/S/qchat/turns/t1",
+    prompt: "hello",
+  });
+  assert.ok(agyAuto.argv.includes("--mode") && agyAuto.argv.includes("auto"));
+  assert.ok(!agyAuto.argv.includes("--dangerously-skip-permissions"));
+
+  const agyStdout = [
+    JSON.stringify({ event: "init", conversation_id: "c1", init: { model: "gemini-4-neon" } }),
+    JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "Handled KAI-301.\n", num_turns: 2, usage: { input_tokens: 1000, output_tokens: 150, cache_read_tokens: 400 } } }),
+  ].join("\n");
+  assert.deepEqual(antigravityReply(agyStdout, "", 0), { ok: true, text: "Handled KAI-301." });
+  assert.deepEqual(qchatTurnUsage("antigravity", agyStdout), { input: 1000, output: 150, cached: 400, model: "gemini-4-neon", complete: true, costUsd: null, modelTurns: 2 });
+  const agyErr = JSON.stringify({ event: "result", result: { status: "ERROR", response: "", error: "Quota exceeded" } });
+  assert.equal(antigravityReply(agyErr, "", 1).ok, false);
+
+  const kimi = qchatCommand({
+    provider: "kimi", mode: "orchestrator", executable: "/Users/h/.kimi-code/bin/kimi",
+    model: "kimi-code/k3.1-pro", effort: "high", permission: "bypass", cwd: "/repo", support: "/S", turnDir: "/S/qchat/turns/t2",
+    prompt: "-leading dash prompt",
+  });
+  assert.equal(kimi.cwd, "/repo");
+  assert.ok(kimi.argv.includes("--output-format") && kimi.argv.includes("stream-json"));
+  assert.ok(kimi.argv.includes("-m") && kimi.argv.includes("kimi-code/k3.1-pro"));
+  assert.ok(!kimi.argv.includes("--auto") && !kimi.argv.includes("--yolo") && !kimi.argv.includes("--plan"), "Kimi rejects permission flags with --prompt");
+  assert.equal(kimi.argv.at(-1), "--prompt=-leading dash prompt");
+  const kimiEnv = qchatProviderEnv("kimi", { PATH: "/usr/bin" }, kimi.argv[0], "high");
+  assert.equal(kimiEnv.KIMI_CODE_TRUST_WORKSPACE, "1");
+  assert.equal(kimiEnv.KIMI_MODEL_THINKING_EFFORT, "high");
+
+  const kimiStdout = [
+    JSON.stringify({ role: "meta", type: "system.version", version: "2.10.1" }),
+    JSON.stringify({ role: "assistant", content: "Kimi handled it." }),
+  ].join("\n");
+  assert.deepEqual(kimiReply(kimiStdout, "", 0), { ok: true, text: "Kimi handled it." });
+  assert.equal(kimiReply("", "error: rate limit reached", 1).ok, false);
+  assert.equal(qchatTurnUsage("kimi", kimiStdout), null);
+});
+
+test("KAI-301: watcher/orchestrator automatically switches through Settings Provider order on limits, missing binaries, and exit-0 quota errors, respecting cooldowns and Stop", async (t) => {
+  let clock = 1_000_000;
+  const cooldowns = new ProviderCooldowns(() => clock);
+  const traced = [];
+  const attempts = [];
+  const outcomes = new Map();
+  let holdNext = false;
+  let heldRelease = null;
+
+  const runner = {
+    alive: () => false,
+    killed: [],
+    async start(spec) {
+      const prompt = readFileSync(spec.stdinFile, "utf8");
+      const bin = spec.argv[0];
+      const provider = bin.endsWith("/agy") ? "antigravity" : bin.split("/").pop();
+      attempts.push({ provider, argv: spec.argv, env: spec.env, prompt });
+      const pid = 50_000 + attempts.length;
+      const specOutcome = outcomes.get(provider) ?? { code: 0, stdout: "" };
+      let release;
+      const exited = new Promise((resolve) => {
+        release = () => {
+          if (existsSync(dirname(spec.stdoutFile))) {
+            writeFileSync(spec.stdoutFile, specOutcome.stdout ?? "");
+            writeFileSync(spec.stderrFile, specOutcome.stderr ?? "");
+          }
+          resolve({ code: specOutcome.code ?? 0 });
+        };
+      });
+      if (holdNext) {
+        holdNext = false;
+        heldRelease = release;
+      } else {
+        queueMicrotask(release);
+      }
+      return { pid, exited };
+    },
+    kill(pid) { runner.killed.push(pid); },
+  };
+
+  let resolvedMissing = new Set();
+  const support = scratch(t);
+  const settings = {
+    provider: "claude", model: "claude-sonnet-5", effort: "low", auto_clear_minutes: null, permission: "ask",
+    provider_order: ["claude", "antigravity", "kimi", "codex"],
+    orchestrator: { provider: "claude", model: "claude-opus-5-5", effort: "medium", permission: "bypass", watch: true, quiet: true, color: "#bf5af2" },
+  };
+  const s = createQChatService({
+    support,
+    storage: { query: async () => null },
+    identity: {
+      projectsAfter: async () => [{ project_id: "p1", name: "Kairos" }],
+      tasksAfter: async () => TASKS,
+      task: async (id) => ({ ...TASKS.find((x) => x.task_id === id), agents: [] }),
+      agent: async () => null,
+      trace: async () => ({}),
+    },
+    contract: async () => null,
+    settings: () => settings,
+    cooldowns,
+    runner,
+    resolve: (name) => {
+      if (resolvedMissing.has(name)) return null;
+      return name === "antigravity" ? "/opt/homebrew/bin/agy" : `/usr/local/bin/${name}`;
+    },
+    env: { PATH: "/usr/bin:/bin", HOME: support },
+    now: () => clock,
+    trace: (event, data) => traced.push([event, data]),
+    timers: false,
+  });
+  t.after(() => s.close());
+
+  // 1. Primary Claude hits usage limit (exit 1), Antigravity is not installed, Kimi succeeds.
+  outcomes.set("claude", { code: 1, stdout: JSON.stringify({ type: "result", subtype: "error", is_error: true, result: "You've hit your limit" }) });
+  resolvedMissing = new Set(["antigravity"]);
+  outcomes.set("kimi", { code: 0, stdout: JSON.stringify({ role: "assistant", content: "Kimi Orchestrator took over." }) });
+
+  await s.send(REQUEST, cmd({ conversation: "project:p1", text: "Check open tasks" }));
+  await s.idle();
+  const after1 = await s.get(REQUEST, { conversation: "project:p1" });
+  assert.equal(after1.conversation.messages.at(-1).text, "Kimi Orchestrator took over.");
+  assert.equal(after1.conversation.messages.at(-1).failed, undefined);
+  assert.deepEqual(attempts.map((a) => a.provider), ["claude", "kimi"]);
+  assert.match(attempts[1].prompt, /^You are the Kimi Orchestrator for Kairos\./);
+  assert.equal(attempts[1].env.KIMI_CODE_TRUST_WORKSPACE, "1");
+  assert.equal(attempts[1].env.KIMI_MODEL_THINKING_EFFORT, "high");
+  assert.ok(traced.some(([ev, d]) => ev === "qchat.provider_fallback" && d.provider === "kimi"));
+  assert.equal(cooldowns.cooling("claude"), true);
+  assert.equal(cooldowns.cooling("antigravity"), true);
+  assert.equal(cooldowns.cooling("kimi"), false);
+
+  // 2. Next turn during cooldown skips Claude and Antigravity and goes straight to Kimi.
+  attempts.length = 0;
+  await s.send(REQUEST, cmd({ conversation: "project:p1", text: "Second check" }));
+  await s.idle();
+  assert.deepEqual(attempts.map((a) => a.provider), ["kimi"]);
+
+  // 3. After COOLDOWN_MS, Claude is tried again; a bare exit-0 quota reply with no tools switches to Antigravity!
+  clock += COOLDOWN_MS + 1;
+  resolvedMissing = new Set();
+  attempts.length = 0;
+  outcomes.set("claude", { code: 0, stdout: envelope("You have exceeded your monthly quota.") });
+  outcomes.set("antigravity", { code: 0, stdout: JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "Antigravity Orchestrator handled it." } }) });
+  await s.send(REQUEST, cmd({ conversation: "project:p1", text: "Third check" }));
+  await s.idle();
+  const after3 = await s.get(REQUEST, { conversation: "project:p1" });
+  assert.equal(after3.conversation.messages.at(-1).text, "Antigravity Orchestrator handled it.");
+  assert.deepEqual(attempts.map((a) => a.provider), ["claude", "antigravity"]);
+  assert.match(attempts[1].prompt, /^You are the Antigravity Orchestrator for Kairos\./);
+
+  // 4. User Stop mid-turn cancels without falling back to any backup provider.
+  clock += COOLDOWN_MS + 1;
+  attempts.length = 0;
+  holdNext = true;
+  outcomes.set("claude", { code: 1, stdout: "" });
+  await s.send(REQUEST, cmd({ conversation: "project:p1", text: "Stop me" }));
+  await new Promise((r) => setTimeout(r, 10));
+  await s.stop(REQUEST, cmd({ conversation: "project:p1" }));
+  heldRelease?.();
+  await s.idle();
+  assert.deepEqual(attempts.map((a) => a.provider), ["claude"], "Stop never triggers backup fallback");
+
+  // 5. Chain helper preserves primary first and skips cooling unless all are cooling.
+  const c = new ProviderCooldowns(() => 0);
+  c.refused("claude");
+  assert.deepEqual(
+    qchatFallbackChain({ provider: "claude", model: "claude-opus-5-5", effort: "medium" }, "orchestrator", ["claude", "antigravity", "kimi"], c).map((x) => x.provider),
+    ["antigravity", "kimi"],
+  );
 });

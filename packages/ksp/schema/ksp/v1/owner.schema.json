@@ -73,7 +73,7 @@
     },
     "owner.request.request": {
       "type": "object",
-      "$comment": "type is one of session.create, task.update, prompt.record, task.get, agent.get; body is that row's request, validated by the owner. The answer is the owner's response, or its refusal with the owner's code.",
+      "$comment": "type is one of session.create, task.update, prompt.record, task.get, agent.get, settings.get, settings.update; body is that row's request, validated by the owner. The answer is the owner's response, or its refusal with the owner's code.",
       "properties": {
         "command_id": {
           "$ref": "common.schema.json#/$defs/CommandId",
@@ -88,7 +88,9 @@
             "task.update",
             "prompt.record",
             "task.get",
-            "agent.get"
+            "agent.get",
+            "settings.get",
+            "settings.update"
           ]
         },
         "body": {

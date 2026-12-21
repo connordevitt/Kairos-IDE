@@ -11,6 +11,7 @@ import { MenuButton } from "../queue/Menu.js";
 import { MODE_LABELS } from "./modes.js";
 import { PANEL_COMPONENTS } from "./PanelViews.js";
 import { WORK_MODES } from "./layout.js";
+import { useWorkbenchServices } from "./services.js";
 import { useFileDropZone } from "../file-drop/useFileDrop.js"; // KAI-174
 import type { DroppedFile } from "../bridge.js";
 
@@ -36,6 +37,35 @@ export function openDroppedFiles(files: readonly DroppedFile[], open: (path: str
 export function useControllerSnapshot(controller: WorkbenchController): ControllerSnapshot {
   const subscribe = useCallback((notify: () => void) => controller.subscribe(() => notify()), [controller]);
   return useSyncExternalStore(subscribe, () => controller.current, () => controller.current);
+}
+
+/**
+ * KAI-304: the button that shows and hides Prototype's worktree tree, named for what it does now. It
+ * sits before the tabs of the leftmost group, over the tree or where the tree comes back, so it
+ * stays in the same corner whatever tab is in front.
+ */
+export function WorktreeToggle(props: { open: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" className="wb-worktree-toggle" aria-expanded={props.open} title={props.open ? "Hide the agent's worktree files" : "Show the agent's worktree files"} onClick={props.onToggle}>
+      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
+        <rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5" />
+        <path d={props.open ? "M6 2.75v10.5M11.5 6 9.5 8l2 2" : "M6 2.75v10.5M9.5 6l2 2-2 2"} />
+      </svg>
+      {props.open ? "Hide worktree" : "Show worktree"}
+    </button>
+  );
+}
+
+function WorktreeHeader(props: { panelIds: readonly string[] }) {
+  const { controller } = useWorkbenchServices();
+  const { worktreeOpen, worktreeToggleAt } = useControllerSnapshot(controller);
+  if (worktreeToggleAt === null || !props.panelIds.includes(worktreeToggleAt)) return null;
+  const toggle = () => {
+    controller.toggleWorktree();
+    // The button moves to the other group; the keyboard goes with it.
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(".wb-worktree-toggle")?.focus());
+  };
+  return <WorktreeToggle open={worktreeOpen} onToggle={toggle} />;
 }
 
 export function Workbench(props: { controller: WorkbenchController }) {
@@ -83,7 +113,7 @@ export function Workbench(props: { controller: WorkbenchController }) {
         </div>
       ) : null}
       <div className="wb-host">
-        <WorkbenchHost components={PANEL_COMPONENTS} onReady={onReady} />
+        <WorkbenchHost components={PANEL_COMPONENTS} onReady={onReady} header={WorktreeHeader} />
       </div>
     </div>
   );

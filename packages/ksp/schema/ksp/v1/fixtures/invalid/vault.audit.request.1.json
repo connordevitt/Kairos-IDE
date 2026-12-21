@@ -1,0 +1,10 @@
+{
+  "type": "vault.audit",
+  "direction": "request",
+  "body": {},
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/project_id",
+    "keyword": "required"
+  }
+}

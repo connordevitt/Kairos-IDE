@@ -19,6 +19,8 @@
 // kairosd accepts a resolution on a live agent, and a live session never hides.
 import { formatStateAge } from "@kairos/domain/format-status";
 import type { AgentResolution, QueueAgent, QueueTask, TaskChanges } from "../api/tasks.js";
+import type { RunControl } from "../agent-run.js";
+import type { MenuItem } from "../queue/Menu.js";
 import { isLive } from "./model.js";
 
 export type ResolveAction = "done" | "archive" | "cancel-agent" | "complete-task" | "archive-task" | "cancel-task";
@@ -184,4 +186,42 @@ export async function runResolve(plan: ResolvePlan, task: QueueTask, agent: Queu
     if (!changed.ok) return { ok: false, step: "task", message: changed.message };
   }
   return { ok: true };
+}
+
+const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * KAI-296: `agentItems` lead the agent section (the queue row's Rename agent… and Edit scope…).
+ * The Supervise pane's menu and the queue's agent rows (right-click or ⋯) both build from this.
+ */
+export type ResolveMenuProps = { plans: ResolvePlan[]; roleItems: MenuItem[]; othersLive: number; control: RunControl | null; onRun: () => void; onRequest: (plan: ResolvePlan) => void; agentItems?: MenuItem[] };
+
+/** Pause or Play as menu rows, with the reason when it is off; none without a control. */
+export function runItems(control: RunControl | null, onRun: () => void): MenuItem[] {
+  if (control === null) return [];
+  return [
+    { label: control.label, disabled: control.busy || control.blocked !== null, onSelect: onRun },
+    ...(control.blocked === null ? [] : [{ kind: "note" as const, label: control.blocked }]),
+  ];
+}
+
+/** The pane's actions: Pause or Play, then what ends the agent or the task. */
+export function resolveItems(props: ResolveMenuProps): MenuItem[] {
+  const entry = (plan: ResolvePlan): MenuItem => ({ label: plan.label, ...(plan.danger ? { danger: true } : {}), onSelect: () => props.onRequest(plan) });
+  const agentPlans = props.plans.filter((plan) => plan.scope === "agent");
+  const taskPlans = props.plans.filter((plan) => plan.scope === "task");
+  // KAI-138: agent actions never touch the task; the task section says what it changes.
+  const run = runItems(props.control, props.onRun);
+  return [
+    ...run,
+    ...(run.length === 0 ? [] : [{ kind: "separator" as const }]),
+    { kind: "section", label: "This agent · task keeps going" },
+    ...(props.agentItems ?? []),
+    ...agentPlans.map(entry),
+    ...props.roleItems,
+    { kind: "separator" },
+    { kind: "section", label: "Whole task" },
+    ...(taskPlans.length > 0 ? taskPlans.map(entry)
+      : [{ kind: "note" as const, label: `${plural(props.othersLive, "other agent is", "other agents are")} still running. Task actions appear on the task's last running agent.` }]),
+  ];
 }

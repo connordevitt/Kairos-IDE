@@ -1,0 +1,44 @@
+{
+  "type": "launch.devices",
+  "direction": "response",
+  "body": {
+    "tailscale": {
+      "state": "running",
+      "note": null
+    },
+    "devices": [
+      {
+        "device_id": "local",
+        "name": "mac",
+        "dns_name": null,
+        "os": "macOS",
+        "online": true,
+        "self": true,
+        "last_seen": null,
+        "launchable": true,
+        "reason": null
+      },
+      {
+        "device_id": "nGateway1CNTRL",
+        "name": "Gateway MacBook Pro",
+        "dns_name": "gateway.example-tailnet.ts.net",
+        "os": "macOS",
+        "online": true,
+        "self": false,
+        "last_seen": null,
+        "launchable": false,
+        "reason": "Shared from another Tailscale account: Kairos launches only on your own devices",
+        "nodes": [
+          {
+            "node": "build-2",
+            "gateway": true,
+            "host": "192.0.2.2",
+            "launchable": true,
+            "reason": null
+          }
+        ]
+      }
+    ],
+    "observed_at": "2026-12-17T21:30:00.000Z"
+  }
+}

@@ -10,7 +10,7 @@ import {
   assignLayers, breakCycles, cleanEdges, components, isotonic, layoutTree, restartsFor, topologicalOrder, transitiveReduction, wrapLayers,
 } from "../dist/renderer/taskmap/tree-layout.js";
 import {
-  boardColumns, boardMove, byKey, gridGroups, lineage, mapTasks, openPrerequisites, treeGraph, TASK_MAP_VIEWS,
+  boardColumns, boardMove, byKey, deviceColumns, gridGroups, lineage, mapTasks, openPrerequisites, treeGraph, TASK_MAP_VIEWS,
 } from "../dist/renderer/taskmap/model.js";
 import { DependencyTree, firstZoom, fitZoom, TREE_SIZES } from "../dist/renderer/taskmap/DependencyTree.js";
 import { TaskMapPage } from "../dist/renderer/taskmap/TaskMapPage.js";
@@ -237,6 +237,49 @@ test("grid sections run In progress, QA, Backlog, then completed ones in All", (
   assert.deepEqual(mapTasks(open, closed, "open").length, 3);
 });
 
+// ----------------------------------------------------------------------- board by device (KAI-307)
+
+const NOW = Date.parse("2026-12-18T20:00:00Z");
+const A = (id, extra = {}) => ({ agent_id: id, task_id: "t", provider: "claude", provider_session_id: null, runtime: null, node: null, ...extra });
+const macTag = (online) => ({ host_id: "h-mini", label: "Mac mini", online, last_seen: "2026-12-18T19:00:00Z", state: "running", state_at: null, disabled_reason: null });
+const device = (extra) => ({ deviceId: "d", name: "x", dnsName: null, os: "macOS", online: true, self: false, lastSeen: null, launchable: true, reason: null, ...extra });
+const sshNode = (node, launchable = true) => ({ node, gateway: true, host: node, launchable, reason: null });
+const placedIn = (columns) => Object.fromEntries(columns.map((c) => [c.title, c.groups.flatMap((g) => g.tasks.map((t) => t.key))]));
+
+test("the device board puts a task under every device its open agents work on", () => {
+  const tasks = [
+    { ...T("K-1", "in-progress"), agents: [A("a1"), A("a2", { node: "build-2" })] },
+    { ...T("K-2", "qa"), agents: [A("a3", { node: "build-2", resolution: "completed" }), A("a4")] },
+    { ...T("K-3", "resolved"), agents: [A("a5", { node: "build-2", resolution: "completed" })] },
+    { ...T("K-4", "backlog"), agents: [A("a6", { host: macTag(true), node: undefined })] },
+    { ...T("K-5", "backlog"), agents: [] },
+  ];
+  const columns = deviceColumns(tasks, [], "Studio", "", NOW);
+  assert.deepEqual(columns.map((c) => [c.kind, c.title, c.note]), [["this-mac", "Studio", "This Mac"], ["mac", "Mac mini", "Another Mac"], ["node", "build-2", "Cluster node"], ["none", "No agent", "Not on any device"]]);
+  // K-2's finished node agent no longer counts; K-3 has only finished agents, so they still place it.
+  assert.deepEqual(placedIn(columns), { Studio: ["K-1", "K-2"], "Mac mini": ["K-4"], "build-2": ["K-1", "K-3"], "No agent": ["K-5"] });
+  const node = columns[2];
+  assert.deepEqual(node.groups.map((g) => g.status), ["in-progress", "resolved"]);
+  assert.deepEqual(node.agents.get("id-K-1").map((a) => a.agent_id), ["a2"], "the card stands for this device's agents only");
+  assert.deepEqual([columns[0].alsoOn.get("id-K-1"), node.alsoOn.get("id-K-1"), node.alsoOn.get("id-K-3")], [["build-2"], ["Studio"], undefined]);
+});
+
+test("the device board lists idle devices Kairos can use, says which Mac is offline, and filters cards, not columns", () => {
+  const known = [
+    device({ deviceId: "self", name: "studio", self: true, nodes: [sshNode("build-3"), sshNode("build-4", false)] }),
+    device({ deviceId: "d2", name: "mac-mini", hostId: "h-mini", online: true }),
+    device({ deviceId: "d3", name: "Old MacBook", hostId: "h-old", online: false, lastSeen: "2026-12-18T19:00:00Z" }),
+    device({ deviceId: "d4", name: "linux-tower", hostId: null }),
+  ];
+  const tasks = [{ ...T("K-1", "in-progress"), agents: [A("a1", { host: macTag(false) })] }];
+  const columns = deviceColumns(tasks, known, "This Mac", "", NOW);
+  assert.deepEqual(columns.map((c) => [c.title, c.count, c.offline]), [["This Mac", 0, false], ["Mac mini", 1, true], ["Old MacBook", 0, true], ["build-3", 0, false]], "no column for a computer outside the set or a node that cannot launch");
+  assert.equal(columns[0].note, "", "an unnamed Mac does not say This Mac twice");
+  assert.match(columns[1].note, /^Offline, last seen /, "the peer link outranks Tailscale");
+  const filtered = deviceColumns(tasks, known, "This Mac", "nothing like it", NOW);
+  assert.deepEqual(filtered.map((c) => c.count), [0, 0, 0, 0]);
+});
+
 // ----------------------------------------------------------------------- rendering
 
 // The same seeding as the compact queue's tests: list rows, then a task.get each.
@@ -268,6 +311,9 @@ test("the rail shows Tree, Board, and Grid under Focus and Completed, with the o
   const tabs = [...html.matchAll(/<button[^>]*role="tab" aria-selected="(true|false)"[^>]*title="([^"]*)"[^>]*>(?:<svg[\s\S]*?<\/svg>)? ?(Tree|Board|Grid)<\/button>/g)].map((m) => [m[3], m[1]]);
   assert.deepEqual(tabs, [["Tree", "false"], ["Board", "true"], ["Grid", "false"]]);
   assert.ok(html.indexOf("fq-map-views") > html.indexOf("Completed"), "the row sits after the Focus / Completed tabs");
+  // Devices is a version of the board: Board stays lit, and goes back to it rather than closing the page.
+  const devices = renderToStaticMarkup(createElement(QueueRail, { bridge, model, intents: noIntents, selectedAgentId: null, taskMapView: "devices", onTaskMapView: () => {} }));
+  assert.match(devices, /aria-selected="true" class="on" title="Kanban board: [^"]*"/);
   // Without the handler (the phone, older hosts) there is no row.
   assert.doesNotMatch(renderToStaticMarkup(createElement(QueueRail, { bridge, model, intents: noIntents, selectedAgentId: null })), /fq-map-views/);
 });
@@ -288,7 +334,11 @@ test("the page renders each view from the loaded list", async () => {
   assert.match(tree, /aria-label="Tasks without dependencies"/);
   assert.match(tree, /aria-expanded="false"[\s\S]*No dependencies/);
   assert.doesNotMatch(tree, /class="tm-node |tm-orient/);
-  for (const view of TASK_MAP_VIEWS) assert.match(render(view), new RegExp(`aria-selected="true" class="on" title="[^"]*"><svg[\\s\\S]*?</svg> ${{ tree: "Tree", board: "Board", grid: "Grid" }[view]}</button>`));
+  const devices = render("devices");
+  assert.match(devices, /Tasks by device/);
+  assert.deepEqual([...devices.matchAll(/class="tm-column-title" title="([^"]+)"/g)].map((m) => m[1]), ["This Mac", "No agent"]);
+  assert.match(devices, /K-2/);
+  for (const view of TASK_MAP_VIEWS) assert.match(render(view), new RegExp(`aria-selected="true" class="on" title="[^"]*"><svg[\\s\\S]*?</svg> ${{ tree: "Tree", board: "Board", grid: "Grid", devices: "Devices" }[view]}</button>`));
 });
 
 test("tasks without dependencies start collapsed below the graph, and show at once when there is no graph (KAI-238)", () => {
@@ -307,14 +357,14 @@ test("tasks without dependencies start collapsed below the graph, and show at on
   assert.equal([...none.matchAll(/class="tm-node /g)].length, 3);
 });
 
-test("the palette offers the three views when the host can open them", () => {
+test("the palette offers the four views when the host can open them", () => {
   const ran = [];
   const base = { togglePalette() {}, setMode() {}, newTask() {}, toggleRail() {}, closePanel() {}, resetLayout() {}, toggleInspector() {} };
   const commands = appCommands({ ...base, openTaskMap: (view) => ran.push(view) });
   const map = commands.filter((c) => c.id.startsWith("taskmap."));
-  assert.deepEqual(map.map((c) => c.title), ["Show dependency tree", "Show Kanban board", "Show task grid"]);
+  assert.deepEqual(map.map((c) => c.title), ["Show dependency tree", "Show Kanban board", "Show task grid", "Show tasks by device"]);
   for (const c of map) c.run({ hasProject: true });
-  assert.deepEqual(ran, ["tree", "board", "grid"]);
+  assert.deepEqual(ran, ["tree", "board", "grid", "devices"]);
   assert.equal(map[0].enabled({ modalOpen: false, paletteOpen: false, hasProject: false }), false, "needs a project");
   assert.equal(appCommands(base).some((c) => c.id.startsWith("taskmap.")), false);
 });

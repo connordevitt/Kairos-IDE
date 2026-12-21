@@ -1,7 +1,8 @@
 // KAI-193 L1 (M21 multi-host sync): `kairos sync status|catalog|add|remove` over the Sync group
 // (sync.schema.json). status and catalog are queries; add and remove are Mutations with receipts,
-// so a lost answer is retried with the same command_id. `sync add` clones repositories only when
-// --repo is given (L2's installer); without it, it keeps the project's data on this Mac.
+// so a lost answer is retried with the same command_id. `sync add` clones a repository, or uses the
+// clone already at <path>, only when --repo is given (the installer, M21 section 9); without it, it
+// keeps the project's data on this Mac.
 import { UsageError } from "./args.js";
 import { EXIT, type ExitCode } from "./errors.js";
 import { type Io, printResult } from "./render.js";
@@ -15,7 +16,8 @@ export const SYNC_USAGE = `  kairos sync status [--host <host_id>] [--json]
   kairos sync catalog [--project <project_id>] [--json]
                                             every project, and per ${THIS_HOST}: data kept, repositories cloned
   kairos sync add <project_id> [--repo <origin_url>=<path>]...
-                                            keep a project's data on this ${THIS_HOST} (clone with --repo)
+                                            keep a project's data on this ${THIS_HOST} ; --repo clones a
+                                            repository into <path>, or uses its clone already there
   kairos sync remove <project_id>           stop syncing a project here; drops this ${THIS_HOST}'s copy, never clones`;
 
 type Peer = {
@@ -84,7 +86,7 @@ function catalogLines(b: Record<string, unknown>): string[] {
 }
 
 export async function syncCommand(verb: string | undefined, argv: string[], io: Io, deps: WorkspaceDeps): Promise<ExitCode> {
-  const args = deps.parse(argv, { value: [...deps.mutationFlags, "host", "project", "repo"], boolean: [] });
+  const args = deps.parse(argv, { value: [...deps.mutationFlags, "host", "project"], boolean: [], repeat: ["repo"] });
   if (args.rest.length) throw new UsageError("sync does not take a child command after --");
   const endpoint = deps.endpointOf(args);
   const [first, ...more] = args.positionals;
@@ -112,7 +114,14 @@ export async function syncCommand(verb: string | undefined, argv: string[], io: 
         if (at <= 0 || at === spec.length - 1) throw new UsageError("--repo takes <origin_url>=<path>");
         return { origin_url: spec.slice(0, at), path: spec.slice(at + 1) };
       });
-      return printResult(io, await runMutation("sync.project.add", { project_id: first, ...(repos.length > 0 ? { choices: repos } : {}) }, deps.runOptions(args, endpoint)), args.has("json"), (b) => syncLines("sync.project.add", b));
+      const body = { project_id: first, ...(repos.length > 0 ? { choices: repos } : {}) };
+      const options = deps.runOptions(args, endpoint);
+      let result = await runMutation("sync.project.add", body, options);
+      // A clone can take minutes: while kairosd says it is still running, keep asking with the same command_id.
+      while (!args.has("retries") && result.status === "pending" && result.response?.ok === false && result.response.error.code === "E_IN_PROGRESS") {
+        result = await runMutation("sync.project.add", body, { ...options, commandId: result.command_id });
+      }
+      return printResult(io, result, args.has("json"), (b) => syncLines("sync.project.add", b));
     }
     case "remove": {
       if (first === undefined || more.length > 0) throw new UsageError(`sync remove takes one project_id\n${SYNC_USAGE}`);

@@ -232,7 +232,7 @@
 .m-native-banner.bad { color: var(--bad); }
 .m-native-banner button { min-height: 32px; }
 
-/* Settings (KAI-111): the gear at the top right of every screen. */
+/* Settings (KAI-111): the gear at the top right of the Tasks tab. */
 .m-top { align-items: center; }
 .m-top-gear {
   border: 0; background: none; color: var(--fg-dim); padding: 0; margin: -6px -8px -6px 0;
@@ -281,10 +281,20 @@
    The screen fits the body exactly: the terminal takes the rest of the height and
    scrolls itself, so the page never scrolls under it. Expanded hides the task info. */
 .m-agent-screen { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; padding: 8px 10px 10px; overflow: hidden; }
-.m-agent-screen > .m-back { align-self: flex-start; }
 .m-agent-head h2 { margin: 0; font-size: 18px; }
 .m-agent-head p { margin: 2px 0; }
 .m-agent-screen.expanded .m-agent-head, .m-agent-screen.expanded .m-att { display: none; }
+/* KAI-158: the first line: back, task name and agent name (each shortened to fit), and the up arrow
+   that folds the task info into the strip. */
+.m-agent-line { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.m-agent-line .m-back { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; margin-left: -10px; padding: 0; }
+.m-agent-line h2 { flex: 1; min-width: 0; margin: 0; display: flex; align-items: baseline; font-size: 17px; white-space: pre; }
+.m-line-task, .m-line-agent { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.m-line-agent { min-width: 64px; color: var(--fg-dim); font-size: 14px; font-weight: 400; }
+.m-fold {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; min-height: 0; margin: 0 0 0 8px; padding: 0;
+  border: 1px solid var(--border); border-radius: 50%; background: var(--bg-alt); color: var(--fg); touch-action: pan-x;
+}
 .m-agent-strip {
   display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 10px; text-align: left;
   border: 1px solid var(--border); border-radius: 8px; background: var(--bg-alt); color: var(--fg);
@@ -329,6 +339,16 @@
 /* Box drawing and tables stay one line, as drawn at the Mac's width, and scroll sideways (KAI-157). */
 .terminal-reflow .rl.art { white-space: pre; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; }
 .terminal-reflow .rl.art::-webkit-scrollbar { display: none; }
+/* KAI-158: an agent that fills its screen keeps its input at the bottom, so a short screen sits there too. */
+.terminal-reflow.docked { display: flex; flex-direction: column; }
+.terminal-reflow.docked[hidden] { display: none; }
+.terminal-reflow.docked > * { flex: none; }
+.terminal-reflow.docked > :first-child { margin-top: auto; }
+.terminal-reflow .rl-earlier {
+  align-self: center; min-height: 36px; margin-bottom: 6px; padding: 6px 14px; border: 1px solid var(--m-term-dim); border-radius: 18px;
+  background: transparent; color: var(--m-term-fg); font: 13px -apple-system, system-ui, sans-serif; touch-action: manipulation;
+}
+.terminal-reflow .rl-earlier:disabled { color: var(--m-term-dim); opacity: 1; }
 .terminal-grid-note { margin: 0; padding: 3px 8px; font-size: 12px; color: #8b8d96; background: #1e1f24; border-top: 1px solid #2a2c33; }
 .m-access-note { color: var(--fg-dim); font-size: 13px; margin: 0; }
 .m-operate { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
@@ -337,7 +357,22 @@
    (AgentScreen sets font-size on the form). The field keeps a 16 px font so iOS does not zoom,
    scaled down to that size (promptInputScale). */
 .m-terminal { display: flex; flex-direction: column; }
-.m-terminal > .terminal-wrap { flex: 1; min-height: 0; height: auto; }
+.m-terminal > .terminal-wrap, .m-terminal > .agent-surface > .terminal-wrap { flex: 1; min-height: 0; height: auto; }
+/* KAI-158: the Chat view on the phone. No hover there, so Copy always shows; the field is at least
+   16 px, or iOS zooms the page into it; and what is tapped is finger-sized. */
+.m-terminal .chat-log { padding: 16px max(14px, env(safe-area-inset-right)) 10px max(14px, env(safe-area-inset-left)); -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.m-terminal .chat-column { gap: 16px; }
+.m-terminal .chat-user { max-width: 86%; }
+.m-terminal .chat { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+.m-terminal .chat-agent-tools { opacity: 1; }
+.m-terminal .chat-copy { min-height: 32px; font-size: 13px; }
+.m-terminal .chat-dock { padding: 6px max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left)); }
+.m-terminal .chat-composer { padding: 5px 5px 5px 14px; align-items: center; }
+.m-terminal .chat-composer textarea { min-height: 0; font-size: max(16px, var(--chat-size)); -webkit-appearance: none; appearance: none; }
+.m-terminal .chat-send { width: 38px; height: 38px; min-height: 0; touch-action: manipulation; }
+.m-terminal .chat-ask-options { flex-direction: column; }
+.m-terminal .chat-ask-options button { min-height: 44px; padding: 8px 12px; font-size: 15px; text-align: left; }
+.m-agent-nav .agent-view-switch button { min-height: 34px; padding: 4px 12px; font-size: 14px; }
 /* KAI-176: TerminalView lays the prompt line over the agent's own input row (.rl-input, kept
    at the prompt's height and hidden under it) and moves it as the text scrolls; with no input
    row it sits at the bottom, and the text and grid end above it. */
@@ -537,6 +572,8 @@
 /* KAI-186: the Agent tab's pinch-out session grid and the read-only Orchestrator. The screens keep
    the browser from zooming the page so a two-finger pinch reaches the app (SessionGrid usePinch). */
 .m-agent-screen, .m-grid-screen, .m-orch { touch-action: pan-x pan-y; }
+/* KAI-158: an up or down swipe here folds or shows the task info, so the browser must not take it. */
+.m-agent-line, .m-agent-nav, .m-agent-screen > .m-agent-head, .m-agent-strip { touch-action: pan-x; }
 .m-agent-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .m-grid-open { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--accent); font-size: 15px; }
 .m-grid-bar { display: flex; align-items: center; gap: 8px; }
@@ -563,7 +600,8 @@
 /* A live terminal drawn at a phone's width, then shrunk into the tile (a miniature, not a reflow). */
 .m-terminal.m-grid-term { position: absolute; inset: 0; margin: 0; min-height: 0; border: 0; pointer-events: none; }
 .m-grid-scaled { position: absolute; top: 0; left: 0; width: 182%; height: 182%; transform: scale(0.55); transform-origin: 0 0; }
-.m-grid-scaled .terminal-wrap { height: 100%; }
+.m-grid-scaled .terminal-wrap, .m-grid-scaled > .agent-surface { height: 100%; }
+.m-grid-scaled .chat-agent-tools { display: none; }
 .m-grid-hint { text-align: center; margin: 0; font-size: 12px; }
 .m-orch { --m-tile-accent: #bf5af2; }
 .m-orch .m-agent-head h2 { color: var(--m-tile-accent); }
@@ -580,3 +618,42 @@
 .m-host-badge { display: inline-block; margin-left: 6px; padding: 1px 6px; border: 1px solid var(--accent); border-radius: 999px; color: var(--accent); font-size: 11px; white-space: nowrap; }
 .m-host-badge.offline { border-color: currentColor; color: inherit; opacity: 0.7; }
 .m-host-note { margin: 8px 0; padding: 8px 10px; border-radius: 8px; border: 1px solid currentColor; opacity: 0.8; font-size: 13px; }
+
+/* KAI-161: full tabbed Settings parity inside MobileShell. Reuses desktop SettingsPage cards and tabs
+   in a phone-friendly flow without covering MobileShell's header or bottom tab bar. */
+.settings-page.m-settings-page {
+  position: static; inset: auto; z-index: auto;
+  padding: 0; gap: 10px; background: transparent;
+}
+.m-settings-tabs {
+  position: sticky; top: 0; z-index: 4;
+  overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+  gap: 2px; padding: 4px;
+}
+.m-settings-tabs::-webkit-scrollbar { display: none; }
+.m-settings-tabs button {
+  flex: 1 0 64px; min-height: 44px; padding: 6px 4px; font-size: 10.5px;
+}
+.m-settings-status { text-align: left; padding: 0 4px; }
+.m-settings-access { padding: 0 4px; font-size: 13px; }
+.m-settings-column { max-width: none; width: 100%; padding: 0; gap: 12px; }
+.m-settings-page .settings-card { padding: 14px 12px; }
+.m-settings-page .settings-row { flex-direction: column; align-items: stretch; gap: 6px; }
+.m-settings-page .settings-row-control { justify-content: flex-start; flex-wrap: wrap; }
+.m-settings-page .settings-row-control select { max-width: none; width: 100%; min-height: 40px; font-size: 16px; }
+.m-settings-page select, .m-settings-page input[type="text"], .m-settings-page input[type="number"], .m-settings-page input[type="time"] {
+  min-height: 40px; font-size: 16px;
+}
+.m-settings-page .settings-toggle label { min-height: 36px; font-size: 14px; }
+.m-settings-page .settings-segmented { max-width: none; width: 100%; }
+.m-settings-page .fq-segmented button { min-height: 36px; }
+.m-settings-page .fq-segmented[aria-label="Chat text size"] button { flex: 1 1 0; padding: 0; }
+.m-settings-page .bg-grid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); }
+.m-settings-page .appearance-terminal-grid { grid-template-columns: 1fr; }
+.m-settings-page .general-notify-grid { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.m-settings-page .general-notify-fields { grid-template-columns: 1fr; }
+.m-settings-page .reports-kind-controls, .m-settings-page .reports-run-controls { flex-direction: column; align-items: stretch; }
+.m-settings-page .settings-core-pickers select { flex: 1 1 100%; max-width: none; }
+.m-settings-page .settings-provider-order { max-width: none; }
+.m-settings-page .settings-row-control input[type="range"] { flex: 1; width: auto; }
+.m-settings-analytics .analytics-page { position: static; inset: auto; z-index: auto; padding: 0; }

@@ -3,6 +3,7 @@
 //   project.github_check  Query     { directory, repository, create } -> account, check, error
 //   project.setup         Mutation  { command_id, draft } -> { project_id, project_dir, repository_id?, receipt }
 //   project.choose_path   Query     { kind, prompt } -> { paths }, desktop only (registry roles)
+//   project.repositories  Query     { project_id } -> { project_id, repositories, folder }: where new agents can work (KAI-327)
 //   project.validate      Query     { draft, scope: folder | all } -> { ok: true }, else Focus Queue's refusal
 // project.setup follows the files API's order (files-api/service.ts `mutation`): replay first, then
 // the effect (folder, GitHub repository, documents, development.json), then one receipted storage
@@ -10,12 +11,13 @@
 import { isAbsolute } from "node:path";
 import { execFile } from "node:child_process";
 import { realpath } from "node:fs/promises";
-import { isId } from "@kairos/domain";
+import { isAbsolutePath, isId } from "@kairos/domain";
 import { Git, GitError, gitChildEnvironment } from "@kairos/git";
 import { kspError } from "@kairos/ksp/ksp";
 import { failWith, KspFailure } from "../ksp/handlers.js";
 import type { StorageCodeMap } from "../ksp/identity.js";
 import { receipted, type ReceiptedStorage } from "../ksp/receipted.js";
+import { projectFolder, realRepositories, type ProjectRepositories } from "../launch/project-workspace.js";
 import type { DevelopmentStore } from "./development-stand-in.js";
 import { DRAFT_DEFAULTS, projectDirectory, ProjectSetupError, ProjectSetupService, type ExistingProject, type ProjectSetupDraft } from "./service.js";
 
@@ -24,6 +26,8 @@ export interface ProjectSetupKsp {
   githubCheck(body: Record<string, unknown>): Promise<object>;
   setup(body: Record<string, unknown>, role: string): Promise<object>;
   choosePath(body: Record<string, unknown>): Promise<object>;
+  /** KAI-327: the checkouts and the folder launch/project-workspace.ts would choose from; reads only. */
+  repositories(body: Record<string, unknown>): Promise<object>;
   /** Focus Queue's wizard checks: `folder` is validateWorkingFolder (step 1), `all` is validate (before Review). */
   validate(body: Record<string, unknown>): Promise<object>;
 }
@@ -87,6 +91,32 @@ export const osascriptChooser: ChooseRunner = (script, args) => new Promise((res
     reject(new Error(String(stderr).trim() || error.message));
   });
 });
+
+/**
+ * Windows: the standard folder or file dialog, from PowerShell. The prompt arrives in an environment
+ * variable, never in the script text. Paths come back one per line; exit 2 means cancelled.
+ */
+export function windowsChooser(kind: "folder" | "documents", prompt: string): Promise<string | null> {
+  const dialog = kind === "folder"
+    ? "$d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = $env:KAIROS_CHOOSE_PROMPT; " +
+      "if ($d.ShowDialog($owner) -eq 'OK') { [Console]::Out.Write($d.SelectedPath) } else { exit 2 }"
+    : "$d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = $env:KAIROS_CHOOSE_PROMPT; $d.Multiselect = $true; " +
+      "$d.Filter = 'Documents (*.md;*.markdown;*.txt;*.pdf)|*.md;*.markdown;*.txt;*.pdf'; " +
+      "if ($d.ShowDialog($owner) -eq 'OK') { [Console]::Out.Write(($d.FileNames -join \"`n\")) } else { exit 2 }";
+  // A topmost owner keeps the dialog in front of the Kairos window, not behind it.
+  const script = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; " +
+    "$owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false; Opacity = 0; " +
+    "StartPosition = 'CenterScreen'; Width = 1; Height = 1 }; $owner.Show(); $owner.Activate(); " + dialog;
+  return new Promise((resolve, reject) => {
+    execFile("powershell.exe", ["-NoProfile", "-STA", "-NonInteractive", "-Command", script],
+      { timeout: 600_000, encoding: "utf8", windowsHide: true, env: { ...process.env, KAIROS_CHOOSE_PROMPT: prompt } },
+      (error, stdout, stderr) => {
+        if (error === null) { resolve(stdout); return; }
+        if ((error as { code?: unknown }).code === 2) { resolve(null); return; }
+        reject(new Error(String(stderr).trim() || error.message));
+      });
+  });
+}
 
 /** Focus Queue's NSOpenPanel choices as AppleScript: one folder, or several documents. */
 export const CHOOSE_SCRIPTS = {
@@ -154,13 +184,23 @@ export function createProjectSetupKsp(options: ProjectSetupKspOptions): ProjectS
     const head = await new Promise<string>((resolve) => {
       execFile(options.gitPath, ["symbolic-ref", "--quiet", "HEAD"], { cwd: info.toplevel, env: gitChildEnvironment(options.env, {}, null), timeout: 5_000, encoding: "utf8" }, (error, stdout) => resolve(error === null ? stdout.trim() : ""));
     });
-    return { machine_id: options.machineId, common_dir: await realpath(info.commonDir), primary_path: await realpath(info.toplevel), integration_ref: /^refs\/heads\/[^\s]+$/.test(head) ? head : "refs/heads/main" };
+    return { machine_id: options.machineId, common_dir: await realpath(info.commonDir), primary_path: await realpath(info.toplevel), integration_ref: /^refs\/heads\/[^\s]+$/.test(head) ? head : "refs/heads/main", origin_url: await git.originKey(info.toplevel) };
   }
 
   return {
     async discover(body) {
       const path = str(body, "path", 4096);
       try { return await service.discover(path); } catch (error) { return refusal(error); }
+    },
+
+    async repositories(body) {
+      const project = await storage.query<ProjectRepositories | null>("project.repositories", { project_id: body["project_id"] });
+      if (project === null) return failWith(kspError("E_NOT_FOUND", "no project with that project_id"));
+      return {
+        project_id: project.project_id,
+        repositories: realRepositories(project.repositories).map((r) => ({ repository_id: r.repository_id, path: r.primary_path })),
+        folder: projectFolder(options.support, project),
+      };
     },
 
     async githubCheck(body) {
@@ -198,7 +238,7 @@ export function createProjectSetupKsp(options: ProjectSetupKspOptions): ProjectS
                 });
               }
               const repository = prepared.repository_path === "" ? null : await repositoryFacts(prepared.repository_path);
-              return { project_id: current.project_id, name: current.name.trim(), task_prefix: current.task_prefix.trim().toUpperCase(), repository };
+              return { project_id: current.project_id, name: current.name.trim(), task_prefix: current.task_prefix.trim().toUpperCase(), repository, folder: repository === null ? await realpath(prepared.workspace_path) : null };
             } catch (error) { return refusal(error, current); }
           },
         }).catch((error: unknown) => {
@@ -234,10 +274,13 @@ export function createProjectSetupKsp(options: ProjectSetupKspOptions): ProjectS
       if (kind !== "folder" && kind !== "documents") return invalid("kind must be folder or documents", { field: "kind" });
       const prompt = str(body, "prompt", 200);
       if (prompt.startsWith("-")) return invalid("prompt must not start with -", { field: "prompt" });
-      if ((options.platform ?? process.platform) !== "darwin") return invalid("Choosing from a dialog needs macOS. Type the path instead.");
-      const out = await (options.chooser ?? osascriptChooser)([...CHOOSE_SCRIPTS[kind]], [prompt]);
+      const platform = options.platform ?? process.platform;
+      if (platform !== "darwin" && platform !== "win32") return invalid("Choosing from a dialog needs macOS. Type the path instead.");
+      const out = platform === "win32" && options.chooser === undefined
+        ? await windowsChooser(kind, prompt)
+        : await (options.chooser ?? osascriptChooser)([...CHOOSE_SCRIPTS[kind]], [prompt]);
       if (out === null) return { paths: [] };
-      const paths = out.split("\n").map((p) => p.trim()).filter((p) => p.startsWith("/"))
+      const paths = out.split("\n").map((p) => p.trim()).filter((p) => (platform === "win32" ? isAbsolutePath(p) : p.startsWith("/")))
         // A folder's POSIX path ends with "/"; Focus Queue's url.path has none.
         .map((p) => (p.length > 1 && p.endsWith("/") ? p.slice(0, -1) : p));
       return { paths: kind === "folder" ? paths.slice(0, 1) : paths };

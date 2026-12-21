@@ -1,0 +1,64 @@
+{
+  "status": {
+    "claude": [
+      "command -v claude >/dev/null 2>&1 || exit 127; ",
+      "command claude auth status"
+    ],
+    "codex": [
+      "command -v codex >/dev/null 2>&1 || exit 127; ",
+      "command codex login status"
+    ],
+    "kimi": [
+      "command -v kimi >/dev/null 2>&1 || exit 127; ",
+      "command kimi provider list"
+    ],
+    "copilot": [
+      "command -v copilot >/dev/null 2>&1 || exit 127; ",
+      "command copilot --no-auto-update --version >/dev/null 2>&1 || exit 1; ",
+      "auth=none; for v in \"${COPILOT_GITHUB_TOKEN:-}\" \"${GH_TOKEN:-}\" \"${GITHUB_TOKEN:-}\"; do case \"$v\" in ''|ghp_*) ;; *) auth=token ;; esac; done; ",
+      "if [ \"$auth\" = none ]; then c=\"${COPILOT_HOME:-$HOME/.copilot}/config.json\"; ",
+      "if { [ -f \"$c\" ] && /usr/bin/tr -d ' \\t\\r\\n' < \"$c\" 2>/dev/null | /usr/bin/grep -q '\"loggedInUsers\":\\[{'; } || command security find-generic-password -s copilot-cli >/dev/null 2>&1; then auth=login; ",
+      "elif command -v gh >/dev/null 2>&1 && command gh auth token >/dev/null 2>&1; then auth=gh; fi; fi; ",
+      "printf 'kairos-copilot-auth=%s\\n' \"$auth\""
+    ],
+    "gemini": [
+      "command -v gemini >/dev/null 2>&1 || exit 127; ",
+      "command gemini --version >/dev/null 2>&1 || exit 1; ",
+      "g=\"${GEMINI_CLI_HOME:-$HOME}/.gemini\"; auth=none; ",
+      "if command security find-generic-password -s gemini-cli-api-key >/dev/null 2>&1; then auth=key; ",
+      "elif [ -f \"$g/.env\" ]; then auth=envfile; ",
+      "elif [ -f \"$g/oauth_creds.json\" ] || command security find-generic-password -s gemini-cli-oauth >/dev/null 2>&1; then auth=login; ",
+      "elif [ -f \"$g/gemini-credentials.json\" ]; then auth=stored; ",
+      "elif [ \"${GOOGLE_GENAI_USE_VERTEXAI:-}\" = true ] || [ -n \"${GEMINI_API_KEY:-}\" ] || [ -n \"${GOOGLE_API_KEY:-}\" ]; then auth=shell; fi; ",
+      "printf 'kairos-gemini-auth=%s\\n' \"$auth\""
+    ],
+    "antigravity": [
+      "command -v agy >/dev/null 2>&1 || exit 127; ",
+      "out=$(command env -u GEMINI_API_KEY -u AGY_ADC_AUTH agy login --status 2>&1 </dev/null); rc=$?; ",
+      "if [ \"$rc\" -eq 0 ]; then if /usr/bin/grep -qi 'onboardingcomplete\": *true' \"$HOME/.gemini/antigravity-cli/cache/onboarding.json\" 2>/dev/null; then auth=login; else auth=setup; fi; else case \"$out\" in *'not signed in'*) auth=none ;; *) printf '%s\\n' \"$out\" >&2; exit 1 ;; esac; fi; ",
+      "printf 'kairos-antigravity-auth=%s\\n' \"$auth\""
+    ],
+    "github": [
+      "command -v gh >/dev/null 2>&1 || exit 127; ",
+      "command gh --version >/dev/null 2>&1 || exit 1; ",
+      "out=$(command env -u GH_TOKEN -u GITHUB_TOKEN GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1 gh api user --hostname github.com --silent 2>&1 </dev/null); rc=$?; ",
+      "case \"$rc $out\" in '0 '*) auth=login ;; '4 '*) auth=none ;; *'HTTP 401'*) auth=expired ;; *) auth=offline ;; esac; ",
+      "printf 'kairos-github-auth=%s\\n' \"$auth\""
+    ]
+  },
+  "login": {
+    "antigravity": [
+      "agy_run() { command env -u GEMINI_API_KEY -u AGY_ADC_AUTH agy \"$@\"; }; ",
+      "agy_ready() { /usr/bin/grep -qi 'onboardingcomplete\": *true' \"$HOME/.gemini/antigravity-cli/cache/onboarding.json\" 2>/dev/null; }; ",
+      "rc=0; if ! agy_run login --status >/dev/null 2>&1; then ",
+      "printf '%s\\n' '@INTRO@'; ",
+      "agy_run @LOGIN@; rc=$?; fi; ",
+      "if [ \"$rc\" -eq 0 ] && ! agy_ready; then ",
+      "printf '\\n%s\\n' 'Signed in. Antigravity opens once more for its first-run setup: a color scheme, then its terms and data use. The box that lets Google use your interactions starts ticked; untick it if you do not want that. Choose Done, then type /quit. Press Return to continue.'; read _; ",
+      "d=$(/usr/bin/mktemp -d) && d=$(cd \"$d\" && pwd -P) && (cd \"$d\" && agy_run --settings \"{\\\"trustedWorkspaces\\\":[\\\"$d\\\"]}\"); rmdir \"$d\" 2>/dev/null; ",
+      "agy_ready || { printf '\\n%s\\n' 'The first-run setup is not finished, so agents cannot start yet. @RETRY@ Press Return to close.'; read _; exit 1; }; fi; ",
+      "if [ \"$rc\" -eq 0 ]; then printf '\\n%s\\n' '@DONE@'; ",
+      "else printf '\\n%s\\n' \"Sign-in to Antigravity did not finish (exit $rc).\"; @REPORT@printf 'Press Return to close.'; read _; fi; exit $rc"
+    ]
+  }
+}

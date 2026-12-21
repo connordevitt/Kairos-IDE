@@ -108,13 +108,13 @@ impl PtyShared {
 
     #[cfg_attr(windows, allow(dead_code))]
     pub fn eof(&self) -> bool {
-        self.eof.lock().map(|e| *e).unwrap_or(true)
+        self.eof.lock().map_or(true, |e| *e)
     }
 
     /// Reads were never held, by F2 or by the in-flight cap: rule 4 "never paused".
     /// The cap counts too, because it stops reads exactly as a pause does.
     pub fn never_held(&self) -> bool {
-        self.pause.lock().map(|p| p.total.is_zero() && p.since.is_none()).unwrap_or(false)
+        self.pause.lock().is_ok_and(|p| p.total.is_zero() && p.since.is_none())
     }
 }
 

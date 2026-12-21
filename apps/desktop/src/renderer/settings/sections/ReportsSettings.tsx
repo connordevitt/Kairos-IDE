@@ -20,21 +20,22 @@ import {
 const CADENCES = [{ value: "daily", label: "Every day" }, { value: "weekly", label: "Every week" }] as const;
 
 export function ReportsSettings(props: { ctx: SettingsContext }) {
-  const { bridge, model: loads } = props.ctx;
+  const { bridge, model: loads, canWrite } = props.ctx;
   // One model per bridge for the app's life, so a run's outcome survives leaving Settings.
   const model = reportsModelFor(bridge);
   useEffect(() => model.attach(loads), [model, loads]);
   const state = useSyncExternalStore(model.subscribe, model.getSnapshot, model.getSnapshot);
+  const readOnly = canWrite === false;
   return (
     <>
-      <ScheduledReports model={model} state={state} />
-      <RunReport model={model} state={state} />
+      <ScheduledReports model={model} state={state} readOnly={readOnly} />
+      <RunReport model={model} state={state} readOnly={readOnly} />
     </>
   );
 }
 
-function ScheduledReports(props: { model: ReportsModel; state: ReportsState }) {
-  const { model, state } = props;
+function ScheduledReports(props: { model: ReportsModel; state: ReportsState; readOnly: boolean }) {
+  const { model, state, readOnly } = props;
   return (
     <SettingsSection
       title="Scheduled reports"
@@ -42,20 +43,20 @@ function ScheduledReports(props: { model: ReportsModel; state: ReportsState }) {
     >
       {state.schedulesError !== null ? <SettingCaption tone="warning">Schedules did not load: {state.schedulesError}</SettingCaption> : null}
       {REPORT_KINDS.map((kind) => (
-        <KindSchedule key={kind} kind={kind} model={model} schedules={state.schedules} saving={state.saving.includes(kind)} error={state.scheduleErrors[kind] ?? null} />
+        <KindSchedule key={kind} kind={kind} model={model} schedules={state.schedules} saving={state.saving.includes(kind)} readOnly={readOnly} error={state.scheduleErrors[kind] ?? null} />
       ))}
     </SettingsSection>
   );
 }
 
-function KindSchedule(props: { kind: ReportKind; model: ReportsModel; schedules: ReportSchedule[] | null; saving: boolean; error: string | null }) {
-  const { kind, model, saving } = props;
+function KindSchedule(props: { kind: ReportKind; model: ReportsModel; schedules: ReportSchedule[] | null; saving: boolean; readOnly: boolean; error: string | null }) {
+  const { kind, model, saving, readOnly } = props;
   const info = REPORT_KIND_INFO[kind];
   const { primary, others } = primarySchedule(props.schedules ?? [], kind);
   const enabled = primary?.enabled === true;
   const cadence: Cadence = primary?.cadence ?? "daily";
   const loading = props.schedules === null;
-  const locked = loading || saving || !enabled || primary === null;
+  const locked = readOnly || loading || saving || !enabled || primary === null;
   return (
     <div className="reports-kind" aria-label={info.title}>
       <div className="reports-kind-head">
@@ -66,7 +67,7 @@ function KindSchedule(props: { kind: ReportKind; model: ReportsModel; schedules:
         label={cadence === "weekly" ? "Run a report every week" : "Run a report every day"}
         ariaLabel={`${info.title}: run on a schedule`}
         checked={enabled}
-        disabled={loading || saving}
+        disabled={readOnly || loading || saving}
         onChange={(next) => void model.setEnabled(kind, primary, next, cadence)}
       />
       <div className="reports-kind-controls">
@@ -95,7 +96,7 @@ function KindSchedule(props: { kind: ReportKind; model: ReportsModel; schedules:
           {others.map((s) => (
             <div key={s.id} className="reports-other-schedule">
               <SettingCaption>{scheduleSummary(s)}</SettingCaption>
-              <button type="button" className="reports-link" disabled={saving} onClick={() => void model.removeSchedule(kind, s.id)}>Remove</button>
+              <button type="button" className="reports-link" disabled={readOnly || saving} onClick={() => void model.removeSchedule(kind, s.id)}>Remove</button>
             </div>
           ))}
         </div>
@@ -120,13 +121,13 @@ function TimeField(props: { minute: number; disabled: boolean; ariaLabel: string
   );
 }
 
-function RunReport(props: { model: ReportsModel; state: ReportsState }) {
-  const { model, state } = props;
+function RunReport(props: { model: ReportsModel; state: ReportsState; readOnly: boolean }) {
+  const { model, state, readOnly } = props;
   const [kind, setKind] = useState<ReportKind>("user");
   const [period, setPeriod] = useState<RunPeriod>("today");
   const [xTokens, setXTokens] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
-  const busy = state.active !== null || state.starting;
+  const busy = readOnly || state.active !== null || state.starting;
   const start = () => {
     const params = runParams(kind, xTokens);
     if ("problem" in params) { setProblem(params.problem); return; }

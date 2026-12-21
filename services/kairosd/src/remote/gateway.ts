@@ -17,8 +17,8 @@
 // an opaque origin and never shares the PWA's or the app's origin.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Socket } from "node:net";
-import { readFile, realpath } from "node:fs/promises";
-import { extname, join, sep } from "node:path";
+import { chmod, readFile, realpath, rm, stat } from "node:fs/promises";
+import { dirname, extname, join, sep } from "node:path";
 import { duplexPair, type Duplex } from "node:stream";
 import { FRAME_HEADER, SENT_LIMITS } from "@kairos/ksp/ksp";
 import type { RemoteGrant } from "../ksp/handlers.js";
@@ -88,6 +88,12 @@ export type GatewayOptions = {
   canvasFrame?: (token: string) => Promise<CanvasFrameAnswer>;
   /** KAI-193: the peer service, when this kairosd has one (null or absent: no peer surface). */
   peer?: () => PeerGatewayHooks | null;
+  /**
+   * KAI-191 (M21 section 6.2): this gateway listens on a private socket that SSH carries, not behind
+   * Tailscale Serve. It answers only the peer surface (.well-known, /api/peer/* and a peer's /ksp),
+   * at this origin. File permissions replace the Tailscale filters; the host keys still decide.
+   */
+  peerOnly?: { origin: () => string | null };
 };
 
 const CSP = "default-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'";
@@ -216,6 +222,22 @@ export class RemoteGateway {
     return this.#port;
   }
 
+  /** KAI-191: listens on a Unix socket only this account can open. The folder must be private already. */
+  async listenPrivately(path: string): Promise<void> {
+    if (this.#options.peerOnly === undefined) throw new Error("only a peer-only gateway may listen on a private socket");
+    if (((await stat(dirname(path))).mode & 0o077) !== 0) throw new Error("the folder of the private socket must be mode 0700");
+    await rm(path, { force: true });
+    await new Promise<void>((resolve, reject) => {
+      this.#server.once("error", reject);
+      this.#server.listen(path, () => {
+        this.#server.off("error", reject);
+        resolve();
+      });
+    });
+    await chmod(path, 0o600);
+    this.#options.trace("remote.peer_socket.listening", {});
+  }
+
   /** Disable: every WebSocket closes with 1001, then the listener closes. */
   async close(): Promise<void> {
     for (const s of [...this.#sockets]) {
@@ -233,6 +255,7 @@ export class RemoteGateway {
 
   /** The origin a device signs (strategy section 6.4); null while unpublished. */
   origin(): string | null {
+    if (this.#options.peerOnly !== undefined) return this.#options.peerOnly.origin();
     const p = this.#options.publication();
     return p === null ? null : `https://${p.dnsName}:${p.httpsPort}`;
   }
@@ -266,6 +289,7 @@ export class RemoteGateway {
    * loopback (we bind 127.0.0.1), so X-Forwarded-Host from Serve is trusted for the host check.
    */
   #filter(req: IncomingMessage, write: boolean): { status: number; title: string; text: string } | null {
+    if (this.#options.peerOnly !== undefined) return this.#peerOnlyFilter(req, write);
     const p = this.#options.publication();
     if (p === null) return { status: 503, title: "Remote access is starting", text: "Kairos is not reachable on your tailnet yet. Try again in a moment." };
     const expected = `${p.dnsName}:${p.httpsPort}`;
@@ -281,6 +305,16 @@ export class RemoteGateway {
     }
     const origin = req.headers.origin;
     if (write && origin !== `https://${expected}` && !isAppOrigin(origin)) return { status: 403, title: "Cross-site request refused", text: "Kairos accepts changes only from its own page." };
+    return null;
+  }
+
+  /** KAI-191: a private socket serves another Kairos, never a browser or a phone. */
+  #peerOnlyFilter(req: IncomingMessage, write: boolean): { status: number; title: string; text: string } | null {
+    const origin = this.origin();
+    if (origin === null) return { status: 503, title: "Sync is starting", text: `This ${THIS_HOST} is not ready to sync yet. Try again in a moment.` };
+    const path = new URL(req.url ?? "/", "http://gateway").pathname;
+    if (path !== "/.well-known/kairos" && path !== "/ksp" && !path.startsWith("/api/peer/")) return { status: 404, title: "Not found", text: "There is nothing at this address." };
+    if (write && req.headers.origin !== origin) return { status: 403, title: "Wrong address", text: "That request was made for another Kairos." };
     return null;
   }
 
@@ -334,7 +368,7 @@ export class RemoteGateway {
       }
       if (write && path.startsWith("/api/")) {
         const body = await this.#body(req);
-        const login = req.headers["tailscale-user-login"] as string;
+        const login = this.#options.peerOnly === undefined ? (req.headers["tailscale-user-login"] as string) : "ssh";
         if (path === "/api/pair") return this.#json(res, 200, await this.#pair(body, login));
         if (path === "/api/challenge") return this.#json(res, 200, await this.#challenge(body));
         if (path === "/api/ticket") return this.#json(res, 200, await this.#ticket(body));

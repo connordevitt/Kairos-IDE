@@ -5,6 +5,7 @@
 // the focused panel is not a terminal, or that terminal does not hold the input lease.
 import { RESERVED_SHORTCUTS } from "./keyboard.js";
 import { CommandRegistry, type CommandSpec } from "./registry.js";
+import type { TaskMapView } from "../taskmap/model.js";
 import type { WorkMode } from "../workbench/intents.js";
 
 export type FocusContext = {
@@ -43,18 +44,19 @@ export type AppActions = {
   openProcess?(): void;
   /** KAI-127: opens the Settings page over the workbench (⌘,, the macOS convention). */
   openSettings?(): void;
-  /** KAI-130: opens a task map view (dependency tree, Kanban board, grid list) over the workbench. */
-  openTaskMap?(view: "tree" | "board" | "grid"): void;
+  /** KAI-130: opens a task map view (dependency tree, Kanban board, grid list, board by device) over the workbench. */
+  openTaskMap?(view: TaskMapView): void;
   /** KAI-128: opens or closes the Schedule page (Focus Queue's toggleSchedule). */
   toggleSchedule?(): void;
   /** KAI-130 QChat port: opens or closes the Queue chat side panel (Focus Queue's side-by-side Queue chat). */
   toggleQChat?(): void;
 };
 
-const TASK_MAP_COMMANDS: readonly { view: "tree" | "board" | "grid"; title: string; keywords: string }[] = [
+const TASK_MAP_COMMANDS: readonly { view: TaskMapView; title: string; keywords: string }[] = [
   { view: "tree", title: "Show dependency tree", keywords: "task map graph dependencies waits on prerequisites" },
   { view: "board", title: "Show Kanban board", keywords: "task map columns status board" },
   { view: "grid", title: "Show task grid", keywords: "task map grid list cards" },
+  { view: "devices", title: "Show tasks by device", keywords: "task map kanban board devices macs cluster nodes computers hosts" },
 ];
 
 const free = (ctx: FocusContext): boolean => !ctx.modalOpen && !ctx.paletteOpen;

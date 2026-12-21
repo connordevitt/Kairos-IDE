@@ -1,0 +1,12 @@
+{
+  "type": "node.accounts",
+  "direction": "request",
+  "body": {
+    "node": "-oProxyCommand=x"
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/node",
+    "keyword": "pattern"
+  }
+}

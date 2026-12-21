@@ -1,20 +1,26 @@
 // KAI-130: pure view logic for the task map views (dependency tree, Kanban
-// board, grid list) that open over the workbench from the queue rail. No
+// board, grid list, and the KAI-307 board by device) that open over the workbench from the queue rail. No
 // React and no I/O beyond small remembered preferences (guarded
 // localStorage), so node tests cover it directly.
-import type { QueueTask } from "../api/tasks.js";
+import { remoteHost } from "@kairos/domain/host";
+import type { QueueAgent, QueueTask } from "../api/tasks.js";
+import { clockText, hostTagOf } from "../peer-host.js";
+import type { LaunchDevice } from "../queue/LaunchDevices.js";
 import { CLOSED_STATUSES, OPEN_STATUSES, isArchived, isOpenStatus, matchesSearch, sortTasks, statusLabel } from "../queue/queue-view.js";
 import type { GraphEdge, Orientation } from "./tree-layout.js";
 
-export type TaskMapView = "tree" | "board" | "grid";
-export const TASK_MAP_VIEWS: readonly TaskMapView[] = ["tree", "board", "grid"];
+export type TaskMapView = "tree" | "board" | "grid" | "devices";
+export const TASK_MAP_VIEWS: readonly TaskMapView[] = ["tree", "board", "grid", "devices"];
+/** The rail's row is 300 px and also holds Schedule, so Devices (a version of the board) is offered on the page and in the palette. */
+export const RAIL_MAP_VIEWS: readonly TaskMapView[] = ["tree", "board", "grid"];
 /** Short tab labels (the rail's row is 300 px). */
-export const TASK_MAP_LABELS: Record<TaskMapView, string> = { tree: "Tree", board: "Board", grid: "Grid" };
-export const TASK_MAP_TITLES: Record<TaskMapView, string> = { tree: "Dependency tree", board: "Kanban board", grid: "Grid list" };
+export const TASK_MAP_LABELS: Record<TaskMapView, string> = { tree: "Tree", board: "Board", grid: "Grid", devices: "Devices" };
+export const TASK_MAP_TITLES: Record<TaskMapView, string> = { tree: "Dependency tree", board: "Kanban board", grid: "Grid list", devices: "Tasks by device" };
 export const TASK_MAP_HINTS: Record<TaskMapView, string> = {
   tree: "Dependency tree: tasks laid out by what they wait on",
   board: "Kanban board: tasks in status columns; drag a card to change its status",
   grid: "Grid list: every task as a card, grouped by status",
+  devices: "Tasks by device: one column for each Mac and cluster node, with the tasks whose agents work there",
 };
 
 /** Which tasks a view shows: open ones, or open and closed (closed ones dimmed). */
@@ -195,11 +201,109 @@ export type GridGroup = { status: BoardStatus; title: string; tasks: QueueTask[]
 
 /** Grid sections in working order: In progress, QA, Backlog, then (All scope) Resolved and Cancelled. */
 export function gridGroups(open: readonly QueueTask[], closed: readonly QueueTask[] | null, scope: MapScope, query: string): GridGroup[] {
-  const order: BoardStatus[] = ["in-progress", "qa", "backlog", ...(scope === "all" ? (["resolved", "cancelled"] as const) : [])];
-  const tasks = mapTasks(open, closed, scope).filter((t) => matchesSearch(t, query));
-  return order
+  return statusGroups(mapTasks(open, closed, scope).filter((t) => matchesSearch(t, query)));
+}
+
+const WORKING_ORDER: readonly BoardStatus[] = ["in-progress", "qa", "backlog", "resolved", "cancelled"];
+function statusGroups(tasks: readonly QueueTask[]): GridGroup[] {
+  return WORKING_ORDER
     .map((status) => ({ status, title: statusLabel(status), tasks: sortTasks(tasks.filter((t) => t.status === status), isOpenStatus(status) ? "queue" : "updated") }))
     .filter((g) => g.tasks.length > 0);
+}
+
+// ----------------------------------------------------------------------- board by device (KAI-307)
+
+export type DeviceKind = "this-mac" | "mac" | "node" | "none";
+export type DeviceColumn = {
+  id: string;
+  kind: DeviceKind;
+  title: string;
+  /** What the device is, or why it is offline. */
+  note: string;
+  offline: boolean;
+  /** The column's tasks in working order. A task is in the column of every device its agents work on. */
+  groups: GridGroup[];
+  count: number;
+  /** The agents that put each task here, by task id. */
+  agents: ReadonlyMap<string, readonly QueueAgent[]>;
+  /** The other devices each task's agents work on, by task id. */
+  alsoOn: ReadonlyMap<string, readonly string[]>;
+};
+
+const THIS_MAC_ID = "this-mac";
+const NO_DEVICE_ID = "none";
+
+/**
+ * The device an agent's work is on: its owner Mac, the cluster node it was launched for, or this Mac.
+ * A node's agent runs on this Mac and sends its heavy work there (KAI-191); the user chose the node, so
+ * it counts as the node's.
+ */
+export function agentDeviceId(agent: QueueAgent): string {
+  const host = hostTagOf(agent);
+  if (host !== null) return `mac:${host.host_id}`;
+  return typeof agent.node === "string" && agent.node !== "" ? `node:${agent.node}` : THIS_MAC_ID;
+}
+
+/** A task's agents by device: the open ones, or every one once the user finished them all. */
+export function agentsByDevice(task: QueueTask): Map<string, QueueAgent[]> {
+  const all: readonly QueueAgent[] = task.agents ?? [];
+  const open = all.filter((a) => (a.resolution ?? null) === null);
+  const out = new Map<string, QueueAgent[]>();
+  for (const agent of open.length > 0 ? open : all) {
+    const id = agentDeviceId(agent);
+    out.set(id, [...(out.get(id) ?? []), agent]);
+  }
+  return out;
+}
+
+/**
+ * One column per device: this Mac, other Macs, cluster nodes, then tasks with no agent. `known` is
+ * launch.devices' answer; it adds the devices no task uses now. A Mac outside the peer set, or a node
+ * Kairos cannot launch for, gets a column only when a task is there.
+ */
+export function deviceColumns(tasks: readonly QueueTask[], known: readonly LaunchDevice[], thisMac: string, query: string, now: number): DeviceColumn[] {
+  type Device = Pick<DeviceColumn, "id" | "kind" | "title" | "note" | "offline">;
+  const devices = new Map<string, Device>();
+  const here = `This ${remoteHost()}`;
+  const add = (device: Device) => { devices.set(device.id, device); };
+  add({ id: THIS_MAC_ID, kind: "this-mac", title: thisMac, note: thisMac === here ? "" : here, offline: false });
+  const addNode = (node: string) => add({ id: `node:${node}`, kind: "node", title: node, note: "Cluster node", offline: false });
+  const addMac = (hostId: string, title: string, online: boolean, lastSeen: string | null) =>
+    add({ id: `mac:${hostId}`, kind: "mac", title, note: online ? `Another ${remoteHost()}` : `Offline, last seen ${clockText(lastSeen, now) ?? "never"}`, offline: !online });
+  for (const device of known) {
+    const hostId = device.hostId ?? null;
+    if (!device.self && hostId !== null) {
+      addMac(hostId, device.name, device.online, device.lastSeen);
+    }
+    for (const node of device.nodes ?? []) if (node.launchable) addNode(node.node);
+  }
+
+  const placed = tasks.map((task) => ({ task, on: agentsByDevice(task) }));
+  for (const { on } of placed) {
+    for (const [id, agents] of on) {
+      // An agent's own tag is the live peer link, so it outranks launch.devices.
+      const host = hostTagOf(agents[0]);
+      if (host !== null) addMac(host.host_id, host.label, host.online, host.last_seen);
+      else if (id !== THIS_MAC_ID && !devices.has(id)) addNode(id.slice("node:".length));
+    }
+  }
+  if (placed.some(({ on }) => on.size === 0)) add({ id: NO_DEVICE_ID, kind: "none", title: "No agent", note: "Not on any device", offline: false });
+
+  const rank: Record<DeviceKind, number> = { "this-mac": 0, mac: 1, node: 2, none: 3 };
+  const shown = placed.filter(({ task }) => matchesSearch(task, query));
+  return [...devices.values()]
+    .sort((a, b) => rank[a.kind] - rank[b.kind] || a.title.localeCompare(b.title) || (a.id < b.id ? -1 : 1))
+    .map((device) => {
+      const held = shown.filter(({ on }) => (device.kind === "none" ? on.size === 0 : on.has(device.id)));
+      const elsewhere = (on: ReadonlyMap<string, unknown>) => [...on.keys()].filter((id) => id !== device.id).map((id) => devices.get(id)!.title);
+      return {
+        ...device,
+        groups: statusGroups(held.map(({ task }) => task)),
+        count: held.length,
+        agents: new Map(held.map(({ task, on }) => [task.task_id, on.get(device.id) ?? []])),
+        alsoOn: new Map(held.filter(({ on }) => on.size > 1).map(({ task, on }) => [task.task_id, elsewhere(on)])),
+      };
+    });
 }
 
 /** "3h ago"-style age of an RFC 3339 time against the local clock; "" when unknown. */

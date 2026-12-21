@@ -27,7 +27,12 @@ const MAX_BINARY_BODY: usize = 262_180;
 pub const FIRST_HELLO_TIMEOUT: Duration = Duration::from_millis(1000);
 pub const POLL_HELLO_TIMEOUT: Duration = Duration::from_millis(500);
 pub const POLL_INTERVAL: Duration = Duration::from_millis(100);
+/// Windows starts kairosd through schtasks and PowerShell process lists, which take seconds before
+/// kairosd itself starts.
+#[cfg(not(windows))]
 pub const START_DEADLINE: Duration = Duration::from_millis(5000);
+#[cfg(windows)]
+pub const START_DEADLINE: Duration = Duration::from_millis(30_000);
 /// `kairos-services ensure` and each `launchctl` call get 10 s, as in `daemon.ts`.
 const START_COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -93,10 +98,7 @@ fn classify(response: Value) -> Probe {
         return Probe::Accepted(response.get("body").cloned().unwrap_or(Value::Null));
     }
     let error = &response["error"];
-    Probe::Refused {
-        code: error["code"].as_str().unwrap_or("E_UNKNOWN").to_string(),
-        message: error["message"].as_str().unwrap_or("").to_string(),
-    }
+    Probe::Refused { code: error["code"].as_str().unwrap_or("E_UNKNOWN").to_string(), message: error["message"].as_str().unwrap_or("").to_string() }
 }
 
 /// The `hello` request body (M4 section 5.2, M13 section 9.3 relay rule 1).
@@ -116,6 +118,7 @@ pub fn hello_request(token: &str) -> Value {
     })
 }
 
+#[expect(clippy::expect_used, reason = "a serde_json::Value always serializes to a Vec")]
 pub fn encode_control(message: &Value) -> Vec<u8> {
     let body = serde_json::to_vec(message).expect("a JSON value serializes");
     let mut frame = Vec::with_capacity(FRAME_HEADER + body.len());
@@ -163,12 +166,7 @@ fn hello_exchange(socket: &Path, token: &str, timeout: Duration) -> io::Result<V
     use std::os::unix::net::UnixStream;
     let started = Instant::now();
     let mut stream = UnixStream::connect(socket)?;
-    let remaining = || {
-        timeout
-            .checked_sub(started.elapsed())
-            .filter(|left| !left.is_zero())
-            .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "timeout"))
-    };
+    let remaining = || timeout.checked_sub(started.elapsed()).filter(|left| !left.is_zero()).ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "timeout"));
     stream.set_write_timeout(Some(remaining()?))?;
     stream.write_all(&encode_control(&hello_request(token)))?;
     // One deadline covers the whole answer: each read gets what is left of it.
@@ -213,13 +211,9 @@ fn answered(probe: Probe, started_by: Option<StartedBy>, started: Instant) -> Re
             let state = if body["daemon_state"] == "recovering" { DaemonState::Recovering } else { DaemonState::Ready };
             Ok(DaemonStatus { state, remediation: None, hello: Some(body), started_by, elapsed_ms })
         }
-        Probe::Refused { code, message } => Ok(DaemonStatus {
-            state: DaemonState::Failed,
-            remediation: Some(refusal_remediation(&code, &message)),
-            hello: None,
-            started_by,
-            elapsed_ms,
-        }),
+        Probe::Refused { code, message } => {
+            Ok(DaemonStatus { state: DaemonState::Failed, remediation: Some(refusal_remediation(&code, &message)), hello: None, started_by, elapsed_ms })
+        }
         Probe::Unreachable(reason) => Err(reason),
     }
 }
@@ -269,11 +263,7 @@ impl Default for Timings {
 
 /// `daemon_ensure_started`: section 8 steps 1 to 5. `find_starter` runs only
 /// when nothing answered, so a running kairosd never causes staging.
-pub fn ensure_started(
-    endpoint: &Endpoint,
-    find_starter: impl FnOnce() -> Result<Box<dyn Starter>, String>,
-    timings: Timings,
-) -> DaemonStatus {
+pub fn ensure_started(endpoint: &Endpoint, find_starter: impl FnOnce() -> Result<Box<dyn Starter>, String>, timings: Timings) -> DaemonStatus {
     let started = Instant::now();
     let failed = |remediation: String, started_by: Option<StartedBy>| DaemonStatus {
         state: DaemonState::Failed,
@@ -294,12 +284,21 @@ pub fn ensure_started(
         return failed(error, Some(by));
     }
     let mut last = String::new();
+    #[cfg_attr(not(any(windows, target_os = "linux")), allow(unused_mut))]
+    let mut recovering = None;
     while started.elapsed() < timings.deadline {
         std::thread::sleep(timings.poll_interval);
         match answered(hello(endpoint, timings.poll_hello), Some(by), started) {
+            // A kairosd started just now answers "recovering" until its startup ends; the window
+            // shows that state without asking again, so wait here for "ready" until the deadline.
+            #[cfg(any(windows, target_os = "linux"))]
+            Ok(status) if status.state == DaemonState::Recovering => recovering = Some(status),
             Ok(status) => return status,
             Err(reason) => last = reason,
         }
+    }
+    if let Some(status) = recovering {
+        return status;
     }
     failed(
         format!(
@@ -328,12 +327,12 @@ pub fn find_starter(endpoint: &Endpoint, staged_rt: Option<&Path>, plist: PathBu
         }
     }
     if cfg!(target_os = "macos") {
-        return LaunchAgent::for_endpoint(endpoint, plist).map(|unit| Box::new(unit) as Box<dyn Starter>);
+        return LaunchAgent::for_endpoint(endpoint, plist).map(|unit| -> Box<dyn Starter> { Box::new(unit) });
     }
     #[cfg(windows)]
-    return windows::installed_services(endpoint).map(|services| Box::new(services) as Box<dyn Starter>);
+    return windows::installed_services(endpoint).map(|services| -> Box<dyn Starter> { Box::new(services) });
     #[cfg(not(windows))]
-    installed_services(endpoint, &support::coordinator_definitions(&endpoint.layout.support)).map(|services| Box::new(services) as Box<dyn Starter>)
+    installed_services(endpoint, &support::coordinator_definitions(&endpoint.layout.support)).map(|services| -> Box<dyn Starter> { Box::new(services) })
 }
 
 /// `kairos-services` of the runtime a service definition names. Accepts only a
@@ -426,14 +425,11 @@ impl LaunchAgent {
         if serves.as_deref() != Some(endpoint.layout.support.as_path()) {
             return Err(format!(
                 "the installed kairosd unit serves {}, not {}; it was not started",
-                serves.map(|p| p.display().to_string()).unwrap_or_else(|| "no --support folder".into()),
+                serves.map_or_else(|| "no --support folder".into(), |p| p.display().to_string()),
                 endpoint.layout.support.display()
             ));
         }
-        let runtime = args
-            .iter()
-            .find(|arg| arg.ends_with("/kairosd/main.js"))
-            .and_then(|main| Path::new(main).parent()?.parent().map(Path::to_path_buf));
+        let runtime = args.iter().find(|arg| arg.ends_with("/kairosd/main.js")).and_then(|main| Path::new(main).parent()?.parent().map(Path::to_path_buf));
         let label = plist_label(&text).unwrap_or_else(|| support::COORDINATOR_LABEL.to_string());
         Ok(Self { label, plist, runtime })
     }
@@ -497,12 +493,7 @@ fn current_uid() -> Result<u32, String> {
 fn run_bounded(mut command: Command) -> Result<(), String> {
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, windows::CREATE_NO_WINDOW);
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("{command:?}: {e}"))?;
+    let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("{command:?}: {e}"))?;
     let started = Instant::now();
     loop {
         match child.try_wait() {
@@ -684,7 +675,12 @@ mod tests {
     }
 
     fn fast() -> Timings {
-        Timings { first_hello: Duration::from_millis(200), poll_hello: Duration::from_millis(200), poll_interval: Duration::from_millis(20), deadline: Duration::from_millis(1500) }
+        Timings {
+            first_hello: Duration::from_millis(200),
+            poll_hello: Duration::from_millis(200),
+            poll_interval: Duration::from_millis(20),
+            deadline: Duration::from_millis(1500),
+        }
     }
 
     #[test]
@@ -828,7 +824,7 @@ mod tests {
     fn real_ensure_started_through_launchd() {
         let endpoint = support::endpoint();
         let plist = PathBuf::from(std::env::var_os("KAIROS_TEST_PLIST").expect("KAIROS_TEST_PLIST"));
-        let starter = || LaunchAgent::for_endpoint(&endpoint, plist).map(|unit| Box::new(unit) as Box<dyn Starter>);
+        let starter = || LaunchAgent::for_endpoint(&endpoint, plist).map(|unit| -> Box<dyn Starter> { Box::new(unit) });
         let status = ensure_started(&endpoint, starter, Timings::default());
         println!("{}", serde_json::to_string(&status).unwrap());
         assert!(matches!(status.state, DaemonState::Ready | DaemonState::Recovering), "{status:?}");

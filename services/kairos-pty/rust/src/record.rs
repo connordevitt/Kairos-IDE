@@ -13,9 +13,9 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// A segment rolls once it holds this much; a chunk never splits across two.
@@ -162,8 +162,11 @@ pub fn segments(dir: &Path) -> Vec<(u64, PathBuf, u64)> {
                 .filter_map(|e| {
                     let name = e.file_name().into_string().ok()?;
                     let index = name.strip_suffix(".seg")?.parse::<u64>().ok()?;
-                    let size = e.metadata().ok()?.len();
-                    Some((index, e.path(), size))
+                    // Asks the file, not its folder entry: Windows updates the entry's size only when
+                    // the file closes, and the newest segment is usually still open.
+                    let path = e.path();
+                    let size = std::fs::metadata(&path).ok()?.len();
+                    Some((index, path, size))
                 })
                 .collect()
         })
@@ -262,7 +265,10 @@ pub fn previous(dir: &Path) -> Previous {
         }
     }
     if ended.is_none() {
-        ended = segments(dir).last().and_then(|(_, path, _)| std::fs::metadata(path).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64);
+        ended = segments(dir)
+            .last()
+            .and_then(|(_, path, _)| std::fs::metadata(path).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64);
     }
     Previous { epoch, ended_ms: ended, reason }
 }
@@ -299,7 +305,7 @@ fn local_parts(ms: u64) -> Option<(i32, i32, i32, i32, i32)> {
     // SAFETY: tm is plain data that localtime_r fills; both pointers are valid.
     unsafe {
         let mut tm: libc::tm = std::mem::zeroed();
-        if libc::localtime_r(&secs, &mut tm).is_null() {
+        if libc::localtime_r(&raw const secs, &raw mut tm).is_null() {
             return None;
         }
         Some((tm.tm_year, tm.tm_mon, tm.tm_mday, tm.tm_hour, tm.tm_min))
@@ -307,14 +313,15 @@ fn local_parts(ms: u64) -> Option<(i32, i32, i32, i32, i32)> {
 }
 
 /// When the machine booted (macOS kern.boottime; Windows's uptime counter).
+#[cfg_attr(windows, expect(clippy::unnecessary_wraps, reason = "macOS can fail to answer"))]
 pub fn boot_ms() -> Option<u64> {
     #[cfg(target_os = "macos")]
     {
         let mut tv: libc::timeval = libc::timeval { tv_sec: 0, tv_usec: 0 };
-        let mut size = std::mem::size_of::<libc::timeval>();
+        let mut size = size_of::<libc::timeval>();
         let name = c"kern.boottime";
         // SAFETY: name is NUL-terminated; tv and size are valid out pointers of the right size.
-        let rc = unsafe { libc::sysctlbyname(name.as_ptr(), (&mut tv as *mut libc::timeval).cast(), &mut size, std::ptr::null_mut(), 0) };
+        let rc = unsafe { libc::sysctlbyname(name.as_ptr(), (&raw mut tv).cast(), &raw mut size, std::ptr::null_mut(), 0) };
         if rc == 0 && tv.tv_sec > 0 {
             return Some(tv.tv_sec as u64 * 1000 + tv.tv_usec as u64 / 1000);
         }
@@ -340,10 +347,13 @@ fn unix_free_bytes(dir: &Path) -> Option<u64> {
     // SAFETY: statvfs is plain data that statvfs(3) fills; c is NUL-terminated.
     unsafe {
         let mut st: libc::statvfs = std::mem::zeroed();
-        if libc::statvfs(c.as_ptr(), &mut st) != 0 {
+        if libc::statvfs(c.as_ptr(), &raw mut st) != 0 {
             return None;
         }
-        Some(st.f_bavail as u64 * st.f_frsize as u64)
+        // macOS counts blocks in 32 bits and Linux in 64, so this conversion is needed on one of them only.
+        #[allow(clippy::useless_conversion, clippy::unnecessary_cast)]
+        let free = u64::from(st.f_bavail) * st.f_frsize as u64;
+        Some(free)
     }
 }
 
@@ -353,6 +363,8 @@ struct Open {
     size: u64,
     used: u64,
 }
+
+type FreeSpace = Box<dyn Fn(&Path) -> Option<u64> + Send>;
 
 struct Writer {
     dir: PathBuf,
@@ -365,10 +377,11 @@ struct Writer {
     failed: HashSet<Id>,
     paused_since: Option<u64>,
     since_check: u64,
-    checked_at: Instant,
+    /// None until the first check, so the first write always checks.
+    checked_at: Option<Instant>,
     reported_dropped: usize,
     /// Free space reader; tests replace it.
-    free: Box<dyn Fn(&Path) -> Option<u64> + Send>,
+    free: FreeSpace,
 }
 
 impl Writer {
@@ -383,7 +396,7 @@ impl Writer {
             failed: HashSet::new(),
             paused_since: None,
             since_check: 0,
-            checked_at: Instant::now() - DISK_CHECK_INTERVAL,
+            checked_at: None,
             reported_dropped: 0,
             free: Box::new(free_bytes),
         }
@@ -438,11 +451,11 @@ impl Writer {
     /// The disk guard: pauses below DISK_FLOOR_BYTES, resumes above DISK_RESUME_BYTES.
     fn disk_ok(&mut self, incoming: u64) -> bool {
         self.since_check += incoming;
-        if self.since_check < DISK_CHECK_BYTES && self.checked_at.elapsed() < DISK_CHECK_INTERVAL {
+        if self.since_check < DISK_CHECK_BYTES && self.checked_at.is_some_and(|at| at.elapsed() < DISK_CHECK_INTERVAL) {
             return self.paused_since.is_none();
         }
         self.since_check = 0;
-        self.checked_at = Instant::now();
+        self.checked_at = Some(Instant::now());
         let Some(free) = (self.free)(&self.dir) else { return self.paused_since.is_none() };
         match self.paused_since {
             None if free < DISK_FLOOR_BYTES => {
@@ -470,14 +483,15 @@ impl Writer {
         }
     }
 
+    #[expect(clippy::expect_used, reason = "the file is opened and inserted just above")]
     fn append(&mut self, id: &Id, bytes: &[u8]) -> std::io::Result<()> {
         self.use_counter += 1;
         let counter = self.use_counter;
         if !self.open.contains_key(id) {
-            if self.open.len() >= OPEN_FILES {
-                if let Some(oldest) = self.open.iter().min_by_key(|(_, o)| o.used).map(|(k, _)| k.clone()) {
-                    self.open.remove(&oldest);
-                }
+            if self.open.len() >= OPEN_FILES
+                && let Some(oldest) = self.open.iter().min_by_key(|(_, o)| o.used).map(|(k, _)| k.clone())
+            {
+                self.open.remove(&oldest);
             }
             let dir = self.session_dir(id);
             make_dir(&dir)?;
@@ -500,7 +514,7 @@ impl Writer {
 
     fn generation_line(&mut self, id: &str, line: Value) {
         let dir = self.session_dir(id);
-        let result = make_dir(&dir).and_then(|_| open_append(&dir.join(GENERATIONS))).and_then(|mut f| f.write_all(format!("{line}\n").as_bytes()));
+        let result = make_dir(&dir).and_then(|()| open_append(&dir.join(GENERATIONS))).and_then(|mut f| f.write_all(format!("{line}\n").as_bytes()));
         if let Err(e) = result {
             self.log.write("recording_error", json!({ "session_id": id, "code": format!("{:?}", e.kind()), "errno": e.raw_os_error() }));
         }
@@ -525,7 +539,10 @@ impl Writer {
         self.write(id, &line);
         let mut seed = clean_start(&tail, whole).to_vec();
         seed.extend_from_slice(&line);
-        self.log.write("recording_seed", json!({ "session_id": &**id, "runtime_epoch": epoch, "previous_epoch": prev.epoch, "bytes": seed.len(), "previous_reason": prev.reason }));
+        self.log.write(
+            "recording_seed",
+            json!({ "session_id": &**id, "runtime_epoch": epoch, "previous_epoch": prev.epoch, "bytes": seed.len(), "previous_reason": prev.reason }),
+        );
         Some(seed)
     }
 }

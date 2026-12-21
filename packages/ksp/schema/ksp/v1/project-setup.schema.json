@@ -499,6 +499,57 @@
         "next_key",
         "receipt"
       ]
+    },
+    "project.repositories.request": {
+      "$comment": "KAI-327: where the project's new agents can work, for the launch sheets.",
+      "type": "object",
+      "properties": {
+        "project_id": {
+          "$ref": "common.schema.json#/$defs/Uuid"
+        }
+      },
+      "required": [
+        "project_id"
+      ]
+    },
+    "project.repositories.response": {
+      "$comment": "repositories: the project's checkouts present on this machine, never Kairos's own scratch repository. An agent gets a worktree by default exactly when there is one. folder: where an agent works without a worktree when the project has no repository.",
+      "type": "object",
+      "properties": {
+        "project_id": {
+          "$ref": "common.schema.json#/$defs/Uuid"
+        },
+        "repositories": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "repository_id": {
+                "$ref": "common.schema.json#/$defs/Uuid"
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              }
+            },
+            "required": [
+              "repository_id",
+              "path"
+            ]
+          }
+        },
+        "folder": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "project_id",
+        "repositories",
+        "folder"
+      ]
     }
   }
 }

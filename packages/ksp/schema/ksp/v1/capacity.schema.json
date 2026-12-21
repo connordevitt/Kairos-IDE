@@ -18,10 +18,12 @@
     },
     "SessionSlots": {
       "type": "object",
-      "$comment": "KAI-166: the PTY host's session slots. used counts the host's own generations from spawning to exiting (M2 section 4.4); max is the host's max_sessions (64). At used >= max a launch or resume is refused with E_LIMIT_SESSIONS before anything is written. Read fresh on every request, whatever max_age_ms says. Absent when no host is attached (nothing runs) or from a kairosd before KAI-166.",
+      "$comment": "KAI-166: the PTY host's session slots. used counts the host's own generations from spawning to exiting (M2 section 4.4); max is the cap in force (KAI-178): the sessions.max_agents setting, or Auto, never above the running host's own max_sessions. At used >= max a launch or resume is refused with E_LIMIT_SESSIONS before anything is written. auto is what Auto allows on this computer (about 4 agents per GB of memory, 64 to 400); host_max is the running host's ceiling, 64 until a host from before KAI-178 restarts. Both are absent from a kairosd before KAI-178. Read fresh on every request, whatever max_age_ms says. Absent when no host is attached (nothing runs) or from a kairosd before KAI-166.",
       "properties": {
         "used": { "type": "integer", "minimum": 0 },
-        "max": { "type": "integer", "minimum": 1 }
+        "max": { "type": "integer", "minimum": 1 },
+        "auto": { "type": "integer", "minimum": 1 },
+        "host_max": { "type": "integer", "minimum": 1 }
       },
       "required": ["used", "max"]
     },
@@ -106,6 +108,10 @@
           "minimum": 0,
           "maximum": 60000,
           "$comment": "Reuse a sample at most this old; default 1000. 0 always samples."
+        },
+        "node": {
+          "$ref": "remote.schema.json#/$defs/NodeName",
+          "$comment": "KAI-191: read this SSH node instead of this Mac. live_agent_count is then the node's running Kairos jobs, and session_slots is absent. An unreachable node refuses with E_NODE_UNREACHABLE (retryable)."
         }
       }
     },

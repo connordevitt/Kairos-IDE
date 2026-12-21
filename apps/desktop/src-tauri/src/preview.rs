@@ -36,6 +36,17 @@ pub const ORIGIN: &str = "preview://localhost";
 /// file names it and grants nothing.
 pub const WEBVIEW_LABEL: &str = "preview";
 
+/// The preview webview of the workbench window `workbench` (KAI-330: labels are unique in the
+/// app, so each window has its own): `preview` in `workbench`, `preview-2` in `workbench-2`.
+pub fn label_for(workbench: &str) -> String {
+    format!("{WEBVIEW_LABEL}{}", workbench.strip_prefix(crate::security::WORKBENCH).unwrap_or_default())
+}
+
+/// Whether `label` is one `label_for` makes for a workbench window.
+pub fn is_preview(label: &str) -> bool {
+    label.strip_prefix(WEBVIEW_LABEL).is_some_and(|rest| crate::security::is_workbench(&format!("{}{rest}", crate::security::WORKBENCH)))
+}
+
 /// Path of the M13-C16 probe page.
 pub const PROBE_PATH: &str = "/probe.html";
 
@@ -59,19 +70,14 @@ pub const PREVIEW_CAPABILITY: &str = include_str!("../capabilities-preview/previ
 /// probe page and its report channel. The page deliberately carries no CSP
 /// header: C16 must prove Tauri refuses the webview's IPC, not that a page
 /// CSP blocked the fetch.
-pub fn protocol(
-    ctx: tauri::UriSchemeContext<'_, tauri::Wry>,
-    request: Request<Vec<u8>>,
-) -> Response<Cow<'static, [u8]>> {
+pub fn protocol(ctx: tauri::UriSchemeContext<'_, tauri::Wry>, request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
     // KAI-116 (M19): the canvas paths, served only while a canvas is on screen
     // and only to the preview webview (preview_canvas.rs). Every other path
     // answers as before.
     use tauri::Manager;
     if let Some(state) = ctx.app_handle().try_state::<crate::preview_canvas::CanvasState>() {
         let path = request.uri().path().to_string();
-        if let Some(response) =
-            crate::preview_canvas::serve(ctx.webview_label(), &state, request.method(), &path, request.body())
-        {
+        if let Some(response) = crate::preview_canvas::serve(ctx.webview_label(), &state, request.method(), &path, request.body()) {
             return response;
         }
     }
@@ -92,10 +98,9 @@ fn response_for(_webview_label: &str, path: &str, _query: Option<&str>) -> Respo
         }
     }
     let _ = path;
-    Response::builder()
-        .status(StatusCode::NOT_FOUND)
-        .body(Cow::Borrowed(b"not found".as_slice()))
-        .expect("404 response is valid")
+    let mut response = Response::new(Cow::Borrowed(b"not found".as_slice()));
+    *response.status_mut() = StatusCode::NOT_FOUND;
+    response
 }
 
 /// Appends one probe report to $KAIROS_PROBE_OUT. The report names the webview
@@ -111,10 +116,7 @@ fn report_response(webview_label: &str, query: Option<&str>) -> Response<Cow<'st
             let _ = crate::lifecycle::probe::append_line(std::path::Path::new(&path), &line);
         }
     }
-    Response::builder()
-        .status(StatusCode::NO_CONTENT)
-        .body(Cow::Borrowed(b"".as_slice()))
-        .expect("204 response is valid")
+    Response::builder().status(StatusCode::NO_CONTENT).body(Cow::Borrowed(b"".as_slice())).expect("204 response is valid")
 }
 
 /// True for URLs on the preview origin. The child webview's own navigation
@@ -122,11 +124,7 @@ fn report_response(webview_label: &str, query: Option<&str>) -> Response<Cow<'st
 /// refusing these URLs (M13 section 9.1), because an allowance there also
 /// covers the main frame (candidate C's failure, above).
 pub fn is_preview_url(url: &tauri::Url) -> bool {
-    url.scheme() == SCHEME
-        && url.host_str() == Some("localhost")
-        && url.port().is_none()
-        && url.username().is_empty()
-        && url.password().is_none()
+    url.scheme() == SCHEME && url.host_str() == Some("localhost") && url.port().is_none() && url.username().is_empty() && url.password().is_none()
 }
 
 /// Probe builds only: the M13-C16 child webview (candidate A), docked at a
@@ -137,14 +135,11 @@ pub fn is_preview_url(url: &tauri::Url) -> bool {
 #[cfg(feature = "probe")]
 pub fn install_probe_webview(app: &tauri::AppHandle) -> Result<(), String> {
     use tauri::{LogicalPosition, LogicalSize, Manager, WebviewBuilder, WebviewUrl};
-    let window = app
-        .get_window(crate::security::WORKBENCH)
-        .ok_or_else(|| "setup builds the workbench window first".to_string())?;
+    let window = app.get_window(crate::security::WORKBENCH).ok_or_else(|| "setup builds the workbench window first".to_string())?;
     let url = tauri::Url::parse(PROBE_URL).map_err(|e| e.to_string())?;
     window
         .add_child(
-            WebviewBuilder::new(WEBVIEW_LABEL, WebviewUrl::CustomProtocol(url))
-                .on_navigation(|url| is_preview_url(url)),
+            WebviewBuilder::new(WEBVIEW_LABEL, WebviewUrl::CustomProtocol(url)).on_navigation(|url| is_preview_url(url)),
             LogicalPosition::new(8.0, 8.0),
             LogicalSize::new(480.0, 320.0),
         )
@@ -183,6 +178,7 @@ const KAIROS_COMMANDS = {
   open_external: { target: "https://tailscale.com/download/mac" },
   provider_status: { provider: "codex" },
   provider_sign_in: { provider: "codex" },
+  node_sign_in: { node: "build-2", provider: "codex" },
   failure_reports: { mode: null },
   probe_report: { report: "C16 BREACH: probe_report ran inside the preview webview" },
 };
@@ -334,6 +330,7 @@ mod tests {
         "open_external",
         "provider_status",
         "provider_sign_in",
+        "node_sign_in",
         "failure_reports",
         "probe_report",
     ];
@@ -389,7 +386,7 @@ mod tests {
         let capability: serde_json::Value = serde_json::from_str(PREVIEW_CAPABILITY).unwrap();
         assert_eq!(capability["permissions"], serde_json::json!([]));
         assert!(capability.get("remote").is_none(), "no remote origin may call commands");
-        assert_eq!(capability["webviews"], serde_json::json!([WEBVIEW_LABEL]));
+        assert_eq!(capability["webviews"], serde_json::json!([WEBVIEW_LABEL, "preview-*"]));
         assert!(capability.get("windows").is_none());
     }
 
@@ -404,8 +401,7 @@ mod tests {
         let mut saw_workbench = false;
         for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/capabilities")).unwrap() {
             let path = entry.unwrap().path();
-            let capability: serde_json::Value =
-                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            let capability: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
             assert!(capability.get("remote").is_none(), "{} has a remote origin", path.display());
             let permissions = capability["permissions"].as_array().unwrap();
             if permissions.is_empty() {
@@ -417,11 +413,23 @@ mod tests {
                 "{} grants permissions to a surface other than the workbench or the queue",
                 path.display()
             );
-            assert_eq!(capability["webviews"], serde_json::json!([identifier]), "{} names other webviews", path.display());
+            // KAI-330: the workbench capability also names the windows File › New Window opens.
+            let own = if identifier == crate::security::WORKBENCH { serde_json::json!([identifier, "workbench-*"]) } else { serde_json::json!([identifier]) };
+            assert_eq!(capability["webviews"], own, "{} names other webviews", path.display());
             assert!(capability.get("windows").is_none(), "{} grants by window, which covers the preview child", path.display());
             saw_workbench |= identifier == crate::security::WORKBENCH;
         }
         assert!(saw_workbench, "the workbench capability is bundled");
+    }
+
+    #[test]
+    fn each_workbench_window_has_its_own_preview_label() {
+        assert_eq!(label_for("workbench"), "preview");
+        assert_eq!(label_for("workbench-2"), "preview-2");
+        assert!(is_preview("preview") && is_preview("preview-2"));
+        for label in ["workbench", "workbench-2", "queue", "preview-", "preview-1", "preview-x", "preview2"] {
+            assert!(!is_preview(label), "{label}");
+        }
     }
 
     #[test]

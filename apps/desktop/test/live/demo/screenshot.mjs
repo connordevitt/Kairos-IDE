@@ -189,6 +189,16 @@ async function runScenario(chrome, base, scenario) {
           await page("Input.dispatchKeyEvent", { type: "keyUp", ...key });
           return true;
         }
+        // KAI-295: a real mouse drag, `by` px down from the element's middle; `hold` leaves the button down.
+        if (step.drag !== undefined) {
+          const at = await evaluate(`(() => { const box = document.querySelector(${JSON.stringify(step.drag)})?.getBoundingClientRect(); return box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null; })()`);
+          if (at === null) return false;
+          const mouse = (type, y, buttons) => page("Input.dispatchMouseEvent", { type, x: at.x, y, button: "left", buttons, clickCount: 1 });
+          await mouse("mousePressed", at.y, 1);
+          for (let i = 1; i <= 6; i++) await mouse("mouseMoved", at.y + (step.by * i) / 6, 1);
+          if (step.hold !== true) await mouse("mouseReleased", at.y + step.by, 0);
+          return true;
+        }
         if (step.eval !== undefined) { await evaluate(step.eval); return true; }
         if (step.clickAll !== undefined) { await evaluate(`document.querySelectorAll(${JSON.stringify(step.clickAll)}).forEach((el) => el.click())`); return true; }
         const selector = step.agent !== undefined ? null : step.click ?? step.waitFor;

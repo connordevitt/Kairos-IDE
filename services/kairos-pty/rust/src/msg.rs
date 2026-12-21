@@ -12,9 +12,18 @@ pub enum Msg {
     ConnDrained(u64),
     PtyData(u64, PtyChunk),
     /// The child process ended; the exit order (M2 section 7.6) continues.
-    ChildExited { sid: u64, code: Option<i32>, signal: Option<i32> },
+    ChildExited {
+        sid: u64,
+        code: Option<i32>,
+        signal: Option<i32>,
+    },
     /// Drain wait and tree walk finished; stream.exit can be appended.
-    ExitReady { sid: u64, survivors: Vec<i32>, output_complete: Option<bool>, walk_failed: bool },
+    ExitReady {
+        sid: u64,
+        survivors: Vec<i32>,
+        output_complete: Option<bool>,
+        walk_failed: bool,
+    },
     TerminateForced(u64),
     #[cfg_attr(windows, allow(dead_code))]
     TreeWalkFailed(u64),
