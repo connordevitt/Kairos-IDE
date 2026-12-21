@@ -93,7 +93,7 @@ In PowerShell:
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
-This is written to install the background services, the `kairos` command and the desktop app, which goes in `%LOCALAPPDATA%\Programs\Kairos` and the Start menu. Nobody has run it on a Windows computer.
+This is written to install the background services, the `kairos` command and the desktop app, which goes in `%LOCALAPPDATA%\Programs\Kairos`, the Start menu and the desktop. If Kairos is open, the install closes it first. Nobody has run it on a Windows computer.
 
 ### What the script does
 
@@ -174,6 +174,6 @@ Service logs are in the `logs` folder of Kairos's data folder: `~/Library/Applic
    ```sh
    "$(dirname "$(readlink ~/.local/bin/kairos)")/kairos-services" remove
    ```
-3. Delete the app (`~/Applications/Kairos.app`, or `sudo apt remove kairos` on Ubuntu) and `~/.local/bin/kairos`.
+3. Delete the app (`~/Applications/Kairos.app`, or `sudo apt remove kairos` on Ubuntu) and `~/.local/bin/kairos`. On Windows, remove Kairos in Settings > Apps > Installed apps.
 
 Your projects, tasks and agent history stay in the data folder named above. Delete it only if you want them gone. The tools the script fetched are in `~/.local/share/kairos-toolchain`. Rust is in `~/.rustup` and `~/.cargo`, which other projects may use.

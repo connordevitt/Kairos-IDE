@@ -79,7 +79,7 @@ In PowerShell:
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
-This is written to install the background services, the `kairos` command and the desktop app, which you open from the Start menu. Nobody has run it on a Windows computer.
+This is written to install the background services, the `kairos` command and the desktop app, which you open from the Start menu or the desktop shortcut. Nobody has run it on a Windows computer.
 
 The [install guide](docs/install.md) has the requirements for each system, updating, uninstalling and common problems.
 

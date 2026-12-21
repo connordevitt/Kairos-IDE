@@ -162,7 +162,7 @@ function Step-App {
     if ($code -ne 0) { return $code }
     $setup = (Get-Content -Raw -Encoding UTF8 (Join-Path $out 'build-record.json') | ConvertFrom-Json).setup
     $dir = Join-Path (Join-Path $LocalData 'Programs') 'Kairos'
-    "", "Put the app in $dir and the Start menu" | Write-Log
+    "", "Put the app in $dir, the Start menu and the desktop. If Kairos is open, it is closed first." | Write-Log
     $code = Install-App $setup $dir
     if ($code -eq 0) { Write-Log 'Open it from the Start menu: Kairos' }
     return $code

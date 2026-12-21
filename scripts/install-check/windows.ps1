@@ -52,7 +52,7 @@ New-Item -ItemType Directory -Force (Join-Path $Repo 'apps/desktop/scripts') | O
 New-Item -ItemType File -Force (Join-Path $Repo 'apps/desktop/scripts/package-windows.mjs') | Out-Null
 '{"setup":"C:\\out\\Kairos_0.0.0_x64-setup.exe"}' | Set-Content (Join-Path $Repo 'apps/desktop/release/local/build-record.json')
 $script:appCode = 0
-Check 'the app is packaged, then installed for this user' (((Invoke-Install) -eq 0) -and ($script:calls -join '|') -like "node *package-windows.mjs --version 0.0.0 --out *|install-app C:\out\Kairos_0.0.0_x64-setup.exe $env:LOCALAPPDATA\Programs\Kairos")
+Check 'the app is packaged, then installed for this user' (((Invoke-Install) -eq 0) -and ($script:calls -join '|') -like "node *package-windows.mjs --version 0.0.0 --out *|install-app C:\out\Kairos_0.0.0_x64-setup.exe $(Join-Path (Join-Path $env:LOCALAPPDATA 'Programs') 'Kairos')")
 $script:calls = @(); $script:appCode = 2
 Check 'a failed installer fails the step' ((Invoke-Install) -eq 2)
 $script:calls = @(); $script:codes['node *package-windows.mjs*'] = 1
