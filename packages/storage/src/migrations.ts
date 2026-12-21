@@ -49,8 +49,10 @@ export function loadMigrations(dir: string = DEFAULT_MIGRATIONS_DIR): Migration[
   return migrations;
 }
 
-function fsyncPath(path: string): void {
-  const fd = openSync(path, "r");
+function fsyncPath(path: string, dir = false): void {
+  // Windows refuses to flush a folder, or a file opened read-only (EPERM); NTFS journals the folder itself.
+  if (dir && process.platform === "win32") return;
+  const fd = openSync(path, dir ? "r" : "r+");
   try {
     fsyncSync(fd);
   } finally {
@@ -81,7 +83,7 @@ export async function backupTo(db: Database.Database, path: string): Promise<Bac
     copy.close();
   }
   fsyncPath(path);
-  fsyncPath(dirname(path));
+  fsyncPath(dirname(path), true);
   return { path, bytes: statSync(path).size, sha256: createHash("sha256").update(readFileSync(path)).digest("hex") };
 }
 
