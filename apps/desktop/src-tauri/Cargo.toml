@@ -67,6 +67,11 @@ tauri-plugin-single-instance = "=2.5.5"
 # reports a click on macOS to a Rust `on_action` handler, which navigates to the agent.
 tauri-plugin-notification = "=2.8.1"
 
+# Windows only: src/title_bar.rs sets the title bar colors through DWM, which Tauri 2.12.7 does not
+# expose. Tauri already builds this version (Cargo.lock), so no new crate enters.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm"] }
+
 # KAI-159 lane 4 (D6, approved by the maintainer 2026-12-07 as direct crates at exact
 # pins): the restart hold (src/restart_hold) observes
 # NSWorkspaceWillPowerOffNotification and answers applicationShouldTerminate:

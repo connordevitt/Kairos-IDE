@@ -40,6 +40,8 @@ mod restart_hold; // KAI-159 lane 4: hold a macOS restart while kairosd closes e
 #[cfg(any(target_os = "linux", all(test, unix, desktop)))]
 mod sandbox; // KAI-290: whether WebKitGTK's sandbox is on, and its diagnostics line.
 pub mod security;
+#[cfg(windows)]
+mod title_bar; // Windows: a dark title bar, as on macOS, whatever the accent color setting.
 #[cfg(desktop)]
 mod update_drill;
 
@@ -114,7 +116,10 @@ async fn open_compact_queue(webview: Webview, shell: tauri::State<'_, Shell>) ->
         .inner_size(340.0, 560.0)
         .min_inner_size(260.0, 220.0)
         .always_on_top(true);
-    guarded(builder, shell.app_origins.clone()).build().map_err(|e| IpcError::sender(format!("could not open the compact queue: {e}")))?;
+    let window = guarded(builder, shell.app_origins.clone()).build().map_err(|e| IpcError::sender(format!("could not open the compact queue: {e}")))?;
+    #[cfg(windows)]
+    title_bar::apply(&window);
+    let _ = window; // Used only on Windows.
     Ok(())
 }
 
@@ -142,6 +147,8 @@ fn open_workbench(app: &tauri::AppHandle, label: &str, title: &str, at: Option<t
         builder = builder.position(at.x, at.y);
     }
     let window = builder.build()?;
+    #[cfg(windows)]
+    title_bar::apply(&window);
     app.state::<front::Workbenches>().used(label);
     Ok(window)
 }
