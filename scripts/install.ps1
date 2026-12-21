@@ -157,7 +157,21 @@ function Step-App {
         Write-Log 'SKIPPED: there is no Windows package for the desktop app yet. The command line tool and services are installed.'
         return $SkippedCode
     }
-    Invoke-Program 'node' @($package, '--version', '0.0.0', '--out', (Join-Path $Repo 'apps/desktop/release/local'))
+    $out = Join-Path $Repo 'apps/desktop/release/local'
+    $code = Invoke-Program 'node' @($package, '--version', '0.0.0', '--out', $out)
+    if ($code -ne 0) { return $code }
+    $setup = (Get-Content -Raw -Encoding UTF8 (Join-Path $out 'build-record.json') | ConvertFrom-Json).setup
+    $dir = Join-Path (Join-Path $LocalData 'Programs') 'Kairos'
+    "", "Put the app in $dir and the Start menu" | Write-Log
+    $code = Install-App $setup $dir
+    if ($code -eq 0) { Write-Log 'Open it from the Start menu: Kairos' }
+    return $code
+}
+
+# The per-user installer, silently: no administrator, and an older Kairos there is replaced.
+# Start-Process waits for it and passes /D= unquoted, as NSIS needs, even when the path has a space.
+function Install-App([string]$Setup, [string]$Dir) {
+    (Start-Process -FilePath $Setup -ArgumentList "/S /D=$Dir" -Wait -PassThru).ExitCode
 }
 
 function Send-Report([string]$Step, [int]$Code, [string]$LogFile) {

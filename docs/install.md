@@ -7,7 +7,7 @@
 | macOS 15 or later, Apple silicon | From source. A fresh install on another Mac is untested |
 | macOS on Intel | Untested |
 | Linux (Ubuntu, Debian, Fedora) | Untested. The script exists, and has only run in Ubuntu 24.04 arm64 containers. The desktop app needs Ubuntu 24.04, Debian 13 or newer; elsewhere you get the [services only](#linux-untested) |
-| Windows 11 | Untested. The port has never run on a Windows computer, and there is no desktop app package |
+| Windows 11 | Untested. The port has never run on a Windows computer |
 
 ## What you need
 
@@ -93,7 +93,7 @@ In PowerShell:
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
-This is written to install the background services and the `kairos` command. Nobody has run it on a Windows computer.
+This is written to install the background services, the `kairos` command and the desktop app, which goes in `%LOCALAPPDATA%\Programs\Kairos` and the Start menu. Nobody has run it on a Windows computer.
 
 ### What the script does
 
@@ -113,6 +113,7 @@ The script runs six steps: `dependencies`, `packages`, `build`, `terminal-host`,
 
 - **macOS:** `open ~/Applications/Kairos.app`
 - **Linux:** open Kairos from your applications menu, or run `Kairos`.
+- **Windows:** open Kairos from the Start menu.
 
 Kairos uses two background services: `kairosd` (projects, tasks and agents) and `kairos-pty` (terminals). A short walkthrough connects the agents you have installed and offers a GitHub sign-in, which you can skip. Then create a project from a folder on your computer, add a task, and start an agent on it.
 

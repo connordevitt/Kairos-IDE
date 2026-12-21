@@ -25,14 +25,14 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { assembleRealRuntime } from "./assemble-daemon-payload.mjs";
 
 const desktopDir = fileURLToPath(new URL("..", import.meta.url));
 const repoRoot = join(desktopDir, "..", "..");
-export const TARGET_DIR = process.env.CARGO_TARGET_DIR ?? join(process.env.HOME, "Library", "Caches", "kairos", "cargo-target-tauri");
+export const TARGET_DIR = process.env.CARGO_TARGET_DIR ?? join(homedir(), "Library", "Caches", "kairos", "cargo-target-tauri");
 
 /** The `tauri build --config` overlay: payload resources, version, and the drill-only updater settings. */
 export function buildConfig({ version, drill = false, pubkey = null }) {

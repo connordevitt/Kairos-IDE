@@ -42,8 +42,23 @@ function Install-Node { $script:calls += 'install-node' }
 function Reset { $script:calls = @(); $script:codes = @{}; $script:reports = @(); $script:Only = ''; $script:From = ''; $script:SkipApp = $false; $script:Yes = $true
     $script:reads = @{ 'node --version' = "v$((Get-DependencyList).pins.node)"; 'rustc -vV' = @('rustc 1.99.1', 'host: x86_64-pc-windows-msvc') } }
 
-Reset
+# The app step, in a stand-in clone.
+function Install-App([string]$Setup, [string]$Dir) { $script:calls += "install-app $Setup $Dir"; return $script:appCode }
+$realRepo = $Repo
+Reset; $script:Only = 'app'; $script:Repo = Join-Path $env:LOCALAPPDATA 'clone'
+New-Item -ItemType Directory -Force (Join-Path $Repo 'apps/desktop/release/local') | Out-Null
 Check 'without an app package the exit code is 3, never 0' ((Invoke-Install) -eq 3)
+New-Item -ItemType Directory -Force (Join-Path $Repo 'apps/desktop/scripts') | Out-Null
+New-Item -ItemType File -Force (Join-Path $Repo 'apps/desktop/scripts/package-windows.mjs') | Out-Null
+'{"setup":"C:\\out\\Kairos_0.0.0_x64-setup.exe"}' | Set-Content (Join-Path $Repo 'apps/desktop/release/local/build-record.json')
+$script:appCode = 0
+Check 'the app is packaged, then installed for this user' (((Invoke-Install) -eq 0) -and ($script:calls -join '|') -like "node *package-windows.mjs --version 0.0.0 --out *|install-app C:\out\Kairos_0.0.0_x64-setup.exe $env:LOCALAPPDATA\Programs\Kairos")
+$script:calls = @(); $script:appCode = 2
+Check 'a failed installer fails the step' ((Invoke-Install) -eq 2)
+$script:calls = @(); $script:codes['node *package-windows.mjs*'] = 1
+Check 'nothing is installed after a failed package' (((Invoke-Install) -eq 1) -and -not ($script:calls -like 'install-app*'))
+$script:Repo = $realRepo
+
 Reset; $script:SkipApp = $true
 Check 'all steps succeed' ((Invoke-Install) -eq 0)
 Check 'the steps run in order' (($script:calls -join '|') -match 'doctor.*pnpm install --frozen-lockfile\|pnpm run build\|cargo build .*x86_64-pc-windows-msvc.*\|node scripts/install-cli.mjs --from-checkout')
