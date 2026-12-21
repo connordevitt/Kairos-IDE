@@ -12,6 +12,7 @@ const isTestFile = (path) => /(^|\/)test_[^/]*\.py$|\.test\.[cm]?[jt]sx?$/.test(
 const isCovered = (path) =>
   /^(apps|services|packages)\/[^/]+\/test\/.*\.test\.mjs$/.test(path) ||
   /^(conformance|benchmarks|scripts)\/test\/.*\.test\.mjs$/.test(path) ||
+  /^windows\/test\/[^/]+\.test\.mjs$/.test(path) || // .github/workflows/windows.yml runs these
   /^benchmarks\/preflight\/test_[^/]*\.py$/.test(path);
 
 test("every test file in the repository sits where a runner looks", () => {
