@@ -82,7 +82,7 @@ test("KAI-124: session create --task <KEY> --provider claude --prompt starts a n
   assert.equal(fake.promptRecords.length, 1);
   // Usage errors: a prompt for Kimi, an empty prompt, a bad role, an unknown key.
   for (const [argv, pattern] of [
-    [["--task", TASK, "--provider", "kimi", "--binary", "/k", "--prompt", "x"], /claude, codex, copilot, gemini, or antigravity/],
+    [["--task", TASK, "--provider", "kimi", "--binary", "/k", "--prompt", "x"], /claude, codex, copilot, gemini, antigravity, openrouter, grok, or opencode/],
     [["--task", TASK, "--provider", "claude", "--prompt", "  "], /must not be empty/],
     [["--task", TASK, "--provider", "claude", "--role", "boss"], /engineering or orchestrator/],
     [["--task", "KAI-404", "--provider", "claude"], /no task with key/],
