@@ -349,3 +349,20 @@
 .files-docs { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .files-docs > .files-tree-panel { flex: 1 1 0; min-height: 0; height: auto; }
 .files-docs > .files-tree-panel + .files-tree-panel { border-top: 1px solid var(--fq-border); padding-top: 4px; }
+
+/* KAI-338: inline prompt/error bar for double-click native file open in FileTreePanel. */
+.files-native-notice {
+  display: flex; flex-direction: column; gap: 6px; margin: 4px 8px; padding: 7px 9px;
+  border: 1px solid var(--fq-border-strong); border-radius: var(--fq-radius-sm);
+  background: var(--fq-surface); color: var(--fq-text); font-size: 11.5px; line-height: 1.35;
+}
+.files-native-notice.error { flex-direction: row; align-items: center; border-color: var(--fq-danger); }
+.files-native-notice-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.files-native-notice-error { color: var(--fq-danger); margin-top: 2px; }
+.files-native-notice-actions { display: flex; gap: 6px; }
+.files-native-notice button {
+  border: 1px solid var(--fq-border-strong); background: var(--fq-surface-2); color: var(--fq-text);
+  border-radius: 5px; padding: 2px 8px; font: 11px var(--fq-font); cursor: pointer;
+}
+.files-native-notice button.primary { background: var(--fq-accent); border-color: var(--fq-accent); color: var(--fq-on-accent); }
+.files-native-notice button:disabled { opacity: 0.5; cursor: default; }

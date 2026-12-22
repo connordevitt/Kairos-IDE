@@ -40,6 +40,8 @@ import { useNow } from "../hooks.js";
 import { AgentNoticeLines, useAgentNotices } from "../agent-notices.js";
 import type { TerminalViewHandle } from "../TerminalView.js";
 import { AgentTerminal } from "../chat/AgentTerminal.js"; // KAI-299: Settings › Appearance › Agent view
+import { useChatFileLinkOpener } from "../chat/useChatFileLink.js"; // KAI-338
+import { useWorkbenchIntents } from "../workbench/intents.js";
 import { useMarkViewed } from "../viewed.js";
 import type { ListModel, ListState } from "../load.js";
 import type { QueueAgent } from "../api/tasks.js";
@@ -268,8 +270,18 @@ function Tile(props: {
     if (plan.confirm !== null) setPending(plan);
     else props.onResolve(tile, plan);
   };
+  // KAI-335: the status opens the same menu as the pane's ⋯ button or icon.
+  const menuItems = () => resolveItems({ plans, roleItems, othersLive: otherLiveAgents(task, agent as QueueAgent), control, onRun: toggleRun, onRequest: request });
+  const statusMenu = { ariaLabel: `Status and actions for ${name}`, align: "end" as const, contextMenu: true, disabled: props.resolving !== null, items: menuItems };
   // KAI-236: the role in both menus, its icon in the strip below the terminal, and the pane as a place to drop it.
   const roleItems = roleMenuItems(props.bridge, props.model, agent as QueueAgent);
+  // KAI-338: clickable file links in Supervise Chat tiles open in Review (or prompt outside Kairos roots).
+  const intents = useWorkbenchIntents();
+  const fileLinks = useChatFileLinkOpener(props.bridge, intents, {
+    agent_id: agentId,
+    task_id: task.task_id,
+    ...(task.project_id !== undefined ? { project_id: task.project_id } : {}),
+  });
   const orchestrates = isOrchestrator(agent as QueueAgent);
   const roleDrop = useRoleDropClass(agentId).trim();
   const classes = ["sv-tile", roleDrop, props.focused ? "focused" : "", tile.attention > 0 ? "attention" : "", props.orchestrator !== null ? "orchestrator" : "", props.dragging ? "dragging" : ""].filter((c) => c !== "").join(" ");
@@ -306,7 +318,8 @@ function Tile(props: {
           <>
             <span className="sv-min-name">{tile.key === task.task_id ? task.title : props.level === "tasks" ? `${task.title} › ${name}` : name}</span>
             {tile.agentCount !== null ? <span className="sv-count">{plural(tile.agentCount, "agent", "agents")}</span> : null}
-            <span className={`sv-state tone-${glance.tone}`} title={runsOnText(device)}>{control?.note ?? joinDisplayParts([glance.word, ...(glance.since === null ? [] : [formatAge(now - glance.since)])])}</span>
+            <MenuButton {...statusMenu} className={`sv-state tone-${glance.tone}`} title={`${runsOnText(device)}\nClick for this agent's actions`}
+              label={control?.note ?? joinDisplayParts([glance.word, ...(glance.since === null ? [] : [formatAge(now - glance.since)])])} />
           </>
         ) : (
           <>
@@ -334,7 +347,7 @@ function Tile(props: {
           </span>
           {props.orchestrator !== null ? <span className="sv-orchestrator" title={`The Orchestrator is looking at this ${props.level === "tasks" ? "task" : "agent"}`}>Orchestrator</span> : null}
           <DeviceTag device={device} now={now} className="sv-device" />
-          <span className={`sv-status tone-${statusTone(status, tile.records)}`} title={fullStatus}>{statusText}</span>
+          <MenuButton {...statusMenu} className={`sv-status tone-${statusTone(status, tile.records)}`} title={`${fullStatus}\nClick for this agent's actions`} label={statusText} />
           <ResolveButton control={control} onRun={toggleRun} plans={plans} roleItems={roleItems} name={name} othersLive={otherLiveAgents(task, agent as QueueAgent)} busy={props.resolving} onRequest={request} />
         </div>
           </>
@@ -351,7 +364,8 @@ function Tile(props: {
       <div className="sv-tile-body">
         {agent.runtime !== null ? (
           <AgentTerminal provider={agent.provider} busy={statusTone(status, tile.records) === "working"} compact
-            bridge={props.bridge} viewKey={agent.runtime} handleRef={handleRef} visible={props.visible} over={<AgentNoticeLines agent={notices} />} />
+            bridge={props.bridge} viewKey={agent.runtime} handleRef={handleRef} visible={props.visible} over={<AgentNoticeLines agent={notices} />}
+            onOpenFileLink={fileLinks.onOpenFileLink} fileLinkNotice={fileLinks.fileLinkNotice} />
         ) : (
           <div className="pane-empty">
             <span>{status !== null ? statusText : "No runtime"}</span>
@@ -367,7 +381,7 @@ function Tile(props: {
             ariaLabel={control === null ? `Actions for ${name}` : `${RUN_WORD[control.action]} agent ${name}`}
             title={joinDisplayParts([name, agentLabel(agent), ...(control === null ? ["click for its actions"] : [control.title, "right-click for Done and more"])])}
             {...(control === null ? {} : { onPrimary: toggleRun })}
-            items={() => resolveItems({ plans, roleItems, othersLive: otherLiveAgents(task, agent as QueueAgent), control, onRun: toggleRun, onRequest: request })}
+            items={menuItems}
             label={control === null ? <ProviderGlyph provider={agentGlyphKey(agent)} /> : (
               <>
                 <span className="sv-run-glyph"><ProviderGlyph provider={agentGlyphKey(agent)} /></span>

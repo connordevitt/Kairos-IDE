@@ -96,6 +96,9 @@ export interface CoreSettings extends NotifySettings {
   "permissions.copilot": PermissionMode;
   "permissions.gemini": PermissionMode;
   "permissions.antigravity": PermissionMode;
+  "permissions.openrouter": PermissionMode;
+  "permissions.grok": PermissionMode;
+  "permissions.opencode": PermissionMode;
   /** KAI-130 / KAI-301: the QChat agent's provider (Focus Queue's chatProvider). Default claude. */
   "qchat.provider": QChatProvider;
   /** Null: the App assistant's concrete default (QCHAT_MODEL_DEFAULTS in @kairos/domain/qchat). */
@@ -148,7 +151,7 @@ export interface CoreSettings extends NotifySettings {
 export const IDLE_SUSPEND_MAX_MINUTES = 1_440;
 
 /** The providers with an agent permission setting. */
-export const PERMISSION_PROVIDERS = ["claude", "codex", "kimi", "copilot", "gemini", "antigravity"] as const;
+export const PERMISSION_PROVIDERS = ["claude", "codex", "kimi", "copilot", "gemini", "antigravity", "openrouter", "grok", "opencode"] as const;
 
 /** The launch default for `provider`: its setting, or "ask" for a provider without one. */
 export function permissionDefault(settings: CoreSettings, provider: string): PermissionMode {
@@ -186,6 +189,9 @@ export const SETTING_DEFAULTS: Readonly<CoreSettings> = {
   "permissions.copilot": "ask",
   "permissions.gemini": "ask",
   "permissions.antigravity": "ask",
+  "permissions.openrouter": "bypass",
+  "permissions.grok": "ask",
+  "permissions.opencode": "ask",
   "qchat.provider": "claude",
   "qchat.model": null,
   "qchat.effort": null,
@@ -221,7 +227,7 @@ export const SETTING_KEYS = Object.keys(SETTING_DEFAULTS) as (keyof CoreSettings
 const BOOLEAN_KEYS = new Set<keyof CoreSettings>(["capture.enabled", "capture.store_user_prompts", "placement.enabled", "activity.enabled", "development.steward", "output.structured", "backups.enabled", "scopes.enabled", "qchat.orchestrator.watch", "qchat.orchestrator.quiet", "sessions.resume_after_restart"]);
 const CORE_PROVIDER_KEYS = new Set<keyof CoreSettings>(["placement.provider", "extraction.provider", "cleaner.provider"]);
 const QCHAT_PROVIDER_KEYS = new Set<keyof CoreSettings>(["qchat.provider", "qchat.orchestrator.provider"]);
-const PERMISSION_KEYS = new Set<keyof CoreSettings>(["permissions.claude", "permissions.codex", "permissions.kimi", "permissions.copilot", "permissions.gemini", "permissions.antigravity"]);
+const PERMISSION_KEYS = new Set<keyof CoreSettings>(["permissions.claude", "permissions.codex", "permissions.kimi", "permissions.copilot", "permissions.gemini", "permissions.antigravity", "permissions.openrouter", "permissions.grok", "permissions.opencode"]);
 const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$/;
 /** The model and effort one core agent runs on. */
 export interface ModelSettings {

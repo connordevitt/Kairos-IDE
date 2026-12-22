@@ -261,7 +261,7 @@ export function setupProject(
   const projectId = id(args, "project_id");
   const name = text(args, "name", 200).trim();
   if (getProject(tx, projectId) !== undefined) refuse("E_INVALID_ARGUMENT", "a project with that project_id already exists", { field: "project_id" });
-  if (tx.get("SELECT 1 FROM projects WHERE lower(name) = lower(?)", name) !== undefined) {
+  if (tx.get("SELECT 1 FROM projects WHERE lower(name) = lower(?) AND state <> 'deleted'", name) !== undefined) {
     refuse("E_INVALID_ARGUMENT", PROJECT_SETUP_MESSAGES.name, { field: "name" });
   }
   const prefix = taskPrefixOf(tx, args["task_prefix"]);

@@ -1,6 +1,9 @@
 import type { KairosBridge } from "./bridge.js";
 import { COPILOT_MODEL_CHOICES } from "./copilot-models.js";
 import { ANTIGRAVITY_MODEL_CHOICES } from "./antigravity-models.js";
+import { OPENROUTER_MODEL_CHOICES } from "./openrouter-models.js";
+import { GROK_MODEL_CHOICES } from "./grok-models.js";
+import { OPENCODE_MODEL_CHOICES } from "./opencode-models.js";
 import { GEMINI_MODEL_CHOICES } from "./gemini-models.js";
 import { liveModels, type ModelChoice } from "./model-catalog.js";
 export type { ModelChoice } from "./model-catalog.js";
@@ -15,7 +18,7 @@ export { PERMISSION_MODES, PERMISSION_LABELS, PERMISSION_HELP, PERMISSION_PROVID
 // question), so codex takes a required absolute path. No machine path is
 // built in; the renderer remembers the last value per provider.
 
-export type LaunchProvider = "codex" | "generic" | "kimi" | "claude" | "copilot" | "gemini" | "antigravity";
+export type LaunchProvider = "codex" | "generic" | "kimi" | "claude" | "copilot" | "gemini" | "antigravity" | "openrouter" | "grok" | "opencode";
 
 /** Per-device starting values; the field remembers what the user last launched with. */
 export const LAUNCH_DEFAULTS: Record<LaunchProvider, string> = {
@@ -26,6 +29,9 @@ export const LAUNCH_DEFAULTS: Record<LaunchProvider, string> = {
   copilot: "",
   gemini: "",
   antigravity: "",
+  openrouter: "",
+  grok: "",
+  opencode: "",
 };
 
 export const LAUNCH_FIELD_LABEL: Record<LaunchProvider, string> = {
@@ -36,6 +42,9 @@ export const LAUNCH_FIELD_LABEL: Record<LaunchProvider, string> = {
   copilot: "Copilot binary (absolute path)",
   gemini: "Gemini binary (absolute path)",
   antigravity: "Antigravity binary (absolute path)",
+  openrouter: "Ori binary (absolute path)",
+  grok: "Grok binary (absolute path)",
+  opencode: "OpenCode binary (absolute path)",
 };
 
 export const LAUNCH_FIELD_PLACEHOLDER: Record<LaunchProvider, string> = {
@@ -46,6 +55,9 @@ export const LAUNCH_FIELD_PLACEHOLDER: Record<LaunchProvider, string> = {
   copilot: "/absolute/path/to/copilot",
   gemini: "/absolute/path/to/gemini",
   antigravity: "/absolute/path/to/agy",
+  openrouter: "/absolute/path/to/ori",
+  grok: "/absolute/path/to/grok",
+  opencode: "/Users/<user>/.opencode/bin/opencode",
 };
 
 /**
@@ -89,7 +101,7 @@ export function rememberField(provider: string, value: string): void {
 
 /** The field a provider needs: a command for generic, an absolute binary for every other adapter. */
 export function fieldLabel(provider: string): string {
-  return provider === "generic" ? LAUNCH_FIELD_LABEL.generic : `${provider === "codex" ? "Codex" : provider === "kimi" ? "Kimi" : provider === "claude" ? "Claude" : provider === "copilot" ? "Copilot" : provider === "gemini" ? "Gemini" : provider === "antigravity" ? "Antigravity" : provider} binary (absolute path)`;
+  return provider === "generic" ? LAUNCH_FIELD_LABEL.generic : `${provider === "codex" ? "Codex" : provider === "kimi" ? "Kimi" : provider === "claude" ? "Claude" : provider === "copilot" ? "Copilot" : provider === "gemini" ? "Gemini" : provider === "antigravity" ? "Antigravity" : provider === "openrouter" ? "OpenRouter" : provider === "grok" ? "Grok" : provider === "opencode" ? "OpenCode" : provider === "cursor" ? "Cursor" : provider} binary (absolute path)`;
 }
 
 /** provider_options for one launch, or the message Launch shows instead of sending. */
@@ -102,7 +114,7 @@ export function launchOptions(provider: LaunchProvider | string, field: string):
     return { ok: true, options: { argv } };
   }
   const binary = field.trim();
-  const name = provider === "codex" ? "Codex" : provider === "kimi" ? "Kimi" : provider === "claude" ? "Claude" : provider === "copilot" ? "Copilot" : provider === "gemini" ? "Gemini" : provider === "antigravity" ? "Antigravity" : provider;
+  const name = provider === "codex" ? "Codex" : provider === "kimi" ? "Kimi" : provider === "claude" ? "Claude" : provider === "copilot" ? "Copilot" : provider === "gemini" ? "Gemini" : provider === "antigravity" ? "Antigravity" : provider === "openrouter" ? "OpenRouter" : provider === "grok" ? "Grok" : provider === "opencode" ? "OpenCode" : provider === "cursor" ? "Cursor" : provider;
   // KAI-099: blank means the installed CLI, which kairosd finds itself.
   if (binary === "") return { ok: true, options: { argv: [] } };
   if (!binary.startsWith("/")) return { ok: false, message: `The ${name} binary must be an absolute path, never a command name or shell function.` };
@@ -168,7 +180,7 @@ export function relaunchRuntime(agent: { runtime: RuntimeKey | null; status_runt
  * (KAI-099); Shell uses the generic adapter with a command. Shell shares
  * the "generic" remembered value with Relaunch.
  */
-export type LaunchProfile = "codex" | "claude" | "kimi" | "copilot" | "gemini" | "antigravity" | "shell";
+export type LaunchProfile = "codex" | "claude" | "kimi" | "copilot" | "gemini" | "antigravity" | "openrouter" | "grok" | "opencode" | "shell";
 export type LaunchProfileSpec = { label: string; provider: LaunchProvider; storageKey: string; defaultField: string; fieldLabel: string; placeholder: string };
 export const LAUNCH_PROFILES: Record<LaunchProfile, LaunchProfileSpec> = {
   codex: { label: "Codex", provider: "codex", storageKey: "codex", defaultField: LAUNCH_DEFAULTS.codex, fieldLabel: LAUNCH_FIELD_LABEL.codex, placeholder: LAUNCH_FIELD_PLACEHOLDER.codex },
@@ -176,6 +188,9 @@ export const LAUNCH_PROFILES: Record<LaunchProfile, LaunchProfileSpec> = {
   kimi: { label: "Kimi", provider: "kimi", storageKey: "kimi", defaultField: LAUNCH_DEFAULTS.kimi, fieldLabel: LAUNCH_FIELD_LABEL.kimi, placeholder: LAUNCH_FIELD_PLACEHOLDER.kimi },
   copilot: { label: "Copilot", provider: "copilot", storageKey: "copilot", defaultField: LAUNCH_DEFAULTS.copilot, fieldLabel: LAUNCH_FIELD_LABEL.copilot, placeholder: LAUNCH_FIELD_PLACEHOLDER.copilot },
   gemini: { label: "Gemini", provider: "gemini", storageKey: "gemini", defaultField: LAUNCH_DEFAULTS.gemini, fieldLabel: LAUNCH_FIELD_LABEL.gemini, placeholder: LAUNCH_FIELD_PLACEHOLDER.gemini },
+  openrouter: { label: "OpenRouter (Ori)", provider: "openrouter", storageKey: "openrouter", defaultField: LAUNCH_DEFAULTS.openrouter, fieldLabel: LAUNCH_FIELD_LABEL.openrouter, placeholder: LAUNCH_FIELD_PLACEHOLDER.openrouter },
+  grok: { label: "Grok", provider: "grok", storageKey: "grok", defaultField: LAUNCH_DEFAULTS.grok, fieldLabel: LAUNCH_FIELD_LABEL.grok, placeholder: LAUNCH_FIELD_PLACEHOLDER.grok },
+  opencode: { label: "OpenCode", provider: "opencode", storageKey: "opencode", defaultField: LAUNCH_DEFAULTS.opencode, fieldLabel: LAUNCH_FIELD_LABEL.opencode, placeholder: LAUNCH_FIELD_PLACEHOLDER.opencode },
   antigravity: { label: "Antigravity", provider: "antigravity", storageKey: "antigravity", defaultField: LAUNCH_DEFAULTS.antigravity, fieldLabel: LAUNCH_FIELD_LABEL.antigravity, placeholder: LAUNCH_FIELD_PLACEHOLDER.antigravity },
   shell: { label: "Shell", provider: "generic", storageKey: "generic", defaultField: LAUNCH_DEFAULTS.generic, fieldLabel: LAUNCH_FIELD_LABEL.generic, placeholder: LAUNCH_FIELD_PLACEHOLDER.generic },
 };
@@ -183,7 +198,7 @@ export const LAUNCH_PROFILES: Record<LaunchProfile, LaunchProfileSpec> = {
  * The providers the sheets offer. KAI-218: Antigravity takes Gemini CLI's place, since Google serves
  * personal accounts only there. Gemini stays a provider for running agents, schedules and the CLI.
  */
-export const LAUNCH_PROFILE_ORDER: readonly LaunchProfile[] = ["codex", "claude", "kimi", "copilot", "antigravity", "shell"];
+export const LAUNCH_PROFILE_ORDER: readonly LaunchProfile[] = ["codex", "claude", "kimi", "copilot", "antigravity", "openrouter", "opencode", "shell"];
 const PROFILE_KEY = "kairos.launch.profile";
 
 export function rememberedProfileField(profile: LaunchProfile): string {
@@ -221,7 +236,7 @@ export function launchFailureMessage(message: string): string {
 }
 
 export function isLaunchProfile(value: unknown): value is LaunchProfile {
-  return value === "codex" || value === "claude" || value === "kimi" || value === "copilot" || value === "gemini" || value === "antigravity" || value === "shell";
+  return value === "codex" || value === "claude" || value === "kimi" || value === "copilot" || value === "gemini" || value === "antigravity" || value === "openrouter" || value === "grok" || value === "opencode" || value === "shell";
 }
 
 // ---------------------------------------------------------------------------
@@ -287,6 +302,10 @@ export const MODEL_CHOICES: Record<LaunchProfile, readonly ModelChoice[]> = {
   gemini: GEMINI_MODEL_CHOICES,
   // KAI-218: Antigravity CLI's documented models (antigravity-models.ts).
   antigravity: ANTIGRAVITY_MODEL_CHOICES,
+  // KAI-344: a pick from OpenRouter's public list (openrouter-models.ts).
+  openrouter: OPENROUTER_MODEL_CHOICES,
+  grok: GROK_MODEL_CHOICES,
+  opencode: OPENCODE_MODEL_CHOICES,
   shell: [],
 };
 
@@ -313,6 +332,9 @@ export const PROFILE_CAPS: Record<LaunchProfile, ProfileCaps> = {
   // gemini --help: -m/--model, no effort flag; -i/--prompt-interactive runs the first prompt and stays interactive.
   gemini: { efforts: [], prompt: true, note: "Gemini CLI serves Gemini Code Assist Standard or Enterprise, Vertex AI and paid Gemini API keys, not personal Google accounts (free, AI Pro or Ultra) since 2026-06-18. Auto lets Gemini CLI pick a model per request." },
   // agy --help: --model, --effort; -i/--prompt-interactive runs the first prompt and stays interactive.
+  openrouter: { efforts: [], prompt: true, note: "Sign in once with ori login. Ori Code never asks before it runs a command or edits a file. OpenRouter bills each request to your credits." },
+  grok: { efforts: [], prompt: true, note: "Sign in to Grok once (grok login). API-key route verified against local stub; signed-in daemon route live QA (L1–L4) pending." },
+  opencode: { efforts: [], prompt: true, note: "Connect OpenRouter (opencode auth login or /connect) or use available free models. Free quota may be limited." },
   antigravity: { efforts: [], prompt: true, note: "Sign in to Antigravity once in the walkthrough first. Models and limits follow your Google plan; Antigravity uses another model when yours doesn't include the one you pick." },
   shell: { efforts: null, prompt: false, note: "Shell opens your login shell in the agent's worktree; the prompt is not sent to it." },
 };
@@ -337,6 +359,9 @@ export const LAUNCH_START: Readonly<Record<LaunchProfile, { model: string; effor
   copilot: { model: "auto", effort: "medium" },
   gemini: { model: "auto", effort: "" },
   antigravity: { model: "gemini-4-neon", effort: "medium" },
+  openrouter: { model: "openrouter/auto", effort: "" },
+  grok: { model: "grok-4.6", effort: "high" },
+  opencode: { model: "opencode/deepseek-v4.1-flash-free", effort: "" },
   shell: { model: "", effort: "" },
 };
 
@@ -395,9 +420,9 @@ export function choiceFlags(profile: LaunchProfile, choices: LaunchChoices): str
 }
 function modelFlags(profile: LaunchProfile, { model, effort }: { model: string; effort: string }): string[] {
   const flags: string[] = [];
-  if (model !== "") flags.push(profile === "claude" || profile === "copilot" || profile === "antigravity" ? "--model" : "-m", model);
+  if (model !== "") flags.push(profile === "claude" || profile === "copilot" || profile === "antigravity" || profile === "openrouter" || profile === "grok" || profile === "opencode" ? "--model" : "-m", model);
   if (effort !== "" && profile === "codex") flags.push("-c", `model_reasoning_effort="${effort}"`);
-  if (effort !== "" && (profile === "claude" || profile === "antigravity")) flags.push("--effort", effort);
+  if (effort !== "" && (profile === "claude" || profile === "antigravity" || profile === "openrouter" || profile === "grok")) flags.push("--effort", effort);
   if (effort !== "" && profile === "copilot") flags.push("--reasoning-effort", effort);
   return flags;
 }
@@ -449,6 +474,15 @@ export function profilePlan(profile: LaunchProfile, choices: LaunchChoices, prom
       const first = picked.includePrompt ? prompt.trim() : "";
       return { ok: true, provider: "antigravity", options: { argv: flags, ...perms, ...(first === "" ? {} : { start_args: ["-i", first] }) } };
     }
+    case "openrouter": return { ok: true, provider: "openrouter", options: withStart({ argv: flags }) };
+    case "grok": {
+      const first = picked.includePrompt ? prompt.trim() : "";
+      return { ok: true, provider: "grok", options: { argv: flags, ...perms, ...(first === "" ? {} : { start_args: ["--", first] }) } };
+    }
+    case "opencode": {
+      const first = picked.includePrompt ? prompt.trim() : "";
+      return { ok: true, provider: "opencode", options: { argv: flags, ...perms, ...(first === "" ? {} : { start_args: ["--prompt", first] }) } };
+    }
     case "claude": return { ok: true, provider: "claude", options: withStart({ argv: flags }) };
     case "shell": return { ok: true, provider: "generic", options: { argv: ["/bin/zsh", "-l"] } };
   }
@@ -484,7 +518,7 @@ export function titleFromPrompt(prompt: string): string {
  * unseen (KAI-242): Codex still runs models it hides, and a retired one fails with the CLI's own message.
  */
 export function relaunchFlags(provider: string): string[] {
-  if (!(provider === "codex" || provider === "kimi" || provider === "copilot" || provider === "gemini" || provider === "antigravity")) return [];
+  if (!(provider === "codex" || provider === "kimi" || provider === "copilot" || provider === "gemini" || provider === "antigravity" || provider === "openrouter" || provider === "grok" || provider === "opencode")) return [];
   const saved = savedChoices(provider);
   const choices = validChoices(provider, saved);
   if (typeof saved.model !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:/[\]-]*$/.test(saved.model) || saved.model === choices.model) return modelFlags(provider, choices);

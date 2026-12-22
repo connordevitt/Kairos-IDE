@@ -35,10 +35,7 @@ import { markTaskNoticesViewed } from "./NoticeList.js";
 import { PlacementList } from "./PlacementList.js"; // KAI-239
 import { TaskCard, type CardMove } from "./TaskCard.js";
 import { IconPlus, IconSearch, IconSort } from "./icons.js";
-// KAI-130: the task map views (dependency tree, Kanban board, grid list) open over the workbench.
-import { RAIL_MAP_VIEWS, TASK_MAP_HINTS, TASK_MAP_LABELS, type TaskMapView } from "../taskmap/model.js";
-import { VIEW_ICONS } from "../taskmap/parts.js";
-// KAI-128: Focus Queue's Schedule panel opens over the workbench too.
+// KAI-128: Focus Queue's Schedule icon for exported ScheduleToggle.
 import { IconSchedule, SCHEDULE_HELP } from "../schedule/entry.js";
 // KAI-129: Focus Queue's capacity panel sits under the header, above the tabs, when Settings turns it on.
 import { CapacityPanel } from "../capacity/CapacityPanel.js";
@@ -62,15 +59,7 @@ export type QueueRailProps = {
   footer?: ReactNode;
   /** KAI-127: opens the full Settings page over the workbench. Without it the header shows no Settings button. */
   onOpenSettings?: () => void;
-  /** KAI-130: the task map view open over the workbench, if any. */
-  taskMapView?: TaskMapView | null;
-  /** KAI-130: opens a task map view (null closes it). Without it the rail shows no Tree · Board · Grid row. */
-  onTaskMapView?: (view: TaskMapView | null) => void;
-  /** KAI-128: the Schedule page is open over the workbench. */
-  scheduleOpen?: boolean;
-  /** KAI-128: opens or closes the Schedule page. Without it the rail shows no Schedule toggle or "· N scheduled" link. */
-  onToggleSchedule?: () => void;
-  /** KAI-128: opens the Schedule page (the header link never closes it). */
+  /** KAI-128: opens the Schedule view (the header link never closes it). */
   onOpenSchedule?: () => void;
   /** KAI-128: pending launches plus pending or claimed resumes, for the header link. */
   scheduledCount?: number;
@@ -300,24 +289,6 @@ export function QueueRail(props: QueueRailProps) {
           ) : null}
         </div>
       </div>
-      {props.onTaskMapView !== undefined || props.onToggleSchedule !== undefined ? (
-        // KAI-130: views of the whole project that open in the larger pane; the open one again returns to the workbench.
-        <div className="fq-map-views" role="tablist" aria-label="Task map views">
-          {props.onTaskMapView === undefined ? null : RAIL_MAP_VIEWS.map((view) => {
-            const Icon = VIEW_ICONS[view];
-            // KAI-307: Devices is a version of the board, so Board stays lit there and goes back to the status columns.
-            const open = props.taskMapView === view;
-            const on = open || (view === "board" && props.taskMapView === "devices");
-            return (
-              <button key={view} type="button" role="tab" aria-selected={on} className={on ? "on" : ""} title={open ? "Back to the workbench" : TASK_MAP_HINTS[view]}
-                disabled={project === null} onClick={() => props.onTaskMapView!(open ? null : view)}>
-                <Icon /> {TASK_MAP_LABELS[view]}
-              </button>
-            );
-          })}
-          {props.onToggleSchedule !== undefined ? <ScheduleToggle open={props.scheduleOpen === true} onToggle={props.onToggleSchedule} /> : null}
-        </div>
-      ) : null}
       </>}
       {tab === "qchat" ? (
         <QChatPanel bridge={bridge} target={{ kind: "central", projectId: isAppProject(state.selectedProjectId) ? null : state.selectedProjectId }}

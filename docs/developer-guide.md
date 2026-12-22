@@ -54,6 +54,8 @@ Run one workspace's tests from its folder: `node --test "test/**/*.test.mjs"`. T
 - **Style:** `rustfmt.toml`. The width is 160 because that is how this code was already written.
 - **Lints:** the `[lints]` table in `services/kairos-pty/rust/Cargo.toml` and the identical one in `apps/desktop/src-tauri/Cargo.toml`: clippy's `pedantic` group, no `unwrap` or `expect` in shipped code, and a `SAFETY` comment on every `unsafe` block. Each allowed lint has its reason beside it. At one place, use `#[expect(lint, reason = "...")]`, which fails once it is no longer needed.
 - **Where it runs:** `ci:fast` checks the format when a `.rs` file changed. `ci:quick` adds the lints. `.github/workflows/rust.yml` runs both and the tests on macOS, Linux and Windows, for pull requests and for pushes to main. A Mac never compiles the terminal host's Windows code, so read that lane after changing a `*_windows.rs` file or `win32.rs`.
+- **Errors:** when you change a module whose functions return `Result<_, String>`, give it a small error enum with a `Display` text for each case. Write it by hand: the error crates (`thiserror` and the like) are not approved dependencies. Errors that cross a protocol keep their code, message and details. Do not convert modules you are not otherwise changing (the maintainer, 2026-12-21).
+- **Coverage report:** `.github/workflows/rust-coverage.yml` runs weekly and by hand, on macOS. Its summary lists the terminal host's complex functions that tests miss, and what changed since `scripts/rust-coverage-baseline.json`. It is advisory: a worse score does not fail the run. To accept new scores, download the run's `rust-coverage` artifact and commit its `baseline.json` as that file. Plain `cargo test` coverage is misleading, because most of the host is tested by the Node suites.
 - **A plain `cargo build` never fails on a lint.** Only these checks deny warnings.
 - **Not linted:** code behind the `probe` and `update-drill` features, the iPhone shell (`src/mobile.rs`), and the desktop's Windows and Linux branches.
 
@@ -68,7 +70,7 @@ pnpm --filter @kairos/desktop run tauri:dev    # dev app on the Vite server; bui
 pnpm --filter @kairos/desktop run tauri:build  # release Kairos.app, ad hoc signed, at <target>/release/bundle/macos/
 pnpm --filter @kairos/desktop run build:deps   # tsc -b over the workspace packages apps/desktop/tsconfig.json references
 node apps/desktop/scripts/launch-smoke.mjs --build  # probe build, hidden launch, baseline and kairosd checks
-pnpm --filter @kairos/desktop run package:mac --version 0.0.1  # distributable .app and DMG with the real payload
+pnpm --filter @kairos/desktop run package:mac  # distributable .app and DMG with the real payload
 ```
 
 - **Workspace packages first.** The renderer imports `@kairos/domain`, `@kairos/ksp`, and `@kairos/terminal-state` from their built `dist/`. `tauri:dev` and `tauri:build` run `build:deps` first, so a fresh checkout works. A package added to the renderer needs only a reference in `apps/desktop/tsconfig.json`.
@@ -115,13 +117,13 @@ Every push to main is followed by installing **both** apps, so the change is liv
    `ios:install` (`apps/desktop/scripts/ios-install.mjs`) finds the paired iPhone, refuses an ipa older than HEAD's commit (the usual reason a phone "does not show the fix"), installs, and relaunches the app. Pass `--device <udid>` when several phones are paired.
 3. **Desktop app** (`~/Applications/Kairos.app`). If nothing under `*.rs`, `Cargo.*`, `services` or `packages/ksp` changed since the installed runtime (`~/Library/Application Support/Kairos/runtime/cli-<sha>`), a frontend-only install is enough and leaves kairosd and running agents alone:
    ```sh
-   pnpm run heavy -- --label "package-mac <sha>" -- node apps/desktop/scripts/package-mac.mjs --version <next version> \
+   pnpm run heavy -- --label "package-mac <sha>" -- node apps/desktop/scripts/package-mac.mjs \
      --host "$HOME/Library/Application Support/Kairos/runtime/cli-<installed sha>/kairos-pty/kairos-pty" --out <dir>
    osascript -e 'tell application id "io.github.haelyra.kairos" to quit'
    ditto <dir>/Kairos.app ~/Applications/Kairos.app && open ~/Applications/Kairos.app
    ```
    Otherwise run `node scripts/install-cli.mjs --commit <sha>` in the canonical checkout first, inside the same heavy job as the fast-forward, so canonical main cannot move while the job waits. Then package against the new runtime's `kairos-pty`.
-4. **Check both.** Open the changed screen on the phone and in the app. The installed desktop version is `PlistBuddy -c 'Print CFBundleShortVersionString' ~/Applications/Kairos.app/Contents/Info.plist`.
+4. **Check both.** Open the changed screen on the phone and in the app. The version comes from the Git tags (`node scripts/version.mjs`): never type one, because a hand-numbered `0.0.x` sorts below what is installed. The installed desktop version is `PlistBuddy -c 'Print CFBundleShortVersionString' ~/Applications/Kairos.app/Contents/Info.plist`.
 
 ### Install tiers and batched drains (KAI-195)
 
@@ -145,6 +147,10 @@ Every push to main is followed by installing **both** apps, so the change is liv
   The cutoff is `origin/main` once every agent is paused, so the drain takes everything merged until then. Rebuild and install Kairos.app afterwards as in step 3: launchd jobs cannot build the apps.
 - **First drain from an older coordinator.** A running kairosd from before KAI-220 has neither `install.drain` nor the pause, so the notice stays hidden and step 2 cannot run. Once the maintainer approves, start the drain by hand from the canonical checkout: `node scripts/drain-launch.mjs --repo <canonical checkout> --notify-task <KEY>`. The job sees that the coordinator cannot pause and skips step 2. `drain-install`'s restart suspend closes the agents, and the new kairosd resumes them.
 - **Dry run.** `node scripts/drain-launch.mjs --repo <canonical checkout> --dry-run` runs the job's guards without pausing or stopping anything. Its log and `report.md` are in `~/Library/Caches/kairos/drain-<stamp>/`.
+
+## Release (KAI-290)
+
+A release is a Git tag, and pushing one is the maintainer's decision. `git tag v0.1.0-rc.1 && git push origin v0.1.0-rc.1` starts `.github/workflows/release.yml`, which builds, checks and starts the deb and the AppImage, then prepares a draft pre-release with SHA-256 sums for a person to publish. Only `vX.Y.Z` and `vX.Y.Z-rc.N` count as versions. To build the packages without a release, run the workflow by hand (`gh workflow run release.yml --ref <branch>`); a pull request that changes packaging does the same.
 
 ## Add a package
 

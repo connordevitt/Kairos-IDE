@@ -12,7 +12,7 @@ import { agentSummary } from "@kairos/domain/notifications";
 import type { KairosBridge } from "./bridge.js";
 import { runCommand, type CommandPhase } from "./commands.js";
 import { useNow } from "./hooks.js";
-import { StatusMarkerPopover } from "./StatusMarker.js";
+import { sendFeedback, StatusMarkerPopover } from "./StatusMarker.js";
 import { AgentNotices } from "./agent-notices.js";
 import type { TerminalViewHandle } from "./TerminalView.js";
 import { AgentModel } from "./agent-state.js";
@@ -25,7 +25,15 @@ import { RUN_WORD, resumableRuntime, runAgent, runControl, runFailure, useRunSta
 import { HostBadge, hostStateText, hostTagOf, ownerBlocked } from "./peer-host.js"; // KAI-193 L5
 import { AgentTerminal, AgentViewSwitch, chatSupported } from "./chat/AgentTerminal.js"; // KAI-299
 import { useChatPrefs, type AgentView } from "./chat/chat-prefs.js";
+import { useChatFileLinkOpener } from "./chat/useChatFileLink.js"; // KAI-338
+import { useWorkbenchIntents } from "./workbench/intents.js";
 import { remoteHost } from "@kairos/domain/host";
+import type { QueueAgent, QueueTask } from "./api/tasks.js"; // KAI-335: the status line's menu
+import { isPairedClient, roleMenuItems } from "./agent-role.js";
+import { agentDisplayTitle } from "./queue/agent-labels.js";
+import { MenuButton, type MenuItem } from "./queue/Menu.js";
+import { otherLiveAgents, resolveFailure, resolveItems, resolveMenu, runItems, runResolve, type ResolvePlan } from "./supervise/resolve.js";
+import { findTask, resolveSteps, type OwnTask } from "./supervise/resolve-steps.js";
 
 const RESUMABLE = new Set(["sleeping", "failed", "cancelled"]);
 const TERMINATE_GRACE_MS = 5_000; // M15 section 8
@@ -92,6 +100,11 @@ export function AgentPane(props: { bridge: KairosBridge; agentId: string; loads:
   const state = useSyncExternalStore((notify) => model.subscribe(notify), () => model.current, () => model.current);
   const { vm, error } = state;
   const [markerStatus, setMarkerStatus] = useState<StatusView | null>(null);
+  const [markFailed, setMarkFailed] = useState(false);
+  // KAI-335: a resolve action from the status menu: the one waiting for its confirm, the running one's words, and the last failure.
+  const [pendingResolve, setPendingResolve] = useState<ResolvePlan | null>(null);
+  const [resolving, setResolving] = useState<string | null>(null);
+  const [resolveError, setResolveError] = useState<string | null>(null);
   const pane = useRef<HTMLDivElement>(null);
   const [resumeUnavailable, setResumeUnavailable] = useState<string | null>(null);
   // Relaunch's provider field, per provider; starts from what this device last launched with.
@@ -100,6 +113,13 @@ export function AgentPane(props: { bridge: KairosBridge; agentId: string; loads:
   // KAI-299: this pane's Chat or Terminal view; null follows Settings › Appearance › Agent view.
   const chatDefaults = useChatPrefs();
   const [paneView, setPaneView] = useState<AgentView | null>(null);
+  // KAI-338: clickable file links in the Chat view open in Review (or prompt outside Kairos roots).
+  const intents = useWorkbenchIntents();
+  const fileLinks = useChatFileLinkOpener(bridge, intents, {
+    agent_id: agentId,
+    ...(vm?.agent.task_id !== undefined ? { task_id: vm.agent.task_id } : {}),
+    ...(vm?.task.project_id !== undefined ? { project_id: vm.task.project_id } : {}),
+  });
   const now = useNow();
   const status = vm?.agent.status == null ? null : state.stale ? { ...vm.agent.status, stale: true } : vm.agent.status;
   // The agent's attention records: its own, else the task's records naming it.
@@ -210,7 +230,7 @@ export function AgentPane(props: { bridge: KairosBridge; agentId: string; loads:
   // launch that never spawned), the pane falls back to the command field.
   const { runtime: resumable, key: lastRuntimeKey } = relaunchRuntime(agent, resumeUnavailable);
   const relaunchViaResume = agent.provider === "generic" && resumable !== null;
-  const relaunchField = agent.provider === "codex" || agent.provider === "kimi" || agent.provider === "claude" || agent.provider === "copilot" || agent.provider === "gemini" || agent.provider === "antigravity" ? "" : relaunchFields[agent.provider] ?? rememberedField(agent.provider);
+  const relaunchField = agent.provider === "codex" || agent.provider === "kimi" || agent.provider === "claude" || agent.provider === "copilot" || agent.provider === "gemini" || agent.provider === "antigravity" || agent.provider === "openrouter" || agent.provider === "grok" || agent.provider === "opencode" ? "" : relaunchFields[agent.provider] ?? rememberedField(agent.provider);
   const relaunch = (onPhase: (p: CommandPhase) => void): Promise<CommandPhase> => {
     const plan = relaunchPlan({ provider: agent.provider, taskId: agent.task_id, agentId, runtime: agent.provider === "generic" ? resumable : runtime, field: relaunchField, flags: relaunchFlags(agent.provider) });
     if (!plan.ok) {
@@ -241,6 +261,43 @@ export function AgentPane(props: { bridge: KairosBridge; agentId: string; loads:
     void runAgent(bridge, agent, control.action, () => { void load(); props.loads.refreshTask(agent.task_id); });
   };
 
+  // KAI-335: the status line opens the queue row's menu: Pause or Play, the agent and task actions, the role,
+  // and the status marker. kairosd takes agent.update only on its own Mac, so a paired phone and another
+  // Mac's agent get no agent or task actions.
+  const canResolve = host === null && !isPairedClient(bridge);
+  const named = agent as QueueAgent;
+  const own: OwnTask = { task: () => (model.current.vm?.task ?? null) as QueueTask | null, subscribe: (listener) => model.subscribe(listener) };
+  const ownTask = (): QueueTask => findTask(props.loads, agent.task_id, own) ?? (task as QueueTask);
+  const nameIn = (of: QueueTask): string => agentDisplayTitle(agent, { title: of.title, summary: of.summary ?? null, agentCount: of.agents?.length ?? 0 });
+  const resolve = (plan: ResolvePlan) => {
+    const target = ownTask();
+    setResolveError(null);
+    setResolving(plan.progress);
+    void runResolve(plan, target, named, resolveSteps(bridge, props.loads, own)).then((result) => {
+      if (!result.ok) setResolveError(resolveFailure(result, nameIn(target)));
+    }, (failure: unknown) => setResolveError((failure as Error).message)).finally(() => { setResolving(null); void load(); });
+  };
+  const markRight = async () => {
+    if (shown.current === null) return;
+    try {
+      await sendFeedback(bridge, { agent_id: agentId, verdict: "right", correct: null, note: null, surface: "header", shown: shown.current });
+      setMarkFailed(false);
+    } catch { setMarkFailed(true); } finally { terminalHandle.current?.focus(); }
+  };
+  const statusItems = (): MenuItem[] => {
+    const target = ownTask();
+    const marks: MenuItem[] = status === null ? [] : [
+      { label: "Status wrong?", onSelect: openMarker },
+      { label: "Status is right", onSelect: () => void markRight() },
+    ];
+    const actions = !canResolve ? runItems(control, toggleRun) : resolveItems({
+      plans: resolveMenu(target, named, nameIn(target), now), roleItems: roleMenuItems(bridge, props.loads, named), othersLive: otherLiveAgents(target, named),
+      control, onRun: toggleRun, onRequest: (plan) => { if (plan.confirm !== null) setPendingResolve(plan); else resolve(plan); },
+    });
+    return [...actions, ...(actions.length > 0 && marks.length > 0 ? [{ kind: "separator" as const }] : []), ...marks];
+  };
+  const statusText = resolving ?? control?.note ?? (paused !== null ? pausedText(paused, now) : status === null ? "status unknown" : formatStateAge(status, now, records));
+
   const canRestart = status !== null && (RESUMABLE.has(status.state) || ended !== null);
   const cannotResume = agent.provider === "generic" || runtime === null || (runtimeKey !== null && resumeUnavailable === runtimeKey);
   const showResume = canRestart && !cannotResume && control === null;
@@ -266,14 +323,23 @@ export function AgentPane(props: { bridge: KairosBridge; agentId: string; loads:
           {host !== null ? <HostBadge tag={host} now={now} /> : null}
           {status === null && host !== null ? (
             <span className="muted">{hostStateText(host, now) === null ? `no state from ${host.label} yet` : `last reported: ${hostStateText(host, now)}`}</span>
-          ) : status !== null ? (
-            <button className={`status-line tone-${statusTone(status, records)}`} title={formatStatus(status, now, undefined, records)} onClick={openMarker} onContextMenu={(event) => { event.preventDefault(); openMarker(); }}>
-              {control?.note != null ? control.note : paused !== null ? pausedText(paused, now) : formatStateAge(status, now, records)}
-            </button>
+          ) : status !== null || canResolve || control !== null ? (
+            <MenuButton className={`status-line tone-${statusTone(status, records)}`} ariaLabel={`Status: ${statusText}. Agent actions`} contextMenu disabled={resolving !== null}
+              title={`${status === null ? statusText : formatStatus(status, now, undefined, records)}\nClick for this agent's actions`} items={statusItems}
+              label={<>{statusText} <span aria-hidden="true">▾</span></>} />
           ) : (
             <span className="muted">status unknown</span>
           )}
+          {markFailed ? <span className="mark-error" role="alert">Mark not saved</span> : null}
         </div>
+        {pendingResolve !== null ? (
+          <div className="fq-confirm" role="alertdialog" aria-label={pendingResolve.label}>
+            <span>{pendingResolve.confirm}</span>
+            <button type="button" onClick={() => setPendingResolve(null)}>Keep</button>
+            <button type="button" className={pendingResolve.danger ? "danger" : "primary"} onClick={() => { setPendingResolve(null); resolve(pendingResolve); }}>{pendingResolve.label}</button>
+          </div>
+        ) : null}
+        {resolveError !== null ? <div className="row"><span className="mark-error" role="alert">{resolveError}</span> <button type="button" onClick={() => setResolveError(null)}>Dismiss</button></div> : null}
         {endCause !== null && endCause.key === endedKey && endCauseText(endCause.cause) !== null ? (
           <div className="row">
             <span className="badge" data-end-cause={endCause.cause?.reason}>{endCauseText(endCause.cause)}</span>
@@ -311,7 +377,7 @@ export function AgentPane(props: { bridge: KairosBridge; agentId: string; loads:
             <span>
               <ActionButton label="Relaunch (fresh conversation)" progressLabel="Relaunching…" onRun={relaunch} />
               {/* KAI-099: Codex and Kimi relaunch the installed CLI; only a generic command needs typing. */}
-              {relaunchViaResume || agent.provider === "codex" || agent.provider === "kimi" || agent.provider === "claude" || agent.provider === "copilot" || agent.provider === "gemini" || agent.provider === "antigravity" ? null : (
+              {relaunchViaResume || agent.provider === "codex" || agent.provider === "kimi" || agent.provider === "claude" || agent.provider === "copilot" || agent.provider === "gemini" || agent.provider === "antigravity" || agent.provider === "openrouter" || agent.provider === "grok" || agent.provider === "opencode" ? null : (
                 <input className="launch-field" aria-label={fieldLabel(agent.provider)} title={fieldLabel(agent.provider)} placeholder={fieldLabel(agent.provider)}
                   value={relaunchField} spellCheck={false}
                   onChange={(e) => { const value = e.target.value; setRelaunchFields((fields) => ({ ...fields, [agent.provider]: value })); }} />
@@ -343,6 +409,9 @@ export function AgentPane(props: { bridge: KairosBridge; agentId: string; loads:
           viewKey={runtime}
           visible={props.visible !== false}
           onExit={() => { void load(); }}
+          onOpenFileLink={fileLinks.onOpenFileLink}
+          fileLinkNotice={fileLinks.fileLinkNotice}
+          onShowTerminal={() => setPaneView("terminal")}
           handleRef={(h) => {
             terminalHandle.current = h;
             props.onTerminalHandle?.(h);

@@ -94,6 +94,10 @@
 .sv-tile-agent { display: inline-flex; align-items: center; gap: 4px; min-width: 0; flex: 0 1 auto; color: var(--fq-text-muted); }
 .sv-tile-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sv-status { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fq-text-muted); }
+/* KAI-335: the status is a button that opens the pane's menu; it keeps the look of plain text. */
+button.sv-status { padding: 0; border: 0; background: none; font: inherit; text-align: left; }
+button.sv-state { border: 0; font-family: inherit; }
+button.sv-status:hover:not(:disabled), button.sv-state:hover:not(:disabled) { text-decoration: underline dotted; }
 /* KAI-127: the status and the attention bubble take their status color (tokens.css, tone-*). */
 .sv-status[class*="tone-"] { color: var(--fq-agent-tone, var(--fq-text-muted)); }
 .sv-status.tone-stale, .sv-status.tone-unknown { font-style: italic; }

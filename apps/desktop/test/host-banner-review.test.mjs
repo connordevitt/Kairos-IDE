@@ -17,7 +17,7 @@ const render = (records, onReviewJoin) => renderToStaticMarkup(createElement(Hos
 test("Review shows on a peer_join item when the rail has the hook, and nowhere else", () => {
   const review = async () => true;
   assert.match(render([join], review), /class="fq-review-join"[^>]*>Review</);
-  assert.match(render([join], review), /Acknowledge/, "Acknowledge stays");
+  assert.match(render([join], review), />Dismiss</, "Dismiss stays beside Review (KAI-333: a requested record clears on acknowledge)");
   assert.doesNotMatch(render([join]), />Review</, "no hook, no Review");
   assert.doesNotMatch(render([unresponsive], review), />Review</, "other host records have no Review");
   assert.doesNotMatch(render([join, unresponsive], review), />Review</, "the banner acts on its newest record");

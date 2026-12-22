@@ -27,7 +27,6 @@ import {
   ModuleFileRow, ModuleStatusMenu, moduleStatusOf, runNext, type ProcessContext,
 } from "./parts.js";
 import { MoveConfirm, ProcessHeading, ProcessOff } from "./ProcessTab.js";
-import { ProcessScheduleCard } from "../schedule/entry.js";
 import {
   NO_MODULES_TEXT, aheadText, dependencyList, linkOp, looseModuleTaskKeys, moduleLinkOp, moduleTaskKeys, moduleTaskTag, moduleTitle, nextForYou, phaseProgress, stepTaskKeys, unlinkedTickets,
 } from "./view.js";
@@ -240,7 +239,7 @@ function rememberedGrid(): boolean {
   try { return globalThis.localStorage?.getItem(GRID_KEY) === "1"; } catch { return false; }
 }
 
-export function ProcessBoard(props: { ctx: ProcessContext; maximized: boolean | null; onToggleMaximize?: () => void; initialGrid?: boolean }) {
+export function ProcessBoard(props: { ctx: ProcessContext; maximized: boolean | null; onToggleMaximize?: () => void; initialGrid?: boolean; embedded?: boolean }) {
   const { ctx } = props;
   // null follows the current phase, so a move (here, in the rail, or by the steward) shows the new phase's steps.
   const [viewed, setViewed] = useState<DevelopmentPhase | null>(null);
@@ -250,18 +249,20 @@ export function ProcessBoard(props: { ctx: ProcessContext; maximized: boolean | 
   const [moving, setMoving] = useState<DevelopmentPhase | null>(null);
   const phase = viewed !== null && DEVELOPMENT_PHASES.includes(viewed) ? viewed : ctx.process.currentPhase;
   return (
-    <div className="dev-full">
-      <header className="dev-full-head">
-        <h2>Development process <FeatureExperimentalBadge /></h2>
-        <span className="dev-caption">{ctx.projectName} · {PHASE_TITLES[ctx.process.currentPhase]}</span>
-        <span className="spacer" />
-        <button type="button" className="dev-small-button" onClick={() => ctx.intents.openProjectMap?.()} disabled={ctx.intents.openProjectMap === undefined}
-          title="Open the task dependency map: every task with its status and agents, plus dotted ghost tasks for planned work no task covers yet"><IconMap /> Project map</button>
-        {props.onToggleMaximize !== undefined ? (
-          <button type="button" className="dev-icon-button" aria-label={props.maximized === true ? "Exit full screen" : "Full screen"} title={props.maximized === true ? "Show the other panels again" : "Fill the workbench with the Process view (⇧⌘D)"}
-            onClick={props.onToggleMaximize}><IconExpand /></button>
-        ) : null}
-      </header>
+    <div className={`dev-full${props.embedded ? " embedded" : ""}`}>
+      {props.embedded ? null : (
+        <header className="dev-full-head">
+          <h2>Development process <FeatureExperimentalBadge /></h2>
+          <span className="dev-caption">{ctx.projectName} · {PHASE_TITLES[ctx.process.currentPhase]}</span>
+          <span className="spacer" />
+          <button type="button" className="dev-small-button" onClick={() => ctx.intents.openProjectMap?.()} disabled={ctx.intents.openProjectMap === undefined}
+            title="Open the task dependency map: every task with its status and agents, plus dotted ghost tasks for planned work no task covers yet"><IconMap /> Project map</button>
+          {props.onToggleMaximize !== undefined ? (
+            <button type="button" className="dev-icon-button" aria-label={props.maximized === true ? "Exit full screen" : "Full screen"} title={props.maximized === true ? "Show the other panels again" : "Fill the workbench with the Process view (⇧⌘D)"}
+              onClick={props.onToggleMaximize}><IconExpand /></button>
+          ) : null}
+        </header>
+      )}
       <Timeline ctx={ctx} viewed={phase} onView={(p) => setViewed(p === ctx.process.currentPhase ? null : p)} onMove={setMoving} />
       <MoveConfirm ctx={ctx} phase={moving} onDone={() => setMoving(null)} />
       <div className="dev-full-grid">
@@ -281,8 +282,6 @@ export function ProcessBoard(props: { ctx: ProcessContext; maximized: boolean | 
           <UnlinkedTray ctx={ctx} />
         </div>
         <aside className="dev-full-side">
-          {/* KAI-128: Focus Queue's Project-tab Schedule row; it toggles the Schedule page over the workbench. */}
-          <ProcessScheduleCard />
           <section className="fq-card dev-side-card" aria-label="Steward"><h3>Steward</h3><StewardLine ctx={ctx} /></section>
           <section className="fq-card dev-side-card"><ContractsCard ctx={ctx} /></section>
           <DependencyCard ctx={ctx} />

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { drainInstall, EXIT } from "../drain-install.mjs";
+import { drainInstall, EXIT, rolloutConnectedPeers } from "../drain-install.mjs";
 
 const ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
 const git = (dir, ...args) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", env: ENV, stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -116,4 +116,40 @@ test("guards refuse before anything stops; a dry run stops nothing", async (t) =
   rmSync(join(w.repo, "stray.txt"));
   assert.equal(await drainInstall({ ...w.options, dryRun: true }, w.io), EXIT.ok);
   assert.deepEqual(w.sys.calls.filter((c) => /bootout|quit|backup|suspend/.test(c)), []);
+});
+
+test("KAI-343: rolloutConnectedPeers skips when auto_update_peers is off and triggers drain for online owed peers", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "rollout-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, "node/bin"), { recursive: true });
+  writeFileSync(join(root, "node/bin/node"), "");
+  const cutoff = "a".repeat(40);
+  const peerCalls = [];
+  const makeIo = (autoUpdate) => ({
+    kspCall(_rt, type, body) {
+      if (type === "peer.list") return { code: 0, output: JSON.stringify({ ok: true, body: { sync: { auto_update_peers: autoUpdate } } }) };
+      if (type === "sync.status") {
+        return { code: 0, output: JSON.stringify({ ok: true, body: { peers: [
+          { host_id: "h-owed", label: "Mini", online: true },
+          { host_id: "h-ok", label: "Air", online: true },
+          { host_id: "h-off", label: "Studio", online: false },
+        ] } }) };
+      }
+      if (type === "owner.request") {
+        peerCalls.push({ host_id: body.host_id, type: body.type, expected: body.body?.expected });
+        if (body.type === "install.status") {
+          const owed = body.host_id === "h-owed";
+          return { code: 0, output: JSON.stringify({ ok: true, body: { available: true, drain_owed: owed, target: cutoff, job: { running: false } } }) };
+        }
+        return { code: 0, output: JSON.stringify({ ok: true, body: { started: true, message: "started" } }) };
+      }
+      return { code: 1, output: "{}" };
+    },
+  });
+  const skipped = await rolloutConnectedPeers({ io: makeIo(false), runtime: root, cutoff, log: () => {} });
+  assert.deepEqual(skipped, []);
+  assert.deepEqual(peerCalls, []);
+  const ran = await rolloutConnectedPeers({ io: makeIo(true), runtime: root, cutoff, log: () => {} });
+  assert.deepEqual(ran.map((r) => [r.host_id, r.status]), [["h-owed", "started"], ["h-ok", "up_to_date"]]);
+  assert.deepEqual(peerCalls.filter((c) => c.type === "install.drain"), [{ host_id: "h-owed", type: "install.drain", expected: cutoff }]);
 });

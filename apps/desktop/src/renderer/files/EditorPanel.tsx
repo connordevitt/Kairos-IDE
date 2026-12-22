@@ -117,7 +117,7 @@ function EditorPanelFor({ bridge, root, path, onDirtyChange, visible = true, reg
   const preview = previewViewFor(path);
   const markdown = preview?.kind.id === "markdown";
   const surface = bridge.preview;
-  const page = root.kind === "dropped" && preview?.kind.id === "html" && surface !== undefined;
+  const page = preview?.kind.id === "html" && surface !== undefined;
   const views = editorViewsFor(path, page);
   const pageView = useRef<PageViewHandle | null>(null);
   const [viewMode, setViewModeState] = useState<EditorViewMode>(() => {
@@ -230,7 +230,7 @@ function EditorPanelFor({ bridge, root, path, onDirtyChange, visible = true, reg
       {data !== null ? <DataFullNotice bridge={bridge} root={data} visible={visible} refresh={`${snapshot.generation}:${snapshot.saving}:${snapshot.notice?.text ?? ""}`} /> : null}
       <EditorBanner snapshot={snapshot} path={path} session={session} inPlace={root.kind === "dropped"} />
       <EditorNotice snapshot={snapshot} onDismiss={() => session.dismissNotice()} />
-      {paging ? <PageView ref={pageView} bridge={{ ...bridge, preview: surface }} session={session} snapshot={snapshot} design={viewMode === "design"} visible={visible} /> : null}
+      {paging ? <PageView ref={pageView} bridge={{ ...bridge, preview: surface }} session={session} snapshot={snapshot} design={viewMode === "design"} onMode={(mode) => setViewMode(mode === "edit" ? "design" : "preview")} visible={visible} /> : null}
       {previewing ? (
         <EditorPreview bridge={bridge} root={root} path={path} read={snapshot.read!} text={session.text()} view={preview.view} visible={visible} onOpenDocument={openDocument} />
       ) : null}

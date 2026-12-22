@@ -49,7 +49,7 @@ class FakeElement extends FakeNode {
   labelled(label) { return this.all((n) => n.getAttribute("aria-label") === label)[0] ?? null; }
 }
 class FakeDocument extends FakeNode {
-  visibilityState = "visible"; activeElement = null;
+  visibilityState = "visible"; activeElement = null; hasFocus() { return true; }
   constructor() { super(9, "#document", null); this.documentElement = new FakeElement("html", this); this.body = new FakeElement("body", this); this.appendChild(this.documentElement).appendChild(this.body); }
   createElement(tag) { return new FakeElement(tag, this); }
   createElementNS(namespaceURI, tag) { return Object.assign(new FakeElement(tag, this), { namespaceURI }); }
@@ -79,6 +79,13 @@ export function choose(container, select, value) {
   for (const option of select.options) option.selected = option.value === value;
   select.value = value;
   const event = { type: "change", target: select, srcElement: select, timeStamp: Date.now(), bubbles: true, cancelable: false, defaultPrevented: false, preventDefault() {}, stopPropagation() {} };
+  container.fire(event, true);
+  container.fire(event, false);
+}
+
+/** The user clicks `target` (or right-clicks it, with type "contextmenu"). */
+export function click(container, target, type = "click") {
+  const event = { type, target, srcElement: target, button: type === "click" ? 0 : 2, timeStamp: Date.now(), bubbles: true, cancelable: true, defaultPrevented: false, preventDefault() {}, stopPropagation() {} };
   container.fire(event, true);
   container.fire(event, false);
 }

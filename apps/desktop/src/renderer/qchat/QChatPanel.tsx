@@ -19,7 +19,7 @@
 // KAI-227 (the maintainer, 2026-12-15): the Orchestrator is the shown project's own chat, and says which
 // project it covers above the transcript and on each reply. All shows the All Orchestrator, with
 // each project's Orchestrator in a strip; a click shows that project's.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type PointerEvent } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import {
   QCHAT_ESCALATION_REASON_LABELS, QCHAT_LIMITS, QCHAT_MODE_LABELS, QCHAT_ORCHESTRATOR_TAB_ID, QCHAT_PROVIDER_LABELS, QCHAT_PROVIDERS, QCHAT_WATCH_REASON_LABELS,
   qchatModelDefaults, type QChatMode, type QChatProvider, type QChatWatchReason,
@@ -32,7 +32,10 @@ import { useLiveModels } from "../model-catalog.js";
 import { MenuButton, type MenuItem } from "../queue/Menu.js";
 import { isAppProject } from "@kairos/domain/project-rules";
 import { IconArrowUp, IconChat, IconCheck, IconChevronDown, IconClose, IconCopy, IconPersonCircle, IconPlus, IconStopSquare, IconTerminal } from "../queue/icons.js";
-import { markdownElements } from "../viewers/MarkdownView.js";
+import { markdownElements, type MarkdownLinkOptions } from "../viewers/MarkdownView.js";
+import { chatFileLinkTitle, parseChatFileLink, splitChatLinks, type ChatFileLink } from "../chat/file-links.js"; // KAI-338
+import { useChatFileLinkOpener } from "../chat/useChatFileLink.js";
+import { useWorkbenchIntents } from "../workbench/intents.js";
 import {
   conversationProject, progressText, qchatFeedFor, qchatSettingKeys, readDraft, saveDraft, targetId,
   type QChatEscalationView, type QChatFeed, type QChatLiveView, type QChatMessageView, type QChatNeedsYou, type QChatState, type QChatTabView, type QChatTarget, type QChatView,
@@ -200,7 +203,25 @@ function NeedsYouLines(props: { lines: readonly QChatNeedsYou[]; actions?: Needs
   );
 }
 
-function MessageRow(props: { message: QChatMessageView; agentLabel: string; needsYou?: NeedsYouActions | undefined }) {
+function makeQChatFileLinks(onOpenFileLink: ((link: ChatFileLink) => void) | undefined): MarkdownLinkOptions | undefined {
+  if (onOpenFileLink === undefined) return undefined;
+  return {
+    parseFileLink: (href) => parseChatFileLink(href, { explicit: true }) !== null,
+    onOpenFileLink: (href) => {
+      const link = parseChatFileLink(href, { explicit: true });
+      if (link !== null) onOpenFileLink(link);
+    },
+    linkifyText: (text, keyPrefix) => splitChatLinks(text).map((seg, i) => (
+      seg.kind === "text" ? <Fragment key={`${keyPrefix}${i}`}>{seg.text}</Fragment> : (
+        <button key={`${keyPrefix}${i}`} type="button" className="viewer-md-link chat-file-link" title={chatFileLinkTitle(seg.link)} onClick={() => onOpenFileLink(seg.link)}>
+          {seg.label}
+        </button>
+      )
+    )),
+  };
+}
+
+function MessageRow(props: { message: QChatMessageView; agentLabel: string; needsYou?: NeedsYouActions | undefined; fileLinks?: MarkdownLinkOptions | undefined }) {
   const { message } = props;
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -208,7 +229,7 @@ function MessageRow(props: { message: QChatMessageView; agentLabel: string; need
     const timer = setTimeout(() => setCopied(false), 1_500);
     return () => clearTimeout(timer);
   }, [copied]);
-  const body = useMemo(() => markdownElements(message.text, ""), [message.text]);
+  const body = useMemo(() => markdownElements(message.text, "", undefined, message.role === "user" ? undefined : props.fileLinks), [message.text, message.role, props.fileLinks]);
   const agent = message.role === "agent";
   const watch = message.role === "watch";
   return (
@@ -398,6 +419,9 @@ export type QChatPanelViewProps = {
   /** KAI-227: every project (All included), and how to show another; without them the panel has no strip or All link. */
   projects?: readonly QChatProjectName[] | undefined;
   onSelectProject?: ((projectId: string) => void) | undefined;
+  /** KAI-338: clickable file links in agent replies open in Review (or prompt outside Kairos roots). */
+  onOpenFileLink?: ((link: ChatFileLink) => void) | undefined;
+  fileLinkNotice?: ReactNode;
 };
 
 /** The panel for one feed view; split out so tests render it without a feed. */
@@ -480,6 +504,7 @@ export function QChatPanelView(props: QChatPanelViewProps) {
   const { onSelectProject } = props;
   const provider = state?.provider ?? "claude";
   const live = state?.conversation.live ?? null;
+  const fileLinks = useMemo(() => makeQChatFileLinks(props.onOpenFileLink), [props.onOpenFileLink]);
   const placeholder = !central ? QCHAT_PLACEHOLDER_TASK : orchestrator ? (covered === null ? QCHAT_PLACEHOLDER_ALL : QCHAT_PLACEHOLDER_ORCHESTRATOR) : QCHAT_PLACEHOLDER_CENTRAL;
   const empty = !central ? QCHAT_EMPTY_TASK : orchestrator ? (covered === null ? QCHAT_EMPTY_ALL : QCHAT_EMPTY_ORCHESTRATOR) : QCHAT_EMPTY_CENTRAL;
   return (
@@ -512,7 +537,7 @@ export function QChatPanelView(props: QChatPanelViewProps) {
         {state !== null && view.messages.length === 0 && !responding ? (
           <div className="qchat-empty"><IconChat size={20} /><p>{empty}</p></div>
         ) : null}
-        {view.messages.map((message) => <MessageRow key={message.message_id} message={message} agentLabel={agentLabel} needsYou={needsYou} />)}
+        {view.messages.map((message) => <MessageRow key={message.message_id} message={message} agentLabel={agentLabel} needsYou={needsYou} fileLinks={fileLinks} />)}
         {responding && live !== null && state !== null
           ? <LiveTurn live={live} analyzing={state.conversation.analyzing} provider={state.conversation.turn_provider ?? provider} />
           : responding ? <ProgressRow text={progressText(state?.conversation.turn_provider ?? null, provider)} /> : null}
@@ -529,6 +554,7 @@ export function QChatPanelView(props: QChatPanelViewProps) {
           }}>{confirm.kind === "close" ? "Close Chat" : "Clear Conversation"}</button>
         </div>
       ) : null}
+      {props.fileLinkNotice}
       {view.error !== null ? (
         <div className="fq-card-message qchat-error" role="alert">{view.error} <button type="button" className="fq-link" onClick={() => actions.dismissError()}>Dismiss</button></div>
       ) : null}
@@ -577,6 +603,12 @@ export function QChatPanel(props: { bridge: KairosBridge; target: QChatTarget; p
   const { preferMode, preferSeq } = props;
   const central = props.target.kind === "central";
   const loaded = view.state !== null;
+  const intents = useWorkbenchIntents();
+  const projectId = props.target.kind === "central" ? props.target.projectId ?? null : null;
+  const coveredProject = conversationProject(view.state?.conversation.conversation ?? null) ?? projectId;
+  const fileLinks = useChatFileLinkOpener(props.bridge, intents, {
+    ...(coveredProject !== null ? { project_id: coveredProject } : {}),
+  });
   useEffect(() => {
     if (!central || preferMode === undefined || preferSeq === undefined || preferSeq <= preferredSeqDone || !loaded) return;
     preferredSeqDone = preferSeq;
@@ -584,8 +616,9 @@ export function QChatPanel(props: { bridge: KairosBridge; target: QChatTarget; p
     if (pick === "create") void feed.createTab();
     else if (pick !== null) void feed.selectTab(pick);
   }, [central, preferMode, preferSeq, loaded, feed]);
-  return <QChatPanelView view={view} target={props.target} actions={feed} projectId={props.target.kind === "central" ? props.target.projectId ?? null : null} projectName={props.projectName ?? null}
-    onOpenAgent={props.onOpenAgent} projects={props.projects} onSelectProject={props.onSelectProject} />;
+  return <QChatPanelView view={view} target={props.target} actions={feed} projectId={projectId} projectName={props.projectName ?? null}
+    onOpenAgent={props.onOpenAgent} projects={props.projects} onSelectProject={props.onSelectProject}
+    onOpenFileLink={fileLinks.onOpenFileLink} fileLinkNotice={fileLinks.fileLinkNotice} />;
 }
 
 // ------------------------------------------------------------------ KAI-231: dragging QChat to the other side

@@ -1,0 +1,337 @@
+{
+  "provider": "openrouter",
+  "adapter": "full",
+  "version_range": ">=0.20.3 <0.20.4",
+  "os": "macos",
+  "version_probe": {
+    "value": [
+      "--version"
+    ],
+    "state": "verified-local",
+    "source": "docs/evidence/openrouter-native-integration-plan.md O1",
+    "note": "Prints a JSON envelope when piped; data.version is 0.20.3+9e38eb1."
+  },
+  "launch": {
+    "supported": {
+      "value": true,
+      "state": "verified-local",
+      "source": "docs/evidence/openrouter-native-integration-plan.md O1 to O16",
+      "note": "Ori Code, against a local OpenRouter stand-in; no signed-in account yet."
+    },
+    "argv_template": {
+      "value": [
+        "<kairosd's node>",
+        "<runtime_dir>/ori-run.mjs",
+        "<runtime_dir>/ori-run.json",
+        "--session",
+        "<assigned UUID>"
+      ],
+      "state": "verified-local",
+      "source": "docs/evidence/openrouter-native-integration-plan.md O5, O15",
+      "note": "The runner starts `ori ori-code -- serve --store jsonl:<own store> --socket <private>`, creates the conversation with its instructions and first prompt, then runs `ori ori-code -- tui --socket <private> --session <id>`."
+    },
+    "forbidden_flags": {
+      "value": [
+        "--session",
+        "--resume",
+        "--store",
+        "--socket",
+        "--http-url",
+        "--auth-token-file",
+        "--cwd",
+        "--theme",
+        "--appearance"
+      ],
+      "state": "verified-local",
+      "source": "docs/evidence/openrouter-native-integration-plan.md O2",
+      "note": "The adapter also refuses any option other than --model and --effort."
+    },
+    "prerequisites": {
+      "value": [
+        "OpenRouter sign-in (ori login)",
+        "The Ori Code build that matches this ori, 126 MB, downloaded on the first run"
+      ],
+      "state": "verified-local",
+      "source": "docs/evidence/openrouter-native-integration-plan.md O1, O3"
+    },
+    "cwd_flag": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "not applicable: the PTY spawn sets the working directory"
+    },
+    "config_flag": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "not used: Ori Code has no per-run settings flag"
+    },
+    "context_config_key": {
+      "value": "createSession.instructions",
+      "state": "verified-local",
+      "source": "docs/evidence/openrouter-native-integration-plan.md O7: 240 KB arrived whole, before the repository's AGENTS.md",
+      "note": "Set only when the conversation is created; a resume keeps the first launch's copy."
+    },
+    "context_file_flag": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "not used: Ori Code has no instructions flag"
+    },
+    "sandbox_flag": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Ori Code has no sandbox flag"
+    },
+    "sandbox_mode": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Ori Code has no sandbox flag"
+    },
+    "approval_flag": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Ori Code has no approval flag"
+    },
+    "approval_policy": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Ori Code has no approval policy"
+    },
+    "no_alt_screen_flag": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "none found in ori ori-code -- --help"
+    },
+    "home_env": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Ori Code reads only HOME; no variable moves ~/.ori/agent"
+    },
+    "permission_modes": {
+      "value": {
+        "bypass": []
+      },
+      "state": "verified-local",
+      "source": "docs/evidence/openrouter-native-integration-plan.md O8: a shell command that wrote a file ran with no prompt",
+      "note": "Ori Code never asks, so the adapter refuses every other mode."
+    }
+  },
+  "identity": {
+    "conversation_id_sources": {
+      "value": [
+        "launch:--session",
+        "transcript:session.id"
+      ],
+      "state": "verified-local",
+      "source": "docs/evidence/openrouter-native-integration-plan.md O5"
+    },
+    "id_in_child_env": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "not used: Kairos assigns the id"
+    },
+    "transcript_path_pattern": {
+      "value": "<kairos support>/openrouter/<conversation id>/threads/<thread id>/state.json",
+      "state": "verified-local",
+      "source": "docs/evidence/openrouter-native-integration-plan.md O6"
+    },
+    "rollout_session_meta_is_thread_id": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Codex-only field"
+    }
+  },
+  "status_sources": [
+    {
+      "kind": "hook",
+      "rank": 4,
+      "available": {
+        "value": "unknown",
+        "state": "unknown",
+        "settle_by": "the TUI reports state in OSC 7501 terminal sequences; a reader for them would be a new Kairos channel"
+      },
+      "maps_to_runtime_states": {
+        "value": "unknown",
+        "state": "unknown",
+        "settle_by": "see available"
+      },
+      "expiry_seconds": {
+        "value": 120,
+        "state": "inferred",
+        "source": "M8 section 8.2",
+        "settle_by": "outline 4.3 re-baseline"
+      },
+      "preconditions": {
+        "value": "unknown",
+        "state": "unknown",
+        "settle_by": "see available"
+      }
+    },
+    {
+      "kind": "transcript",
+      "rank": 3,
+      "available": {
+        "value": true,
+        "state": "verified-local",
+        "source": "docs/evidence/openrouter-native-integration-plan.md O6"
+      },
+      "maps_to_runtime_states": {
+        "value": {
+          "turn": "running",
+          "wait.ask_user": "waiting_input",
+          "wait.other": "waiting_input",
+          "turn.completed": "waiting_input",
+          "turn.cancelled": "waiting_input",
+          "turn.failed": "waiting_input"
+        },
+        "state": "verified-local",
+        "source": "docs/evidence/openrouter-native-integration-plan.md O6, O9, O10; openrouter-transcript.ts keys",
+        "note": "wait.other covers wait kinds not seen live, such as an MCP request."
+      },
+      "expiry_seconds": {
+        "value": 300,
+        "state": "inferred",
+        "source": "M8 section 8.2",
+        "settle_by": "not applicable"
+      },
+      "preconditions": {
+        "value": [
+          "the conversation id was assigned by this launch or an explicit resume",
+          "only state after spawn"
+        ],
+        "state": "verified-local",
+        "source": "docs/evidence/openrouter-native-integration-plan.md O6"
+      }
+    },
+    {
+      "kind": "process",
+      "rank": 2,
+      "available": {
+        "value": true,
+        "state": "verified-local",
+        "source": "M2 kairos-pty host events, Kairos-owned"
+      },
+      "maps_to_runtime_states": {
+        "value": {},
+        "state": "verified-local",
+        "source": "M8 section 8.3 rule 4"
+      },
+      "expiry_seconds": {
+        "value": 5,
+        "state": "inferred",
+        "source": "M8 section 8.2 (M1 reconnect window)",
+        "settle_by": "outline 4.3 re-baseline"
+      },
+      "preconditions": {
+        "value": [],
+        "state": "verified-local",
+        "source": "M2"
+      }
+    },
+    {
+      "kind": "heuristic",
+      "rank": 1,
+      "available": {
+        "value": true,
+        "state": "verified-local",
+        "source": "M2 session.list head_seq, Kairos-owned"
+      },
+      "maps_to_runtime_states": {
+        "value": {},
+        "state": "verified-local",
+        "source": "M8 section 8.3 rule 5"
+      },
+      "expiry_seconds": {
+        "value": 120,
+        "state": "inferred",
+        "source": "M8 section 8.2",
+        "settle_by": "outline 4.3 re-baseline"
+      },
+      "preconditions": {
+        "value": [],
+        "state": "verified-local",
+        "source": "M2"
+      }
+    }
+  ],
+  "resume": {
+    "supported": {
+      "value": true,
+      "state": "verified-local",
+      "source": "docs/evidence/openrouter-native-integration-plan.md O5, O15"
+    },
+    "by": {
+      "value": "conversation_id",
+      "state": "verified-local",
+      "source": "docs/evidence/openrouter-native-integration-plan.md O5"
+    },
+    "argv_template": {
+      "value": [
+        "--resume",
+        "<exact recorded UUID>"
+      ],
+      "state": "verified-local",
+      "source": "docs/evidence/openrouter-native-integration-plan.md O15: no prompt replayed"
+    }
+  },
+  "approvals": {
+    "waiting_observable_via": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Ori Code asks for no tool approval; an MCP server's request was not seen live"
+    },
+    "answer_in_terminal": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "see waiting_observable_via"
+    }
+  },
+  "sandbox": {
+    "available": {
+      "value": false,
+      "state": "verified-local",
+      "source": "docs/evidence/openrouter-native-integration-plan.md O2, O8"
+    },
+    "modes": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "no sandbox"
+    },
+    "default_mode": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "no sandbox"
+    }
+  },
+  "hooks": {
+    "kairos_policy": {
+      "value": "none",
+      "state": "verified-local",
+      "source": "docs/evidence/openrouter-native-integration-plan.md O2: Ori Code has no hook setting"
+    },
+    "config_override_shape": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "no hooks"
+    },
+    "sandbox_reaches_sink": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "no sandbox"
+    },
+    "reports_interrupt": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "no hooks"
+    }
+  },
+  "structured_stream": {
+    "tui_thread_subscription": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "GET /v1/agents/sessions/{id}/events exists; not qualified as a source"
+    }
+  },
+  "reviewed": {
+    "by_task": "KAI-344",
+    "at": "2026-12-21"
+  }
+}

@@ -9,8 +9,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   assignLayers, breakCycles, cleanEdges, components, isotonic, layoutTree, restartsFor, topologicalOrder, transitiveReduction, wrapLayers,
 } from "../dist/renderer/taskmap/tree-layout.js";
+import { readFileSync } from "node:fs";
 import {
-  boardColumns, boardMove, byKey, deviceColumns, gridGroups, lineage, mapTasks, openPrerequisites, treeGraph, TASK_MAP_VIEWS,
+  boardColumns, boardMove, byKey, deviceColumns, gridGroups, lineage, mapTasks, openPrerequisites, treeGraph, PROCESS_VIEWS, TASK_MAP_VIEWS,
 } from "../dist/renderer/taskmap/model.js";
 import { DependencyTree, firstZoom, fitZoom, TREE_SIZES } from "../dist/renderer/taskmap/DependencyTree.js";
 import { TaskMapPage } from "../dist/renderer/taskmap/TaskMapPage.js";
@@ -304,21 +305,13 @@ async function loaded(tasks) {
 const noIntents = { openAgent() {}, openDocument() {}, openFiles() {}, setMode() {} };
 const TASKS = () => [T("K-1", "backlog"), T("K-2", "in-progress"), T("K-3", "qa")];
 
-test("the rail shows Tree, Board, and Grid under Focus and Completed, with the open view selected", async () => {
+test("the left-hand rail omits the task-map/schedule row (those views live under Process, KAI-325)", async () => {
   const { bridge, model } = await loaded(TASKS());
-  const html = renderToStaticMarkup(createElement(QueueRail, { bridge, model, intents: noIntents, selectedAgentId: null, taskMapView: "board", onTaskMapView: () => {} }));
-  assert.match(html, /class="fq-map-views" role="tablist" aria-label="Task map views"/);
-  const tabs = [...html.matchAll(/<button[^>]*role="tab" aria-selected="(true|false)"[^>]*title="([^"]*)"[^>]*>(?:<svg[\s\S]*?<\/svg>)? ?(Tree|Board|Grid)<\/button>/g)].map((m) => [m[3], m[1]]);
-  assert.deepEqual(tabs, [["Tree", "false"], ["Board", "true"], ["Grid", "false"]]);
-  assert.ok(html.indexOf("fq-map-views") > html.indexOf("Completed"), "the row sits after the Focus / Completed tabs");
-  // Devices is a version of the board: Board stays lit, and goes back to it rather than closing the page.
-  const devices = renderToStaticMarkup(createElement(QueueRail, { bridge, model, intents: noIntents, selectedAgentId: null, taskMapView: "devices", onTaskMapView: () => {} }));
-  assert.match(devices, /aria-selected="true" class="on" title="Kanban board: [^"]*"/);
-  // Without the handler (the phone, older hosts) there is no row.
-  assert.doesNotMatch(renderToStaticMarkup(createElement(QueueRail, { bridge, model, intents: noIntents, selectedAgentId: null })), /fq-map-views/);
+  const html = renderToStaticMarkup(createElement(QueueRail, { bridge, model, intents: noIntents, selectedAgentId: null }));
+  assert.doesNotMatch(html, /fq-map-views/);
 });
 
-test("the page renders each view from the loaded list", async () => {
+test("the unified Process page renders all six tabs (Tree, Board, Grid, Schedule, Devices, Dev plan)", async () => {
   const { bridge, model } = await loaded(TASKS());
   const render = (view) => renderToStaticMarkup(createElement(TaskMapPage, { bridge, model, intents: noIntents, view, onView: () => {}, onClose: () => {} }));
   const board = render("board");
@@ -338,7 +331,22 @@ test("the page renders each view from the loaded list", async () => {
   assert.match(devices, /Tasks by device/);
   assert.deepEqual([...devices.matchAll(/class="tm-column-title" title="([^"]+)"/g)].map((m) => m[1]), ["This Mac", "No agent"]);
   assert.match(devices, /K-2/);
-  for (const view of TASK_MAP_VIEWS) assert.match(render(view), new RegExp(`aria-selected="true" class="on" title="[^"]*"><svg[\\s\\S]*?</svg> ${{ tree: "Tree", board: "Board", grid: "Grid", devices: "Devices" }[view]}</button>`));
+  const labels = { tree: "Tree", board: "Board", grid: "Grid", schedule: "Schedule", devices: "Devices", devplan: "Dev plan" };
+  assert.deepEqual(
+    [...tree.matchAll(/role="tab"[^>]*><svg[\s\S]*?<\/svg> ([^<]+)<\/button>/g)].map((m) => m[1]),
+    PROCESS_VIEWS.map((v) => labels[v]),
+  );
+  for (const view of PROCESS_VIEWS) {
+    assert.match(render(view), new RegExp(`aria-selected="true" class="on" title="[^"]*"><svg[\\s\\S]*?</svg> ${labels[view]}</button>`));
+  }
+  assert.ok(TASK_MAP_VIEWS.every((v) => PROCESS_VIEWS.includes(v)));
+});
+
+test("no-outlines.css restores dependency tree outlines and edge strokes under borderless defaults (KAI-325)", () => {
+  const css = readFileSync(new URL("../src/renderer/theme/no-outlines.css", import.meta.url), "utf8");
+  assert.match(css, /:is\(\.tm-tree, \.dev-map\)[\s\S]*--fq-border-strong:\s*rgba\(/);
+  assert.match(css, /\.tm-node,/);
+  assert.doesNotMatch(css, /\.tm-node\.match/);
 });
 
 test("tasks without dependencies start collapsed below the graph, and show at once when there is no graph (KAI-238)", () => {

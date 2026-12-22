@@ -1,7 +1,7 @@
 // KAI-158: how the phone's prompt line types a message into any provider's agent (agent-message.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DIALOG_REFUSAL, planMessage } from "../dist/renderer/agent-message.js";
+import { CHOICE_DIALOG_REFUSAL, DIALOG_REFUSAL, planMessage } from "../dist/renderer/agent-message.js";
 
 const PROMPT = ["● Done.", "", "────────────", "❯ ", "────────────"];
 const plan = (text, o = {}) => planMessage({ text, provider: "claude", screen: PROMPT, bracketedPaste: true, gap: 120, ...o });
@@ -54,4 +54,24 @@ test("an option's number picks that option alone", () => {
   assert.deepEqual(plan("1", { provider: "copilot", screen: COPILOT_DIALOG }).writes.map((w) => w.text), ["\r"]);
   // Without a dialog a number is a message like any other.
   assert.deepEqual(plan("3").writes.map((w) => w.text), [paste("3"), "\r"]);
+});
+
+const CLAUDE_RESUME = [
+  "──────────────────────────────────────────",
+  "This session is 3d 1h old and 333.6k tokens.",
+  "",
+  "Resuming the full session uses a lot of your usage limits. Resuming from a summary uses less.",
+  "",
+  "❯ 1. Resume from summary (instant, recommended)",
+  "  2. Resume full session as-is",
+  "  3. Don't ask again",
+  "",
+  "enter to confirm · esc to cancel",
+];
+
+test("an open non-permission choice menu refuses typed prompts so Enter never triggers /compact", () => {
+  assert.deepEqual(plan("Please continue the review", { screen: CLAUDE_RESUME }), { writes: null, refused: CHOICE_DIALOG_REFUSAL });
+  assert.deepEqual(plan("4", { screen: CLAUDE_RESUME }), { writes: null, refused: CHOICE_DIALOG_REFUSAL });
+  assert.deepEqual(plan("2", { screen: CLAUDE_RESUME }).writes.map((w) => w.text), ["\u001b[B", "\r"]);
+  assert.deepEqual(plan("1", { screen: CLAUDE_RESUME }).writes.map((w) => w.text), ["\r"]);
 });

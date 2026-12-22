@@ -1,0 +1,14 @@
+{
+  "type": "file.resolve",
+  "direction": "response",
+  "body": {
+    "status": "root",
+    "root": {
+      "kind": "workspace",
+      "agent_id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f7081a1"
+    },
+    "path": "src/app.ts",
+    "name": "app.ts",
+    "openable": false
+  }
+}

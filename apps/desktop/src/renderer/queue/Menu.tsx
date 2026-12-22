@@ -128,9 +128,10 @@ export function ContextMenu(props: { x: number; y: number; items: () => MenuItem
 /**
  * KAI-110 lane 4: with onPrimary, a click runs it and the menu opens only on
  * right-click (Focus Queue's step marker: click advances, the context menu
- * offers "Mark incomplete").
+ * offers "Mark incomplete"). KAI-335: with contextMenu, a right-click opens
+ * the same menu as the click.
  */
-export function MenuButton(props: { label: ReactNode; ariaLabel: string; className?: string; title?: string; disabled?: boolean; align?: "start" | "end"; items: () => MenuItem[]; onPrimary?: () => void; role?: "tab"; selected?: boolean }) {
+export function MenuButton(props: { label: ReactNode; ariaLabel: string; className?: string; title?: string; disabled?: boolean; align?: "start" | "end"; items: () => MenuItem[]; onPrimary?: () => void; contextMenu?: boolean; role?: "tab"; selected?: boolean }) {
   const [at, setAt] = useState<null | { left: number; top: number; trigger: DOMRect; measured: boolean }>(null);
   const button = useRef<HTMLButtonElement | null>(null);
   const panel = useRef<HTMLDivElement | null>(null);
@@ -161,7 +162,7 @@ export function MenuButton(props: { label: ReactNode; ariaLabel: string; classNa
     <>
       <button ref={button} type="button" className={`fq-menu-button${props.className ? ` ${props.className}` : ""}`} aria-label={props.ariaLabel} aria-haspopup="menu" aria-expanded={at !== null} title={props.title} disabled={props.disabled} onClick={toggle}
         {...(props.role !== undefined ? { role: props.role, "aria-selected": props.selected === true } : {})}
-        {...(props.onPrimary !== undefined ? { onContextMenu: toggle } : {})}>
+        {...(props.onPrimary !== undefined || props.contextMenu === true ? { onContextMenu: toggle } : {})}>
         {props.label}
       </button>
       {at !== null ? (

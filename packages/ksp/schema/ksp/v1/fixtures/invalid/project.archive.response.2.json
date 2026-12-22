@@ -1,0 +1,27 @@
+{
+  "type": "project.archive",
+  "direction": "response",
+  "body": {
+    "project_id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f7081b1",
+    "name": "Alpha",
+    "archived_at": "no",
+    "archive_path": "a",
+    "archive_bytes": 0,
+    "archive_sha256": "a",
+    "stopped_agents": 0,
+    "cancelled_schedules": 0,
+    "preserved_workspace_path": null,
+    "receipt": {
+      "command_id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f7081b0",
+      "type": "project.archive",
+      "input_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "committed_at": "2026-12-21T00:00:00.000Z",
+      "replayed": false
+    }
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/archived_at",
+    "keyword": "type"
+  }
+}

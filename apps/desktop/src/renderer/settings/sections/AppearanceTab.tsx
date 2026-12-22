@@ -45,7 +45,7 @@ const VIEW_SEGMENTS: readonly { value: CardMode; label: string; title: string }[
 ];
 
 const STYLE_SEGMENTS: readonly { value: ViewStyle; label: string; title: string }[] = [
-  { value: "minimal", label: "Minimal", title: "Compressed cards, name-and-state Supervise panes, no capacity panel" },
+  { value: "minimal", label: "Minimal", title: "Condensed cards, name-and-state Supervise panes, no capacity panel" },
   { value: "custom", label: "Custom", title: "Your own mix of the settings below" },
   { value: "maximal", label: "Maximal", title: "Full cards, full Supervise panes, and the capacity panel" },
 ];

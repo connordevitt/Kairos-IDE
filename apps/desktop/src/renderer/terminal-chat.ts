@@ -34,6 +34,8 @@ export type ChatTranscript = {
   entries: ChatEntry[];
   /** The agent's spinner line while it works ("Cogitating… · 2m 14s"), else null. */
   working: string | null;
+  /** True when unrecognized text appeared after the last user turn with no formatted agent reply yet. */
+  unparsedOutput?: boolean;
 };
 
 /** What the chat view reads from a terminal: logical lines, the agent's input row, and the screen's rows as text. */
@@ -73,13 +75,13 @@ const TOOL_HEADS: readonly RegExp[] = [
   /^\S+ task (?:started|finished|completed|failed) in (?:the )?background\b/u, // Kimi background tasks
 ];
 /** A summary row under a reply (Kimi, Antigravity): what the turn did, not what it said. */
-const SUMMARY = /^(?:Thought for \d|Thinking\b|(?:Ran|Read|Reading|Searched|Searching|Explored|Running|Edited|Wrote|Updated|Called|Checked|Used) \d+ |… \+\d+|\S+ task (?:started|finished|completed|failed) in (?:the )?background)/u;
+const SUMMARY = /^(?:Thought for \d|Thinking\b|(?:Ran|Read|Reading|Searched|Searching|Explored|Running|Edited|Wrote|Updated|Called|Checked|Used) \d+ |… \+\d+|… \d+ more actions\b|\S+ task (?:started|finished|completed|failed) in (?:the )?background)/u;
 /** Words that make a summary row a count of actions rather than prose. */
-const SUMMARY_WORDS = /\d+ (?:files?|patterns?|commands?|tools?|tasks?|searches|directories)\b|Thought for|in (?:the )?background/u;
+const SUMMARY_WORDS = /\d+ (?:files?|patterns?|commands?|tools?|tasks?|searches|directories)\b|more actions\b|Thought for|in (?:the )?background/u;
 /** The spinner's own words for "working": the line counts as the working status only with them. */
 const INTERRUPT = /\b(?:esc|ctrl\+c) to (?:interrupt|cancel|stop)\b/iu;
-/** Chrome in plain rows: tips, recaps, hints, update notices. */
-const CHROME = /^(?:Tip:|※|⎿|\?\s+for shortcuts|⏵⏵|Press |Update available|context left|esc to)/iu;
+/** Chrome in plain rows: tips, recaps, hints, update notices, collapsed action counters. */
+const CHROME = /^(?:Tip:|※|⎿|\?\s+for shortcuts|⏵⏵|Press |Update available|context left|esc to|… \d+ more actions\b)/iu;
 /** A permission dialog's option row; never a user turn. */
 const OPTION = /^\s*(?:[❯›>]\s*)?\d\.\s/u;
 /** A code line as Claude Code shows edits: "  12 +  code". */
@@ -89,7 +91,7 @@ const LIST_ITEM = /^(?:[-*•◦▪‣]|\d{1,3}[.)])\s/u;
 const chars = (text: string) => [...text];
 const leadOf = (text: string) => text.length - text.replace(/^[ \u00a0]+/u, "").length;
 
-type Block = { kind: "user" | "reply" | "tool" | "status" | "plain"; lines: LogicalLine[]; lead: number; textAt: number; row: number };
+type Block = { kind: "user" | "reply" | "tool" | "status" | "plain"; lines: LogicalLine[]; lead: number; textAt: number; row: number; hasToolOutput?: boolean };
 
 /** The marker that starts a block on this line, and where its text starts; null for a continuation or a plain line. */
 function markerOf(text: string): { kind: Block["kind"]; lead: number; textAt: number } | null {
@@ -98,6 +100,8 @@ function markerOf(text: string): { kind: Block["kind"]; lead: number; textAt: nu
   const cs = chars(text.slice(lead));
   const mark = cs[0];
   if (mark === undefined) return null;
+  // Indented `•` (lead 2) inside an unmarked reply (Antigravity CLI 1.6.0) is a bullet item, not a Codex reply marker.
+  if (mark === "•" && lead >= 2) return null;
   const after = cs[1];
   if (after !== undefined && after !== " " && after !== "\u00a0") return null;
   let textAt = lead + mark.length;
@@ -113,27 +117,39 @@ function markerOf(text: string): { kind: Block["kind"]; lead: number; textAt: nu
 function blocksOf(lines: readonly LogicalLine[]): Block[] {
   const blocks: Block[] = [];
   let open: Block | null = null;
+  let sawBlank = false;
   for (const line of lines) {
     const text = line.text;
     if (text.trim() === "") {
       open?.lines.push(line);
+      sawBlank = true;
       continue;
     }
     let marker = markerOf(text);
     // Tool output (Claude `⎿`, Codex `└`) indented under a block belongs to it: it makes that block a tool call.
-    if (marker !== null && open !== null && marker.kind === "tool" && leadOf(text) > open.lead && /^\s*[⎿└]/u.test(text)) marker = null;
+    if (marker !== null && open !== null && marker.kind === "tool" && leadOf(text) > open.lead && /^\s*[⎿└]/u.test(text)) {
+      open.hasToolOutput = true;
+      marker = null;
+    }
     if (marker !== null) {
       open = { kind: marker.kind, lines: [line], lead: marker.lead, textAt: marker.textAt, row: line.row };
       blocks.push(open);
+      sawBlank = false;
       continue;
     }
     const lead = leadOf(text);
-    if (open !== null && lead > open.lead) {
+    // Antigravity CLI 1.6.0 prints replies indented by 2 spaces with no `●` marker after a blank line
+    // following a tool/thought header (without `⎿`/`└` output). Don't swallow that reply into the tool block.
+    const afterBlankToolHeader = sawBlank && open !== null && open.lead === 0 && !open.hasToolOutput
+      && (open.kind === "tool" || (open.kind === "reply" && isToolCall(open)));
+    if (open !== null && lead > open.lead && !afterBlankToolHeader) {
       open.lines.push(line);
+      sawBlank = false;
       continue;
     }
     open = { kind: "plain", lines: [line], lead, textAt: lead, row: line.row };
     blocks.push(open);
+    sawBlank = false;
   }
   for (const block of blocks) while (block.lines.length > 1 && block.lines[block.lines.length - 1]!.text.trim() === "") block.lines.pop();
   return blocks;
@@ -237,6 +253,8 @@ export function chatTranscript(lines: readonly LogicalLine[], o: { inputRow?: nu
   const entries: ChatEntry[] = [];
   let working: string | null = null;
   let seen = false; // a user or reply block came before: plain rows before it are the banner
+  let sawTool = false; // a tool/thought block came since the last user prompt
+  let droppedProse = false; // unrecognized non-chrome plain text dropped since the last user prompt
   for (const block of blocks) {
     const head = block.lines[0]!.text.slice(block.textAt).trim();
     let kind = block.kind;
@@ -247,17 +265,28 @@ export function chatTranscript(lines: readonly LogicalLine[], o: { inputRow?: nu
       working = INTERRUPT.test(head) ? cleanStatus(head) : null;
       continue;
     }
-    if (kind === "tool") continue;
+    if (kind === "tool") {
+      if (seen) sawTool = true;
+      continue;
+    }
     if (kind === "plain") {
-      if (!seen || block.lines[0]!.art || CHROME.test(head)) continue;
-      // Text a provider prints with no marker after a reply (a second paragraph at the margin) joins the reply.
+      if (!seen || block.lines[0]!.art || CHROME.test(head) || BOX_TOP.test(head)) continue;
+      if (SUMMARY.test(head) && (allDim(block.lines[0]!) || SUMMARY_WORDS.test(head))) continue;
       const last = entries[entries.length - 1];
-      if (last?.role !== "agent") continue;
+      // Text a provider prints with no marker after a reply joins the reply; indented prose after a
+      // tool/thought block (Antigravity CLI 1.6.0 dropped the leading `●`) starts the reply.
+      const unmarkedReply = sawTool && block.lead > 0 && !/^\s*[⎿└]/u.test(block.lines[0]!.text) && !NUMBERED_CODE.test(block.lines[0]!.text);
+      if (last?.role !== "agent" && !unmarkedReply) {
+        if (last?.role === "user" && head !== "") droppedProse = true;
+        continue;
+      }
       kind = "reply";
     }
     seen = true;
     working = null;
     const role = kind === "user" ? "user" : "agent";
+    if (role === "user") { sawTool = false; droppedProse = false; }
+    else droppedProse = false;
     const lines = chatLines(block);
     if (lines.length === 0) continue;
     const last = entries[entries.length - 1];
@@ -272,7 +301,8 @@ export function chatTranscript(lines: readonly LogicalLine[], o: { inputRow?: nu
     const firstUser = entries.findIndex((e) => e.role === "user");
     if (firstUser > 0) entries.splice(0, firstUser);
   }
-  return { entries, working };
+  const unparsedOutput = droppedProse && entries.length > 0 && entries[entries.length - 1]!.role === "user";
+  return unparsedOutput ? { entries, working, unparsedOutput: true } : { entries, working };
 }
 
 /** A chat line's plain text, for tests and copying. */

@@ -226,7 +226,7 @@ export function trackIdFor(taskId: string | null, projectId: string | null): str
   return projectId !== null ? projectAppTrack(projectId) : APP_TRACK_ID;
 }
 
-const PROVIDER_NAMES: Readonly<Record<string, string>> = { claude: "Claude", codex: "Codex", kimi: "Kimi", copilot: "Copilot", gemini: "Gemini", antigravity: "Antigravity", shell: "Shell", generic: "Command" };
+const PROVIDER_NAMES: Readonly<Record<string, string>> = { claude: "Claude", codex: "Codex", kimi: "Kimi", copilot: "Copilot", gemini: "Gemini", antigravity: "Antigravity", openrouter: "OpenRouter", grok: "Grok", opencode: "OpenCode", cursor: "Cursor", shell: "Shell", generic: "Command" };
 export const providerName = (provider: string): string => PROVIDER_NAMES[provider] ?? (provider === "" ? "Agent" : provider[0]!.toUpperCase() + provider.slice(1));
 const shortId = (id: string): string => id.slice(0, 8);
 

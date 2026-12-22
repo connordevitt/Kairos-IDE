@@ -1,0 +1,9 @@
+{
+  "type": "file.open",
+  "direction": "request",
+  "body": {
+    "command_id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f7081b2",
+    "abs_path": "/Users/hira/Documents/notes.pdf",
+    "action": "reveal"
+  }
+}

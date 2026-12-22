@@ -1,0 +1,2158 @@
+{
+ "$schema": "https://raw.githubusercontent.com/minikin/cargo-crap/main/schemas/report-v1.json",
+ "version": "0.11.0",
+ "entries": [
+  {
+   "file": "services/kairos-pty/rust/src/config.rs",
+   "function": "Config::recordings",
+   "line": 30,
+   "cyclomatic": 6,
+   "coverage": 100,
+   "crap": 6
+  },
+  {
+   "file": "services/kairos-pty/rust/src/config.rs",
+   "function": "lowered",
+   "line": 43,
+   "cyclomatic": 4,
+   "coverage": 100,
+   "crap": 4
+  },
+  {
+   "file": "services/kairos-pty/rust/src/config.rs",
+   "function": "parse",
+   "line": 51,
+   "cyclomatic": 17,
+   "coverage": 86,
+   "crap": 17.793016
+  },
+  {
+   "file": "services/kairos-pty/rust/src/fdlimit.rs",
+   "function": "original_soft",
+   "line": 60,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/fdlimit.rs",
+   "function": "raise",
+   "line": 44,
+   "cyclomatic": 3,
+   "coverage": 91.66666666666666,
+   "crap": 3.0052083333333335
+  },
+  {
+   "file": "services/kairos-pty/rust/src/fdlimit.rs",
+   "function": "read",
+   "line": 33,
+   "cyclomatic": 2,
+   "coverage": 83.33333333333334,
+   "crap": 2.0185185185185186
+  },
+  {
+   "file": "services/kairos-pty/rust/src/fdlimit.rs",
+   "function": "restore_in_child",
+   "line": 67,
+   "cyclomatic": 3,
+   "coverage": 90.9090909090909,
+   "crap": 3.006761833208114
+  },
+  {
+   "file": "services/kairos-pty/rust/src/fdlimit.rs",
+   "function": "target",
+   "line": 20,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/frame.rs",
+   "function": "FrameDecoder::push",
+   "line": 145,
+   "cyclomatic": 10,
+   "coverage": 100,
+   "crap": 10
+  },
+  {
+   "file": "services/kairos-pty/rust/src/frame.rs",
+   "function": "bytes_to_uuid",
+   "line": 61,
+   "cyclomatic": 6,
+   "coverage": 100,
+   "crap": 6
+  },
+  {
+   "file": "services/kairos-pty/rust/src/frame.rs",
+   "function": "check_binary_rules",
+   "line": 120,
+   "cyclomatic": 8,
+   "coverage": 88.23529411764706,
+   "crap": 8.104213311622226
+  },
+  {
+   "file": "services/kairos-pty/rust/src/frame.rs",
+   "function": "encode_binary",
+   "line": 83,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/frame.rs",
+   "function": "encode_control",
+   "line": 72,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/frame.rs",
+   "function": "is_uuid",
+   "line": 39,
+   "cyclomatic": 2,
+   "coverage": 90,
+   "crap": 2.004
+  },
+  {
+   "file": "services/kairos-pty/rust/src/frame.rs",
+   "function": "nibble",
+   "line": 57,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/frame.rs",
+   "function": "parse_binary",
+   "line": 97,
+   "cyclomatic": 5,
+   "coverage": 95.23809523809523,
+   "crap": 5.0026994924954105
+  },
+  {
+   "file": "services/kairos-pty/rust/src/frame.rs",
+   "function": "parse_control_body",
+   "line": 184,
+   "cyclomatic": 3,
+   "coverage": 100,
+   "crap": 3
+  },
+  {
+   "file": "services/kairos-pty/rust/src/frame.rs",
+   "function": "replace_lone_surrogates",
+   "line": 201,
+   "cyclomatic": 10,
+   "coverage": 100,
+   "crap": 10
+  },
+  {
+   "file": "services/kairos-pty/rust/src/frame.rs",
+   "function": "surrogate_at",
+   "line": 192,
+   "cyclomatic": 6,
+   "coverage": 100,
+   "crap": 6
+  },
+  {
+   "file": "services/kairos-pty/rust/src/frame.rs",
+   "function": "uuid_to_bytes",
+   "line": 50,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::accept",
+   "line": 527,
+   "cyclomatic": 2,
+   "coverage": 89.74358974358975,
+   "crap": 2.0043156492860636
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::append",
+   "line": 1159,
+   "cyclomatic": 7,
+   "coverage": 100,
+   "crap": 7
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::begin_terminate",
+   "line": 1537,
+   "cyclomatic": 6,
+   "coverage": 96.55172413793103,
+   "crap": 6.0014760752798395
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::clear_timer",
+   "line": 487,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::close",
+   "line": 572,
+   "cyclomatic": 5,
+   "coverage": 100,
+   "crap": 5
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::connection_error",
+   "line": 621,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::dims_at",
+   "line": 1259,
+   "cyclomatic": 4,
+   "coverage": 91.66666666666666,
+   "crap": 4.0092592592592595
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::dispatch_checked",
+   "line": 710,
+   "cyclomatic": 18,
+   "coverage": 97.36842105263158,
+   "crap": 18.005904650823734
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::drain",
+   "line": 1639,
+   "cyclomatic": 4,
+   "coverage": 100,
+   "crap": 4
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::drop_stream",
+   "line": 878,
+   "cyclomatic": 5,
+   "coverage": 100,
+   "crap": 5
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::end_flight",
+   "line": 1754,
+   "cyclomatic": 3,
+   "coverage": 100,
+   "crap": 3
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::enforce_retention",
+   "line": 917,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::event",
+   "line": 627,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::exit_drained",
+   "line": 1675,
+   "cyclomatic": 4,
+   "coverage": 100,
+   "crap": 4
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::finish_exit",
+   "line": 1581,
+   "cyclomatic": 12,
+   "coverage": 98.07692307692307,
+   "crap": 12.00102412380519
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::finish_request",
+   "line": 634,
+   "cyclomatic": 4,
+   "coverage": 100,
+   "crap": 4
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::fire_timers",
+   "line": 491,
+   "cyclomatic": 16,
+   "coverage": 64.28571428571429,
+   "crap": 27.661807580174923
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::flush_ack",
+   "line": 1468,
+   "cyclomatic": 2,
+   "coverage": 90,
+   "crap": 2.004
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::handle",
+   "line": 429,
+   "cyclomatic": 25,
+   "coverage": 80.48780487804879,
+   "crap": 29.64299705459873
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::hello",
+   "line": 753,
+   "cyclomatic": 11,
+   "coverage": 95.16129032258065,
+   "crap": 11.013707999060118
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::input_ack",
+   "line": 1441,
+   "cyclomatic": 6,
+   "coverage": 100,
+   "crap": 6
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::lease_set",
+   "line": 1509,
+   "cyclomatic": 5,
+   "coverage": 100,
+   "crap": 5
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::listen",
+   "line": 310,
+   "cyclomatic": 3,
+   "coverage": 100,
+   "crap": 3
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::live_count",
+   "line": 833,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::lookup",
+   "line": 821,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::maybe_finish_drain",
+   "line": 1655,
+   "cyclomatic": 7,
+   "coverage": 88.23529411764706,
+   "crap": 7.079788316710768
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::model_pointer_active",
+   "line": 1155,
+   "cyclomatic": 4,
+   "coverage": 100,
+   "crap": 4
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::new",
+   "line": 271,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::on_binary",
+   "line": 1387,
+   "cyclomatic": 14,
+   "coverage": 91.66666666666666,
+   "crap": 14.113425925925927
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::on_child_exit",
+   "line": 1567,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::on_control",
+   "line": 657,
+   "cyclomatic": 19,
+   "coverage": 97.91666666666666,
+   "crap": 19.003264250578702
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::on_frames",
+   "line": 644,
+   "cyclomatic": 5,
+   "coverage": 100,
+   "crap": 5
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::on_pty_data",
+   "line": 1127,
+   "cyclomatic": 4,
+   "coverage": 91.66666666666666,
+   "crap": 4.0092592592592595
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::on_stream_ack",
+   "line": 1282,
+   "cyclomatic": 4,
+   "coverage": 93.33333333333333,
+   "crap": 4.004740740740741
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::os_stop",
+   "line": 1694,
+   "cyclomatic": 6,
+   "coverage": 94.73684210526315,
+   "crap": 6.0052485785099865
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::os_stop_drain",
+   "line": 1715,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::overrun",
+   "line": 1298,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::pausing_pointer",
+   "line": 1142,
+   "cyclomatic": 6,
+   "coverage": 100,
+   "crap": 6
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::pick",
+   "line": 1329,
+   "cyclomatic": 6,
+   "coverage": 100,
+   "crap": 6
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::publish_state",
+   "line": 858,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::pump",
+   "line": 1350,
+   "cyclomatic": 9,
+   "coverage": 86.66666666666667,
+   "crap": 9.192
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::queue_pump",
+   "line": 1311,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::release",
+   "line": 865,
+   "cyclomatic": 3,
+   "coverage": 100,
+   "crap": 3
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::remove_row",
+   "line": 903,
+   "cyclomatic": 4,
+   "coverage": 91.66666666666666,
+   "crap": 4.0092592592592595
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::resize",
+   "line": 1490,
+   "cyclomatic": 6,
+   "coverage": 100,
+   "crap": 6
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::respond",
+   "line": 609,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::respond_error",
+   "line": 613,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::review_flow",
+   "line": 1187,
+   "cyclomatic": 10,
+   "coverage": 100,
+   "crap": 10
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::run",
+   "line": 399,
+   "cyclomatic": 11,
+   "coverage": 100,
+   "crap": 11
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::run_pumps",
+   "line": 1317,
+   "cyclomatic": 4,
+   "coverage": 100,
+   "crap": 4
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::running",
+   "line": 1481,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::send_control",
+   "line": 597,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::serve_endpoint",
+   "line": 324,
+   "cyclomatic": 8,
+   "coverage": 83.87096774193549,
+   "crap": 8.26853747776174
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::session_by_key",
+   "line": 1763,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::set_timer",
+   "line": 480,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::snapshot",
+   "line": 1723,
+   "cyclomatic": 9,
+   "coverage": 93.10344827586206,
+   "crap": 9.026569355037108
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::spawn",
+   "line": 944,
+   "cyclomatic": 40,
+   "coverage": 98.73417721518987,
+   "crap": 40.003245179387434
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::spawn_result",
+   "line": 1115,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::subscribe",
+   "line": 1218,
+   "cyclomatic": 11,
+   "coverage": 94.28571428571428,
+   "crap": 11.022577259475218
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::summary",
+   "line": 837,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::terminate",
+   "line": 1523,
+   "cyclomatic": 7,
+   "coverage": 100,
+   "crap": 7
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::trim_streams",
+   "line": 932,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::unsubscribe",
+   "line": 1273,
+   "cyclomatic": 3,
+   "coverage": 87.5,
+   "crap": 3.017578125
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Host::write_reply",
+   "line": 1767,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Session::key",
+   "line": 131,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Session::live",
+   "line": 127,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "Session::write_input",
+   "line": 135,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "State::name",
+   "line": 68,
+   "cyclomatic": 6,
+   "coverage": 100,
+   "crap": 6
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "check_dims",
+   "line": 255,
+   "cyclomatic": 3,
+   "coverage": 100,
+   "crap": 3
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "check_grace",
+   "line": 263,
+   "cyclomatic": 3,
+   "coverage": 100,
+   "crap": 3
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "check_u32",
+   "line": 248,
+   "cyclomatic": 3,
+   "coverage": 100,
+   "crap": 3
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "conn_reader",
+   "line": 1774,
+   "cyclomatic": 8,
+   "coverage": 93.75,
+   "crap": 8.015625
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "errno_code",
+   "line": 1813,
+   "cyclomatic": 5,
+   "coverage": 71.42857142857143,
+   "crap": 5.5830903790087465
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "fail",
+   "line": 40,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "fail_with",
+   "line": 45,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "get_int",
+   "line": 244,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "get_str",
+   "line": 240,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "key_str",
+   "line": 236,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/host.rs",
+   "function": "resolve_executable",
+   "line": 1824,
+   "cyclomatic": 9,
+   "coverage": 100,
+   "crap": 9
+  },
+  {
+   "file": "services/kairos-pty/rust/src/keeper.rs",
+   "function": "close_inherited_fds",
+   "line": 196,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/keeper.rs",
+   "function": "encode_command",
+   "line": 167,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/keeper.rs",
+   "function": "main",
+   "line": 40,
+   "cyclomatic": 10,
+   "coverage": 71.01449275362319,
+   "crap": 12.43524530530366
+  },
+  {
+   "file": "services/kairos-pty/rust/src/keeper.rs",
+   "function": "parse_line",
+   "line": 209,
+   "cyclomatic": 4,
+   "coverage": 100,
+   "crap": 4
+  },
+  {
+   "file": "services/kairos-pty/rust/src/keeper.rs",
+   "function": "read_command",
+   "line": 144,
+   "cyclomatic": 7,
+   "coverage": 94.73684210526315,
+   "crap": 7.007143898527482
+  },
+  {
+   "file": "services/kairos-pty/rust/src/keeper.rs",
+   "function": "wait_status",
+   "line": 179,
+   "cyclomatic": 5,
+   "coverage": 60,
+   "crap": 6.6000000000000005
+  },
+  {
+   "file": "services/kairos-pty/rust/src/limits.rs",
+   "function": "limits",
+   "line": 46,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/limits.rs",
+   "function": "protocol",
+   "line": 37,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/limits.rs",
+   "function": "retained_exits",
+   "line": 42,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/log.rs",
+   "function": "Log::new",
+   "line": 26,
+   "cyclomatic": 5,
+   "coverage": 100,
+   "crap": 5
+  },
+  {
+   "file": "services/kairos-pty/rust/src/log.rs",
+   "function": "Log::rotate",
+   "line": 66,
+   "cyclomatic": 4,
+   "coverage": 0,
+   "crap": 20
+  },
+  {
+   "file": "services/kairos-pty/rust/src/log.rs",
+   "function": "Log::write",
+   "line": 38,
+   "cyclomatic": 7,
+   "coverage": 84.61538461538461,
+   "crap": 7.178425125170687
+  },
+  {
+   "file": "services/kairos-pty/rust/src/log.rs",
+   "function": "open",
+   "line": 17,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/main.rs",
+   "function": "block_stop_signals",
+   "line": 49,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/main.rs",
+   "function": "die",
+   "line": 40,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/main.rs",
+   "function": "main",
+   "line": 84,
+   "cyclomatic": 9,
+   "coverage": 82.85714285714286,
+   "crap": 9.40806997084548
+  },
+  {
+   "file": "services/kairos-pty/rust/src/main.rs",
+   "function": "version_line",
+   "line": 36,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/main.rs",
+   "function": "wait_stop_signals",
+   "line": 64,
+   "cyclomatic": 1,
+   "coverage": 86.66666666666667,
+   "crap": 1.0023703703703704
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::close_model",
+   "line": 561,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::model_crash",
+   "line": 301,
+   "cyclomatic": 4,
+   "coverage": 88.88888888888889,
+   "crap": 4.021947873799726
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::model_exited",
+   "line": 311,
+   "cyclomatic": 3,
+   "coverage": 90,
+   "crap": 3.009
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::model_frame",
+   "line": 440,
+   "cyclomatic": 14,
+   "coverage": 87.5,
+   "crap": 14.3828125
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::model_frames",
+   "line": 428,
+   "cyclomatic": 5,
+   "coverage": 70,
+   "crap": 5.675000000000001
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::model_ping_tick",
+   "line": 287,
+   "cyclomatic": 4,
+   "coverage": 100,
+   "crap": 4
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::model_request",
+   "line": 214,
+   "cyclomatic": 1,
+   "coverage": 66.66666666666666,
+   "crap": 1.0370370370370372
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::model_request_timeout",
+   "line": 228,
+   "cyclomatic": 2,
+   "coverage": 0,
+   "crap": 6
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::model_reset",
+   "line": 375,
+   "cyclomatic": 3,
+   "coverage": 88.88888888888889,
+   "crap": 3.0123456790123457
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::model_reset_due",
+   "line": 367,
+   "cyclomatic": 2,
+   "coverage": 0,
+   "crap": 6
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::model_restart_due",
+   "line": 360,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::model_start",
+   "line": 146,
+   "cyclomatic": 8,
+   "coverage": 84.61538461538461,
+   "crap": 8.233045061447429
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::model_stderr",
+   "line": 410,
+   "cyclomatic": 4,
+   "coverage": 0,
+   "crap": 20
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::model_stop",
+   "line": 386,
+   "cyclomatic": 4,
+   "coverage": 85.71428571428571,
+   "crap": 4.0466472303206995
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::model_stop_kill",
+   "line": 401,
+   "cyclomatic": 4,
+   "coverage": 0,
+   "crap": 20
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::on_model_applied",
+   "line": 581,
+   "cyclomatic": 4,
+   "coverage": 91.66666666666666,
+   "crap": 4.0092592592592595
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::on_model_chunk",
+   "line": 612,
+   "cyclomatic": 3,
+   "coverage": 94.11764705882352,
+   "crap": 3.0018318746183597
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::on_model_crash",
+   "line": 322,
+   "cyclomatic": 8,
+   "coverage": 94.5945945945946,
+   "crap": 8.010107989655104
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::on_model_outage",
+   "line": 570,
+   "cyclomatic": 3,
+   "coverage": 100,
+   "crap": 3
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::on_model_ready",
+   "line": 514,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::on_model_reply",
+   "line": 604,
+   "cyclomatic": 3,
+   "coverage": 100,
+   "crap": 3
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::on_model_state",
+   "line": 497,
+   "cyclomatic": 4,
+   "coverage": 64.28571428571429,
+   "crap": 4.728862973760933
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::on_model_status",
+   "line": 595,
+   "cyclomatic": 4,
+   "coverage": 0,
+   "crap": 20
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::open_model",
+   "line": 527,
+   "cyclomatic": 7,
+   "coverage": 100,
+   "crap": 7
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::pump_model",
+   "line": 637,
+   "cyclomatic": 14,
+   "coverage": 87.5,
+   "crap": 14.3828125
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::queue_model_pump",
+   "line": 630,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::set_model_state",
+   "line": 206,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "Host::settle",
+   "line": 234,
+   "cyclomatic": 17,
+   "coverage": 93.33333333333333,
+   "crap": 17.08562962962963
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "MState::name",
+   "line": 32,
+   "cyclomatic": 6,
+   "coverage": 100,
+   "crap": 6
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "ModelSup::holds_pointer",
+   "line": 94,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "ModelSup::new",
+   "line": 72,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "ModelSup::writable",
+   "line": 99,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "exit_signal",
+   "line": 105,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "leak_code",
+   "line": 684,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "model_error",
+   "line": 112,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/model.rs",
+   "function": "stream_reader",
+   "line": 118,
+   "cyclomatic": 10,
+   "coverage": 57.89473684210527,
+   "crap": 17.464644991981338
+  },
+  {
+   "file": "services/kairos-pty/rust/src/procs.rs",
+   "function": "kill_process",
+   "line": 160,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/procs.rs",
+   "function": "process_table",
+   "line": 23,
+   "cyclomatic": 5,
+   "coverage": 93.93939393939394,
+   "crap": 5.005565294821493
+  },
+  {
+   "file": "services/kairos-pty/rust/src/procs.rs",
+   "function": "running",
+   "line": 135,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/procs.rs",
+   "function": "session_tree",
+   "line": 113,
+   "cyclomatic": 6,
+   "coverage": 100,
+   "crap": 6
+  },
+  {
+   "file": "services/kairos-pty/rust/src/procs.rs",
+   "function": "signal_all",
+   "line": 140,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/procs.rs",
+   "function": "signal_group",
+   "line": 150,
+   "cyclomatic": 2,
+   "coverage": 85.71428571428571,
+   "crap": 2.011661807580175
+  },
+  {
+   "file": "services/kairos-pty/rust/src/procs.rs",
+   "function": "signal_name",
+   "line": 168,
+   "cyclomatic": 3,
+   "coverage": 94.5945945945946,
+   "crap": 3.001421436045249
+  },
+  {
+   "file": "services/kairos-pty/rust/src/procs.rs",
+   "function": "tty_key",
+   "line": 91,
+   "cyclomatic": 3,
+   "coverage": 62.5,
+   "crap": 3.474609375
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty.rs",
+   "function": "PtyProc::close",
+   "line": 317,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty.rs",
+   "function": "PtyProc::resize",
+   "line": 258,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty.rs",
+   "function": "PtyProc::set_paused",
+   "line": 264,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty.rs",
+   "function": "PtyProc::spawn",
+   "line": 106,
+   "cyclomatic": 18,
+   "coverage": 87.28813559322035,
+   "crap": 18.665537859274803
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty.rs",
+   "function": "PtyProc::watch_terminate",
+   "line": 273,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty.rs",
+   "function": "PtyWriter::flush",
+   "line": 100,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty.rs",
+   "function": "PtyWriter::write",
+   "line": 80,
+   "cyclomatic": 7,
+   "coverage": 92.3076923076923,
+   "crap": 7.022303140646336
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty.rs",
+   "function": "decode_status",
+   "line": 434,
+   "cyclomatic": 3,
+   "coverage": 85.71428571428571,
+   "crap": 3.0262390670553936
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty.rs",
+   "function": "errno_name",
+   "line": 46,
+   "cyclomatic": 12,
+   "coverage": 0,
+   "crap": 156
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty.rs",
+   "function": "exit_tree",
+   "line": 531,
+   "cyclomatic": 6,
+   "coverage": 69.23076923076923,
+   "crap": 7.048702776513427
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty.rs",
+   "function": "keeper_exe",
+   "line": 413,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty.rs",
+   "function": "output_queue",
+   "line": 459,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty.rs",
+   "function": "poll_fd",
+   "line": 62,
+   "cyclomatic": 3,
+   "coverage": 87.5,
+   "crap": 3.017578125
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty.rs",
+   "function": "race_point",
+   "line": 339,
+   "cyclomatic": 5,
+   "coverage": 84.61538461538461,
+   "crap": 5.091033227127902
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty.rs",
+   "function": "race_point",
+   "line": 356,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty.rs",
+   "function": "read_keeper_line",
+   "line": 418,
+   "cyclomatic": 3,
+   "coverage": 100,
+   "crap": 3
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty.rs",
+   "function": "read_loop",
+   "line": 362,
+   "cyclomatic": 17,
+   "coverage": 82.5,
+   "crap": 18.548859375
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty.rs",
+   "function": "settle_and_drain",
+   "line": 484,
+   "cyclomatic": 10,
+   "coverage": 90,
+   "crap": 10.1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty.rs",
+   "function": "spawn_thread",
+   "line": 358,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty.rs",
+   "function": "tree",
+   "line": 522,
+   "cyclomatic": 1,
+   "coverage": 50,
+   "crap": 1.125
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty.rs",
+   "function": "wait_keeper",
+   "line": 444,
+   "cyclomatic": 5,
+   "coverage": 100,
+   "crap": 5
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty.rs",
+   "function": "walk",
+   "line": 518,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty_shared.rs",
+   "function": "DrainTimer::remaining",
+   "line": 135,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty_shared.rs",
+   "function": "DrainTimer::start",
+   "line": 131,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty_shared.rs",
+   "function": "PauseState::account",
+   "line": 48,
+   "cyclomatic": 4,
+   "coverage": 100,
+   "crap": 4
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty_shared.rs",
+   "function": "PauseState::held",
+   "line": 43,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty_shared.rs",
+   "function": "PtyChunk::drop",
+   "line": 68,
+   "cyclomatic": 3,
+   "coverage": 88.88888888888889,
+   "crap": 3.0123456790123457
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty_shared.rs",
+   "function": "PtyShared::eof",
+   "line": 110,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty_shared.rs",
+   "function": "PtyShared::never_held",
+   "line": 116,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty_shared.rs",
+   "function": "PtyShared::new",
+   "line": 92,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty_shared.rs",
+   "function": "PtyShared::paused_total",
+   "line": 105,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty_shared.rs",
+   "function": "exit_verdict",
+   "line": 144,
+   "cyclomatic": 6,
+   "coverage": 100,
+   "crap": 6
+  },
+  {
+   "file": "services/kairos-pty/rust/src/pty_shared.rs",
+   "function": "wait_eof",
+   "line": 156,
+   "cyclomatic": 4,
+   "coverage": 100,
+   "crap": 4
+  },
+  {
+   "file": "services/kairos-pty/rust/src/queue.rs",
+   "function": "OutQueue::abort",
+   "line": 141,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/queue.rs",
+   "function": "OutQueue::close",
+   "line": 133,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/queue.rs",
+   "function": "OutQueue::notify_below",
+   "line": 123,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/queue.rs",
+   "function": "OutQueue::push",
+   "line": 107,
+   "cyclomatic": 4,
+   "coverage": 92.3076923076923,
+   "crap": 4.007282658170232
+  },
+  {
+   "file": "services/kairos-pty/rust/src/queue.rs",
+   "function": "OutQueue::queued",
+   "line": 102,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/queue.rs",
+   "function": "OutQueue::start",
+   "line": 30,
+   "cyclomatic": 3,
+   "coverage": 94.91525423728814,
+   "crap": 3.0011831784164884
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "Recorder::begin",
+   "line": 110,
+   "cyclomatic": 3,
+   "coverage": 90,
+   "crap": 3.009
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "Recorder::data",
+   "line": 92,
+   "cyclomatic": 5,
+   "coverage": 71.42857142857143,
+   "crap": 5.5830903790087465
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "Recorder::disabled",
+   "line": 62,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "Recorder::end",
+   "line": 121,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "Recorder::flush",
+   "line": 128,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "Recorder::send",
+   "line": 87,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "Recorder::start",
+   "line": 66,
+   "cyclomatic": 3,
+   "coverage": 78.94736842105263,
+   "crap": 3.0839772561597902
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "Writer::append",
+   "line": 487,
+   "cyclomatic": 9,
+   "coverage": 88.88888888888889,
+   "crap": 9.11111111111111
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "Writer::begin",
+   "line": 523,
+   "cyclomatic": 4,
+   "coverage": 100,
+   "crap": 4
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "Writer::disk_ok",
+   "line": 452,
+   "cyclomatic": 6,
+   "coverage": 100,
+   "crap": 6
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "Writer::generation_line",
+   "line": 515,
+   "cyclomatic": 2,
+   "coverage": 85.71428571428571,
+   "crap": 2.011661807580175
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "Writer::handle",
+   "line": 416,
+   "cyclomatic": 5,
+   "coverage": 100,
+   "crap": 5
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "Writer::new",
+   "line": 388,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "Writer::report_dropped",
+   "line": 443,
+   "cyclomatic": 2,
+   "coverage": 71.42857142857143,
+   "crap": 2.0932944606413995
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "Writer::run",
+   "line": 405,
+   "cyclomatic": 5,
+   "coverage": 100,
+   "crap": 5
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "Writer::session_dir",
+   "line": 439,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "Writer::write",
+   "line": 475,
+   "cyclomatic": 4,
+   "coverage": 70,
+   "crap": 4.432
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "boot_ms",
+   "line": 317,
+   "cyclomatic": 3,
+   "coverage": 80,
+   "crap": 3.072
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "clean_start",
+   "line": 211,
+   "cyclomatic": 4,
+   "coverage": 100,
+   "crap": 4
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "divider",
+   "line": 226,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "divider_text",
+   "line": 277,
+   "cyclomatic": 4,
+   "coverage": 100,
+   "crap": 4
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "free_bytes",
+   "line": 337,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "local_parts",
+   "line": 303,
+   "cyclomatic": 2,
+   "coverage": 87.5,
+   "crap": 2.0078125
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "local_time",
+   "line": 291,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "make_dir",
+   "line": 136,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "now_ms",
+   "line": 152,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "open_append",
+   "line": 144,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "previous",
+   "line": 245,
+   "cyclomatic": 7,
+   "coverage": 96.42857142857143,
+   "crap": 7.002232142857143
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "read_tail",
+   "line": 183,
+   "cyclomatic": 4,
+   "coverage": 95.83333333333334,
+   "crap": 4.001157407407407
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "safe_id",
+   "line": 57,
+   "cyclomatic": 3,
+   "coverage": 100,
+   "crap": 3
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "segment_name",
+   "line": 178,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "segments",
+   "line": 157,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/record.rs",
+   "function": "unix_free_bytes",
+   "line": 345,
+   "cyclomatic": 3,
+   "coverage": 88.88888888888889,
+   "crap": 3.0123456790123457
+  },
+  {
+   "file": "services/kairos-pty/rust/src/ring.rs",
+   "function": "Ring::append",
+   "line": 77,
+   "cyclomatic": 6,
+   "coverage": 100,
+   "crap": 6
+  },
+  {
+   "file": "services/kairos-pty/rust/src/ring.rs",
+   "function": "Ring::cum_through",
+   "line": 49,
+   "cyclomatic": 4,
+   "coverage": 91.66666666666666,
+   "crap": 4.0092592592592595
+  },
+  {
+   "file": "services/kairos-pty/rust/src/ring.rs",
+   "function": "Ring::distance",
+   "line": 63,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/ring.rs",
+   "function": "Ring::evict_first",
+   "line": 96,
+   "cyclomatic": 3,
+   "coverage": 77.77777777777779,
+   "crap": 3.0987654320987654
+  },
+  {
+   "file": "services/kairos-pty/rust/src/ring.rs",
+   "function": "Ring::get",
+   "line": 67,
+   "cyclomatic": 3,
+   "coverage": 85.71428571428571,
+   "crap": 3.0262390670553936
+  },
+  {
+   "file": "services/kairos-pty/rust/src/ring.rs",
+   "function": "Ring::new",
+   "line": 40,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/ring.rs",
+   "function": "Ring::oldest",
+   "line": 44,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/schema.rs",
+   "function": "Schemas::check",
+   "line": 86,
+   "cyclomatic": 46,
+   "coverage": 76.84210526315789,
+   "crap": 72.27924537104536
+  },
+  {
+   "file": "services/kairos-pty/rust/src/schema.rs",
+   "function": "Schemas::check_object",
+   "line": 198,
+   "cyclomatic": 11,
+   "coverage": 87.5,
+   "crap": 11.236328125
+  },
+  {
+   "file": "services/kairos-pty/rust/src/schema.rs",
+   "function": "Schemas::has",
+   "line": 74,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/schema.rs",
+   "function": "Schemas::load",
+   "line": 54,
+   "cyclomatic": 4,
+   "coverage": 100,
+   "crap": 4
+  },
+  {
+   "file": "services/kairos-pty/rust/src/schema.rs",
+   "function": "Schemas::resolve",
+   "line": 64,
+   "cyclomatic": 5,
+   "coverage": 100,
+   "crap": 5
+  },
+  {
+   "file": "services/kairos-pty/rust/src/schema.rs",
+   "function": "Schemas::validate",
+   "line": 79,
+   "cyclomatic": 3,
+   "coverage": 80,
+   "crap": 3.072
+  },
+  {
+   "file": "services/kairos-pty/rust/src/schema.rs",
+   "function": "as_safe_integer",
+   "line": 286,
+   "cyclomatic": 5,
+   "coverage": 100,
+   "crap": 5
+  },
+  {
+   "file": "services/kairos-pty/rust/src/schema.rs",
+   "function": "audit",
+   "line": 228,
+   "cyclomatic": 17,
+   "coverage": 84.61538461538461,
+   "crap": 18.052344105598543
+  },
+  {
+   "file": "services/kairos-pty/rust/src/schema.rs",
+   "function": "deep_equal",
+   "line": 297,
+   "cyclomatic": 7,
+   "coverage": 71.42857142857143,
+   "crap": 8.142857142857142
+  },
+  {
+   "file": "services/kairos-pty/rust/src/schema.rs",
+   "function": "pattern_matches",
+   "line": 263,
+   "cyclomatic": 6,
+   "coverage": 83.33333333333334,
+   "crap": 6.166666666666666
+  },
+  {
+   "file": "services/kairos-pty/rust/src/schema.rs",
+   "function": "type_matches",
+   "line": 272,
+   "cyclomatic": 9,
+   "coverage": 90.9090909090909,
+   "crap": 9.060856498873028
+  },
+  {
+   "file": "services/kairos-pty/rust/src/util.rs",
+   "function": "civil_from_days",
+   "line": 15,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/util.rs",
+   "function": "constant_time_eq",
+   "line": 68,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/util.rs",
+   "function": "fallback_bytes",
+   "line": 54,
+   "cyclomatic": 2,
+   "coverage": 0,
+   "crap": 6
+  },
+  {
+   "file": "services/kairos-pty/rust/src/util.rs",
+   "function": "iso_now",
+   "line": 5,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/util.rs",
+   "function": "random_bytes",
+   "line": 37,
+   "cyclomatic": 3,
+   "coverage": 75,
+   "crap": 3.140625
+  },
+  {
+   "file": "services/kairos-pty/rust/src/util.rs",
+   "function": "random_uuid",
+   "line": 29,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/win_command.rs",
+   "function": "CursorQuery::feed",
+   "line": 111,
+   "cyclomatic": 4,
+   "coverage": 100,
+   "crap": 4
+  },
+  {
+   "file": "services/kairos-pty/rust/src/win_command.rs",
+   "function": "CursorQuery::finish",
+   "line": 133,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/win_command.rs",
+   "function": "cursor_answer",
+   "line": 141,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/win_command.rs",
+   "function": "decode_exit",
+   "line": 152,
+   "cyclomatic": 4,
+   "coverage": 100,
+   "crap": 4
+  },
+  {
+   "file": "services/kairos-pty/rust/src/win_command.rs",
+   "function": "env_get",
+   "line": 17,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/win_command.rs",
+   "function": "file_names",
+   "line": 24,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/win_command.rs",
+   "function": "has_folder",
+   "line": 12,
+   "cyclomatic": 2,
+   "coverage": 100,
+   "crap": 2
+  },
+  {
+   "file": "services/kairos-pty/rust/src/win_command.rs",
+   "function": "is_batch",
+   "line": 42,
+   "cyclomatic": 2,
+   "coverage": 0,
+   "crap": 6
+  },
+  {
+   "file": "services/kairos-pty/rust/src/win_command.rs",
+   "function": "npm_shim",
+   "line": 58,
+   "cyclomatic": 6,
+   "coverage": 100,
+   "crap": 6
+  },
+  {
+   "file": "services/kairos-pty/rust/src/win_command.rs",
+   "function": "path_folders",
+   "line": 37,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/win_command.rs",
+   "function": "safe_for_batch",
+   "line": 74,
+   "cyclomatic": 1,
+   "coverage": 100,
+   "crap": 1
+  },
+  {
+   "file": "services/kairos-pty/rust/src/win_command.rs",
+   "function": "with_required_env",
+   "line": 83,
+   "cyclomatic": 3,
+   "coverage": 100,
+   "crap": 3
+  }
+ ]
+}

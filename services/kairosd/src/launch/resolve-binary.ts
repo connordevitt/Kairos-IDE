@@ -37,6 +37,7 @@ export function candidateDirs(name: string, env: Record<string, string | undefin
   const dirs = [
     ...(home === "" ? [] : [join(home, ".local", "bin")]),
     ...(name === "kimi" && home !== "" ? [join(home, ".kimi-code", "bin")] : []),
+    ...(name === "opencode" && home !== "" ? [join(home, ".opencode", "bin")] : []),
     ...systemDirs,
     ...(home === "" ? [] : [join(home, ".npm-global", "bin"), join(home, ".bun", "bin"), join(home, ".volta", "bin"), join(home, ".cargo", "bin")]),
     ...(npm === "" ? [] : [join(npm, "npm")]),
@@ -127,6 +128,10 @@ const INSTALL_HINT: Record<string, (how: string) => string> = {
   kimi: (how) => `Install Kimi Code${how} and run kimi login once in a terminal, then launch again.`,
   claude: (how) => `Install Claude Code${how} and run claude once in a terminal to sign in, then launch again.`,
   gemini: () => "Install Gemini CLI (npm install -g @google/gemini-cli) and run gemini once in a terminal to sign in, then launch again.",
+  openrouter: () => "Install OpenRouter's Ori CLI and run ori login once in a terminal, then launch again.",
+  grok: (how) => `Install Grok Build${how} and run grok login once in a terminal, then launch again.`,
+  opencode: () => "Install OpenCode CLI, connect OpenRouter with opencode auth login or /connect, or select an available free model.",
+  cursor: () => "Install Cursor Agent CLI (cursor-agent, not the Cursor IDE launcher or colliding agent alias) and run cursor-agent login once in a terminal.",
   antigravity: (how) => `Install Antigravity CLI${how || " (brew install --cask antigravity-cli)"}, sign in to Antigravity from Kairos's walkthrough, then launch again.`,
 };
 
@@ -137,7 +142,7 @@ export function installHint(name: string, platform: NodeJS.Platform = process.pl
 }
 
 /** A provider whose program has another name. */
-const PROGRAM: Record<string, string> = { antigravity: "agy" };
+const PROGRAM: Record<string, string> = { antigravity: "agy", openrouter: "ori", cursor: "cursor-agent" };
 
 /** The CLI executable name for a provider id (e.g. `antigravity` -> `agy`). */
 export const providerProgram = (provider: string): string => PROGRAM[provider] ?? provider;

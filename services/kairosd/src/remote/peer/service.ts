@@ -89,10 +89,12 @@ export type SyncSwitchView = {
   remote_phase: "off" | "starting" | "on" | "degraded" | "stopping";
   /** L3 (M21 section 7): sync every evidence file, not just the recent ones. */
   keep_all_evidence: boolean;
+  /** KAI-343: automatically update connected peers/nodes after a drain succeeds (default true). */
+  auto_update_peers: boolean;
 };
 
-/** The sync switch as in-process consumers (L3's files sync) read it. */
-export type SyncSettings = { enabled: boolean; keep_all_evidence: boolean };
+/** The sync switch as in-process consumers read it. */
+export type SyncSettings = { enabled: boolean; keep_all_evidence: boolean; auto_update_peers: boolean };
 
 const JOIN_TTL_MS = 10 * 60_000;
 const JOIN_POLL_MS = 2_000;
@@ -115,8 +117,9 @@ export class PeerService {
   readonly #o: PeerServiceOptions;
   readonly #now: () => number;
   readonly #dialer: PeerDialer;
-  #settings: PeerSettingsRow = { enabled: 0, keep_all_evidence: 0, peer_set_id: null, updated_at: null };
+  #settings: PeerSettingsRow = { enabled: 0, keep_all_evidence: 0, auto_update_peers: 1, peer_set_id: null, updated_at: null };
   #hosts: PeerHostRow[] = [];
+  readonly #knownDns = new Map<string, string>();
   #discoveryTimer: NodeJS.Timeout | null = null;
   #sweepTimer: NodeJS.Timeout | null = null;
   readonly #polls = new Map<string, NodeJS.Timeout>();
@@ -260,9 +263,35 @@ export class PeerService {
    * Re-reads settings and membership. Called after this service's writes and by the sync engine
    * after it applies a peer_hosts change from another Mac (onApplied), so revocations close links.
    */
-  /** M21: `sync.enabled` and `sync.keep_all_evidence` for in-process consumers (L3). */
+  /** M21: `sync.enabled`, `sync.keep_all_evidence`, and `sync.auto_update_peers` for in-process consumers. */
   syncSettings(): SyncSettings {
-    return { enabled: this.enabled, keep_all_evidence: this.#settings.keep_all_evidence === 1 };
+    return { enabled: this.enabled, keep_all_evidence: this.#settings.keep_all_evidence === 1, auto_update_peers: (this.#settings.auto_update_peers ?? 1) === 1 };
+  }
+
+  /**
+   * KAI-343: current host IDs to list in `sync.status` / `sync.catalog`. Returns null until
+   * Tailnet discovery has scanned once (so startup doesn't blink empty). Afterwards, keeps self,
+   * live members currently connected (covers Tailscale and SSH-linked nodes), and live members
+   * still present on Tailnet (including sleeping ones via cached DNS name).
+   */
+  currentHostIds(): ReadonlySet<string> | null {
+    const reading = this.#o.discovery.cached();
+    if (reading === null) return null;
+    const self = this.#o.identity()?.hostId() ?? null;
+    const inbound = this.#o.remote.connectedPeers();
+    for (const found of reading.hosts) {
+      if (found.dnsName !== "") this.#knownDns.set(found.host.host_id, found.dnsName);
+    }
+    const ids = new Set<string>();
+    if (self !== null) ids.add(self);
+    for (const h of this.#liveMembers()) {
+      const id = h.host_id;
+      const connected = this.#dialer.connected(id) || inbound.has(id);
+      const located = this.#o.discovery.located(id);
+      const dns = located?.dnsName || this.#knownDns.get(id) || "";
+      if (id === self || connected || located !== null || (dns !== "" && reading.tailnet.has(dns))) ids.add(id);
+    }
+    return ids;
   }
 
   readonly #settingsListeners = new Set<(settings: SyncSettings) => void>();
@@ -275,7 +304,7 @@ export class PeerService {
 
   async reload(): Promise<void> {
     const [settings, hosts] = await Promise.all([this.#o.store.settings(), this.#o.store.hosts()]);
-    const changed = settings.enabled !== this.#settings.enabled || settings.keep_all_evidence !== this.#settings.keep_all_evidence;
+    const changed = settings.enabled !== this.#settings.enabled || settings.keep_all_evidence !== this.#settings.keep_all_evidence || (settings.auto_update_peers ?? 1) !== (this.#settings.auto_update_peers ?? 1);
     this.#settings = settings;
     if (changed) {
       const view = this.syncSettings();
@@ -470,7 +499,9 @@ export class PeerService {
       : null;
     return {
       enabled: this.enabled, available: identity !== null || this.#o.loadIdentity !== undefined, note, host_id: identity?.hostId() ?? null, label: this.#label(),
-      peer_set_id: this.#settings.peer_set_id, remote_phase: this.#o.remote.status().phase, keep_all_evidence: this.#settings.keep_all_evidence === 1,
+      peer_set_id: this.#settings.peer_set_id, remote_phase: this.#o.remote.status().phase,
+      keep_all_evidence: this.#settings.keep_all_evidence === 1,
+      auto_update_peers: (this.#settings.auto_update_peers ?? 1) === 1,
     };
   }
 

@@ -39,7 +39,7 @@ export const EMPTY_TEXT = "Schedule an agent from the new-task form, run `kairos
 export const UNSUPPORTED_TEXT = "This kairosd is older than the Schedule panel. Scheduled report runs still show; agent schedules appear after the next kairosd update.";
 
 /** Lane 4 may add this prop to contract.ts; the report popover offers it only when present. */
-type Props = SchedulePageProps & { openReportSettings?: () => void };
+type Props = SchedulePageProps & { openReportSettings?: () => void; embedded?: boolean };
 
 type Drag = { clipId: string; pointerId: number; x0: number; moved: boolean };
 
@@ -252,7 +252,7 @@ export function ScheduleView(props: Props & { now: number }) {
   // Escape closes a popover or a pending nudge first, then the page (TaskMapPage's rule), and
   // leaves an open menu or a modal sheet alone.
   const pageRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { pageRef.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => { if (!props.embedded) pageRef.current?.focus({ preventScroll: true }); }, [props.embedded]);
   const escapeState = useRef({ detail: false, cancelNudge, close: props.close });
   useEffect(() => { escapeState.current = { detail: activeDetail !== null, cancelNudge, close: props.close }; });
   useEffect(() => {
@@ -359,17 +359,19 @@ export function ScheduleView(props: Props & { now: number }) {
   }
 
   return (
-    <div className="schedule-page" ref={pageRef} tabIndex={-1} aria-label="Schedule">
-      <header className="sch-header">
-        <span className="sch-header-icon"><IconSchedule /></span>
-        <div className="sch-heading">
-          <span className="sch-title">Schedule</span>
-          <span className="sch-sub">{joinDisplayParts([`${count} scheduled job${count === 1 ? "" : "s"}`, ...(builds.length === 0 ? [] : [`${runningBuilds} build${runningBuilds === 1 ? "" : "s"} running, ${waitingBuilds} waiting`])])}</span>
-        </div>
-        <span className="sch-spacer" />
-        <button type="button" className="sch-icon-button" aria-label="Reload schedule" title="Reload scheduled jobs" onClick={actions.reload}><IconReload /></button>
-        <button type="button" className="sch-icon-button" aria-label="Close schedule" title="Close schedule (Esc)" onClick={props.close}><IconClose /></button>
-      </header>
+    <div className={`schedule-page${props.embedded ? " embedded" : ""}`} ref={pageRef} tabIndex={-1} aria-label="Schedule">
+      {props.embedded ? null : (
+        <header className="sch-header">
+          <span className="sch-header-icon"><IconSchedule /></span>
+          <div className="sch-heading">
+            <span className="sch-title">Schedule</span>
+            <span className="sch-sub">{joinDisplayParts([`${count} scheduled job${count === 1 ? "" : "s"}`, ...(builds.length === 0 ? [] : [`${runningBuilds} build${runningBuilds === 1 ? "" : "s"} running, ${waitingBuilds} waiting`])])}</span>
+          </div>
+          <span className="sch-spacer" />
+          <button type="button" className="sch-icon-button" aria-label="Reload schedule" title="Reload scheduled jobs" onClick={actions.reload}><IconReload /></button>
+          <button type="button" className="sch-icon-button" aria-label="Close schedule" title="Close schedule (Esc)" onClick={props.close}><IconClose /></button>
+        </header>
+      )}
       <div className="sch-controls">
         <div className="sch-controls-group">
           <MenuButton className="sch-menu" label={<>{scopeLabel} <span className="sch-caret" aria-hidden="true">▾</span></>} ariaLabel={`Projects: ${scopeLabel}`}
@@ -389,6 +391,7 @@ export function ScheduleView(props: Props & { now: number }) {
           <span className="sch-spacer" />
           <MenuButton className="sch-menu" align="end" label={<><IconGlobe /> {zoneLabel(zone, now)}</>} ariaLabel={`Time zone, ${zoneLabel(zone, now)}`}
             title={`Show times in another zone. Jobs still run on this ${remoteHost()}'s clock.`} items={zoneItems} />
+          {props.embedded ? <button type="button" className="sch-icon-button" aria-label="Reload schedule" title="Reload scheduled jobs" onClick={actions.reload}><IconReload /></button> : null}
         </div>
       </div>
       {data.unsupported ? <div className="sch-note" role="note">{UNSUPPORTED_TEXT}</div> : null}

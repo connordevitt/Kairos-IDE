@@ -158,6 +158,12 @@ Agents write deliverables to the task's `outputs/` folder (`<support>/tasks/<KEY
 - **Title search.** In Review and Prototype the title opens `renderer/shell/ScopePicker.tsx`: the project pinned on top, then tasks, open first and completed ones while searching.
 - **Tests.** `services/kairosd/test/files-repo-status.test.mjs` (8), `apps/desktop/test/review-project-view.test.mjs`, `review-project-layout.test.mjs`, and `policy_tests.rs` (`kai241_...`). Screens: the demo harness's `review-project*` and `review-search*` scenarios.
 
+### 8.5 `file.resolve` and `file.open` (KAI-338)
+
+- **`file.resolve { path, context? }`** (Query; desktop, cli; `remote_access: null`). Purely read-only: strips `file://` (empty host or `localhost` only, percent-decoded) and expands leading `~/`, refuses NUL, backslashes, non-local hosts, `..`, and `.git` segments, and maps the target to `{ status: "root" | "root_dir" | "outside" | "outside_dir" | "missing", root?, path?, abs_path?, name?, openable?, reason? }`. Relative paths check `context` roots in order (`workspace`, `task`, `project`, `repository`). Absolute paths check `context` roots and then all known local roots (longest realpath wins, context roots breaking ties). Never reads file contents.
+- **`file.open { command_id, root, path, action }` or `{ command_id, abs_path, action }`** (Mutation, receipted; desktop, cli; `remote_access: null`). Opens or reveals a file on this Mac via `/usr/bin/open` (no shell), reusing `OPENABLE_EXTENSIONS` from `outputs.ts`. For `action: "open"`, both the requested basename and the resolved real basename must be openable, else `E_INVALID_ARGUMENT` with `details.reason: "not_openable"`. Root-scoped calls use `resolveInside`; outside-root `abs_path` calls refuse non-absolute paths, `.git` segments, and broken symlinks.
+- **Clients.** Agent Chat (`chat/ChatView.tsx`, `AgentPane.tsx`, `SupervisePanel.tsx`) and QChat (`qchat/QChatPanel.tsx`) parse `file://`, absolute, `~/`, and relative file links and call `file.resolve` on click: root files open in Review (`keepReview: true`), outside-root files show an inline prompt (Open / Reveal / Copy). Double-clicking a file in Review's Worktree (`files/FileTreePanel.tsx`) calls `file.open` with `action: "open"`, prompting inline with Reveal in Finder on `not_openable`.
+
 ## 9. Deferred
 
 - **`file.watch`** (M4 Stream class, bounded queue, re-snapshot on overrun; P7 step 5). Until then, renderers poll `file.stat`.

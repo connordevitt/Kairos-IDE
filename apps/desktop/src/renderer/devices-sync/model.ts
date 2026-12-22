@@ -3,14 +3,13 @@
 // own string, and the views render them as separate spans.
 import { ago } from "../remote/format.js";
 import { emptyCell } from "./parse.js";
-import type { CatalogProject, Cell, Host, Peers, PhoneDevice, RowState, SyncStatus } from "./types.js";
-import { remoteHost, remoteHostPlural } from "@kairos/domain/host";
+import type { CatalogProject, Cell, DevicePlatform, Host, Peers, PhoneDevice, RowState, SyncStatus } from "./types.js";
 
 /** M21 section 5.2's skew limit `[Proposed]`: past it, the header warns. Display only, not a gate. */
 export const SKEW_WARN_MS = 5 * 60_000;
 
-/** This Mac first, then the other Macs by name, then phones (each names the Mac it is paired with). */
-export function columns(status: SyncStatus | null, phones: readonly PhoneDevice[], thisLabel = `This ${remoteHost()}`): Host[] {
+/** This device first, then the other host devices by name, then mobile companion devices. */
+export function columns(status: SyncStatus | null, phones: readonly PhoneDevice[], thisLabel = "This device"): Host[] {
   const hosts = status?.hosts ?? [];
   const self = hosts.find((h) => h.kind === "this" || h.hostId === status?.hostId) ?? null;
   const me: Host = self !== null ? { ...self, kind: "this" } : {
@@ -22,16 +21,38 @@ export function columns(status: SyncStatus | null, phones: readonly PhoneDevice[
   const phoneCols: Host[] = phones.map((p) => ({
     hostId: `phone:${p.deviceId}`, kind: "phone", label: p.label, model: null, online: p.connected, lastSeenAt: p.lastSeenAt,
     kairosVersion: null, schemaVersion: null, syncProtocol: null, githubLogin: null, lastSyncAt: null, behindBy: null, clockSkewMs: null,
-    pairedWith: me.label,
+    pairedWith: me.label, platform: p.platform ?? null,
   }));
   return [me, ...macs, ...phoneCols];
 }
 
-/** True when the host runs a different schema or sync protocol from this Mac. */
-export function versionDiffers(host: Host, me: Host): boolean {
+/** Human-readable platform tag for a companion mobile device. */
+export function platformLabel(platform: DevicePlatform | null | undefined, label = ""): string {
+  const resolved = platform ?? (/iphone/i.test(label) ? "iphone" : /ipad/i.test(label) ? "ipad" : /android/i.test(label) ? "android" : /browser/i.test(label) ? "browser" : null);
+  switch (resolved) {
+    case "iphone": return "iPhone";
+    case "ipad": return "iPad";
+    case "android": return "Android";
+    case "browser": return "Browser";
+    default: return "Mobile device";
+  }
+}
+
+/** True when the peer's sync protocol major version differs from this device's (sync pauses). */
+export function protocolDiffers(host: Host, me: Host): boolean {
   if (host.kind === "phone" || host === me) return false;
-  return (host.schemaVersion !== null && me.schemaVersion !== null && host.schemaVersion !== me.schemaVersion)
-    || (host.syncProtocol !== null && me.syncProtocol !== null && host.syncProtocol !== me.syncProtocol);
+  return host.syncProtocol !== null && me.syncProtocol !== null && host.syncProtocol !== me.syncProtocol;
+}
+
+/** True when only the database schema version differs from this device's (sync continues). */
+export function schemaDiffers(host: Host, me: Host): boolean {
+  if (host.kind === "phone" || host === me || protocolDiffers(host, me)) return false;
+  return host.schemaVersion !== null && me.schemaVersion !== null && host.schemaVersion !== me.schemaVersion;
+}
+
+/** True when the host runs a different schema or sync protocol from this device. */
+export function versionDiffers(host: Host, me: Host): boolean {
+  return protocolDiffers(host, me) || schemaDiffers(host, me);
 }
 
 /** The Mac to update when two versions differ: the one with the lower schema (or protocol). */
@@ -42,10 +63,10 @@ export function hostToUpdate(host: Host, me: Host): Host {
   return (host.schemaVersion ?? 0) < (me.schemaVersion ?? 0) ? host : me;
 }
 
-/** A Mac's cell when kairosd did not report one: read from the catalog and the host's state. */
+/** A host's cell when kairosd did not report one: read from the catalog and the host's state. */
 function derivedCell(project: CatalogProject, host: Host, me: Host): Cell {
   if (host.online === false && host.kind === "mac") return { ...emptyCell("offline"), lastSeenAt: host.lastSeenAt, behindBy: host.behindBy };
-  if (versionDiffers(host, me)) return { ...emptyCell("needs_update"), updateHost: hostToUpdate(host, me).label };
+  if (protocolDiffers(host, me)) return { ...emptyCell("needs_update"), updateHost: hostToUpdate(host, me).label };
   const entry = project.hosts.find((h) => h.hostId === host.hostId);
   if (entry === undefined || !entry.installed) return emptyCell("not_here");
   if (entry.repositories.some((r) => r.path === null)) return emptyCell("data_only");
@@ -122,7 +143,9 @@ export function cellText(cell: Cell, now: number): CellText {
 export function headerFacts(host: Host, me: Host, now: number): { text: string; tone?: "warn" | "off" | "ok" }[] {
   const facts: { text: string; tone?: "warn" | "off" | "ok" }[] = [];
   if (host.kind === "phone") {
-    facts.push({ text: `Paired with ${host.pairedWith ?? `this ${remoteHost()}`}` });
+    facts.push({ text: platformLabel(host.platform, host.label) });
+    facts.push({ text: "Cannot run sessions or host agent jobs", tone: "off" });
+    facts.push({ text: `Paired with ${host.pairedWith ?? "this device"}` });
     facts.push(host.online === true ? { text: "Connected now", tone: "ok" } : { text: `Last seen ${ago(host.lastSeenAt, now)}`, tone: "off" });
     return facts;
   }
@@ -132,7 +155,15 @@ export function headerFacts(host: Host, me: Host, now: number): { text: string; 
   if (host.kairosVersion !== null || host.schemaVersion !== null) {
     const version = [host.kairosVersion === null ? null : `Kairos ${host.kairosVersion}`, host.schemaVersion === null ? null : `schema ${host.schemaVersion}`]
       .filter((p): p is string => p !== null).join(", ");
-    facts.push(versionDiffers(host, me) ? { text: `${version} (differs)`, tone: "warn" } : { text: version });
+    if (protocolDiffers(host, me)) {
+      facts.push({ text: `${version} (sync paused)`, tone: "warn" });
+      facts.push({ text: `Update Kairos on ${hostToUpdate(host, me).label}`, tone: "warn" });
+    } else if (schemaDiffers(host, me)) {
+      facts.push({ text: `${version} (still syncing)`, tone: "warn" });
+      facts.push({ text: `Update Kairos on ${hostToUpdate(host, me).label}`, tone: "warn" });
+    } else {
+      facts.push({ text: version });
+    }
   }
   if (host.githubLogin !== null) facts.push({ text: `GitHub ${host.githubLogin}` });
   if (host.kind !== "this") {
@@ -164,15 +195,16 @@ export function syncPill(peers: Peers | null, peersRow: RowState, status: SyncSt
   const all = columns(status, []);
   const me = all[0]!;
   const macs = all.filter((h) => h.kind === "mac");
-  if (peers.phase === "paused" || macs.some((h) => versionDiffers(h, me))) return { text: "Sync paused: update needed", tone: "attention" };
-  // L2's "degraded": switched on but this Mac cannot reach its peers (gateway or Tailscale down).
+  if (peers.phase === "paused" || macs.some((h) => protocolDiffers(h, me))) return { text: "Sync paused: update needed", tone: "attention" };
+  // L2's "degraded": switched on but this device cannot reach its peers (gateway or Tailscale down).
   if (peers.phase === "degraded") return { text: "Sync needs attention", tone: "attention" };
   const pending = status?.pendingChanges ?? 0;
   if (pending > 0) return { text: `Syncing ${plural(pending, "change")}…`, tone: "busy" };
   if (peers.phase === "starting") return { text: "Syncing…", tone: "busy" };
+  if (macs.some((h) => schemaDiffers(h, me))) return { text: "Update available", tone: "attention" };
   const offline = macs.filter((h) => h.online === false);
   if (offline.length === 1) return { text: `${offline[0]!.label} offline`, tone: "off" };
-  if (offline.length > 1) return { text: `${offline.length} ${remoteHostPlural()} offline`, tone: "off" };
+  if (offline.length > 1) return { text: `${offline.length} devices offline`, tone: "off" };
   // R3 L4-m1: "Synced" only with L1's sync.status behind it; without it, say only that sync is on.
   return status === null ? { text: "Sync on", tone: "ok" } : { text: "Synced", tone: "ok" };
 }
@@ -182,10 +214,10 @@ export function syncLiveLine(peers: Pick<Peers, "enabled" | "phase" | "peerSetId
   if (peers.phase === "stopping") return "Turning off sync…";
   if (!peers.enabled) return peers.phase === "off" ? "Off" : "Turning off sync…";
   switch (peers.phase) {
-    case "on": return peers.peerSetId === null ? `On, no other ${remoteHostPlural()} yet` : "On";
+    case "on": return peers.peerSetId === null ? "On, no other devices yet" : "On";
     case "starting": return "Starting…";
-    case "paused": return `Paused until every ${remoteHost()} runs the same sync version`;
-    case "degraded": return `On, but your other ${remoteHostPlural()} cannot reach this one. Check Remote access.`;
+    case "paused": return "Paused until every device runs the same sync version";
+    case "degraded": return "On, but your other devices cannot reach this one. Check Remote access.";
     case "off": return "Starting…";
   }
 }

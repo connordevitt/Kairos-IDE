@@ -248,6 +248,22 @@
         },
         "connected": {
           "type": "boolean"
+        },
+        "platform": {
+          "anyOf": [
+            {
+              "enum": [
+                "iphone",
+                "ipad",
+                "android",
+                "browser"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "$comment": "KAI-343: structured companion device platform; null/absent falls back to label inference."
         }
       },
       "required": [

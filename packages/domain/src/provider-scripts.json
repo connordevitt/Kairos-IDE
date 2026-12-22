@@ -38,6 +38,30 @@
       "if [ \"$rc\" -eq 0 ]; then if /usr/bin/grep -qi 'onboardingcomplete\": *true' \"$HOME/.gemini/antigravity-cli/cache/onboarding.json\" 2>/dev/null; then auth=login; else auth=setup; fi; else case \"$out\" in *'not signed in'*) auth=none ;; *) printf '%s\\n' \"$out\" >&2; exit 1 ;; esac; fi; ",
       "printf 'kairos-antigravity-auth=%s\\n' \"$auth\""
     ],
+    "openrouter": [
+      "command -v ori >/dev/null 2>&1 || exit 127; ",
+      "out=$(command ori auth --json 2>/dev/null </dev/null); ",
+      "case \"$out\" in *'\"authenticated\":true'*|*'\"authenticated\": true'*) auth=login ;; *'\"authenticated\":false'*|*'\"authenticated\": false'*) auth=none ;; *) exit 1 ;; esac; ",
+      "printf 'kairos-openrouter-auth=%s\\n' \"$auth\""
+    ],
+    "grok": [
+      "command -v grok >/dev/null 2>&1 || exit 127; ",
+      "if [ -s \"${GROK_HOME:-$HOME/.grok}/auth.json\" ]; then auth=login; elif [ -n \"${XAI_API_KEY:-}\" ]; then auth=shell; else auth=none; fi; ",
+      "printf 'kairos-grok-auth=%s\\n' \"$auth\""
+    ],
+    "opencode": [
+      "command -v opencode >/dev/null 2>&1 || [ -x \"$HOME/.opencode/bin/opencode\" ] || exit 127; ",
+      "oc=$(command -v opencode 2>/dev/null || printf '%s' \"$HOME/.opencode/bin/opencode\"); ",
+      "out=$(\"$oc\" auth list --standalone </dev/null 2>/dev/null); rc=$?; ",
+      "if [ \"$rc\" -ne 0 ]; then auth=error; elif printf '%s' \"$out\" | /usr/bin/grep -qi 'openrouter'; then auth=login; elif [ -n \"${OPENROUTER_API_KEY:-}\" ]; then auth=shell; elif printf '%s' \"$out\" | /usr/bin/grep -qi 'no authenticated integrations'; then auth=none; else auth=error; fi; ",
+      "printf 'kairos-opencode-auth=%s\\n' \"$auth\""
+    ],
+    "cursor": [
+      "command -v cursor-agent >/dev/null 2>&1 || exit 127; ",
+      "out=$(command cursor-agent status --format json </dev/null 2>/dev/null); ",
+      "case \"$out\" in *'\"isAuthenticated\":true'*|*'\"isAuthenticated\": true'*) auth=login ;; *'\"isAuthenticated\":false'*|*'\"isAuthenticated\": false'*) if [ -n \"${CURSOR_API_KEY:-}\" ] || [ -n \"${CURSOR_AUTH_TOKEN:-}\" ] || [ -s \"${CURSOR_API_KEY_FILE:-/nonexistent}\" ]; then auth=shell; else auth=none; fi ;; *) if [ -n \"${CURSOR_API_KEY:-}\" ] || [ -n \"${CURSOR_AUTH_TOKEN:-}\" ] || [ -s \"${CURSOR_API_KEY_FILE:-/nonexistent}\" ]; then auth=shell; else exit 1; fi ;; esac; ",
+      "printf 'kairos-cursor-auth=%s\\n' \"$auth\""
+    ],
     "github": [
       "command -v gh >/dev/null 2>&1 || exit 127; ",
       "command gh --version >/dev/null 2>&1 || exit 1; ",

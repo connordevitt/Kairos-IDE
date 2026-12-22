@@ -1,6 +1,7 @@
 # KAI-240: parses scripts/install.ps1 and tests its logic with stand-in programs.
 # Run with PowerShell 7 on any system: pwsh scripts/install-check/windows.ps1
-# This is not a Windows run. winget, MSVC, WebView2, logon tasks and PowerShell 5.1 are not tested here.
+# This is not a Windows run. winget, MSVC, WebView2 and logon tasks are not tested here. On Windows, run it with
+# Windows PowerShell 5.1 as well (powershell -File ...): only there does a program's stderr become an error.
 $ErrorActionPreference = 'Stop'
 $path = Join-Path (Split-Path -Parent $PSScriptRoot) 'install.ps1'
 $failures = 0
@@ -23,6 +24,14 @@ Check 'every Windows processor has a Node checksum' ([bool](Get-DependencyList).
 $shell = (Get-Process -Id $PID).Path
 Check 'a program''s exit code comes back alone' ((Invoke-Program $shell @('-NoProfile', '-Command', 'Write-Output out; [Console]::Error.WriteLine("err"); exit 5')) -eq 5)
 Check 'a command that fails to start is a failure' ((& { $Yes = $true; Invoke-Agreed 'Testing:' 'no-such-program-here' }) -ne 0)
+if ($env:OS -eq 'Windows_NT') { Check 'native stderr does not fail a successful agreed command' ((& { $Yes = $true; Invoke-Agreed 'Testing:' 'cmd.exe /d /c "echo native-stderr 1>&2"' }) -eq 0) }
+
+# The same on any system: 5.1 hands stderr to the script as an error record, which Write-Error makes everywhere.
+Check 'an error record does not fail an agreed command that worked' ((& { $Yes = $true; Invoke-Agreed 'Testing:' 'Write-Error "info: progress"; $global:LASTEXITCODE = 0' }) -eq 0)
+Check 'an agreed command''s own exit code still counts' ((& { $Yes = $true; Invoke-Agreed 'Testing:' "& '$shell' -NoProfile -Command 'exit 7'" }) -eq 7)
+Check 'errors stop the script again afterwards' ($ErrorActionPreference -eq 'Stop')
+$blank = New-Object Management.Automation.ErrorRecord (New-Object Management.Automation.RemoteException ''), 'NativeCommandErrorMessage', 'NotSpecified', $null
+Check 'an empty stderr line is logged as an empty line' ((Get-OutputLine $blank) -eq '' -and (Get-OutputLine 'text') -eq 'text')
 
 # Stand-ins: record each program, answer from a table.
 $script:calls = @(); $script:codes = @{}; $script:reads = @{}; $script:reports = @()
@@ -85,5 +94,5 @@ Check 'without agreement nothing is run and the step fails' (((Invoke-Install) -
 Reset; $script:Only = 'dependencies'; $script:codes['node scripts/doctor.mjs'] = 1
 Check 'still-missing tools fail the step' ((Invoke-Install) -eq 1)
 
-Write-Host $(if ($failures) { "$failures check(s) failed" } else { 'install.ps1 logic: all checks passed (PowerShell on this system, not Windows)' })
+Write-Host $(if ($failures) { "$failures check(s) failed" } else { 'install.ps1 logic: all checks passed (with stand-ins, not a real install)' })
 exit $failures

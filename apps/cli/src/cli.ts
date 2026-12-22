@@ -83,6 +83,13 @@ Usage:
   kairos project update <project_id> --prefix <ABC> [--rekey]
                                          change the task prefix; --rekey renames the project's
                                          tasks (ECC-005 -> ECX-005) and keeps old keys as aliases
+  kairos project archived                list projects archived in cold storage
+  kairos project archive <project_id>    stop agents/schedules and condense into cold storage
+  kairos project restore <project_id> [--prefix <ABC>]
+                                         restore an archived project from cold storage
+  kairos project delete <project_id> --confirm "<name>" [--everywhere]
+                                         permanently delete Kairos app data and vault secrets
+                                         (repos, worktrees, and non-empty workspace/ stay untouched)
   kairos task create --project <project_id> --title <title> [--key <key>]
                      [--summary <text>] [--priority critical|high|medium|low]
   kairos task update <task_id> --revision N [--title <title>] [--status <state>]
@@ -462,6 +469,61 @@ async function projectUpdate(argv: string[], ctx: RunContext, env: NodeJS.Proces
   return printResult(ctx.io, await runMutation("project.update", body, runOptions(args, endpointOf(args, env), ctx)), args.has("json"), projectUpdateLines);
 }
 
+// ---- KAI-340: project archive, restore, list, and permanent deletion
+
+const projectArchiveLines = (b: Record<string, unknown>) => [
+  `archived    ${String(b["name"])} (${String(b["project_id"])})`,
+  `bundle      ${String(b["archive_path"])} (${String(b["archive_bytes"])} bytes)`,
+  `stopped     ${String(b["stopped_agents"] ?? 0)} agent(s), cancelled ${String(b["cancelled_schedules"] ?? 0)} schedule(s)`,
+  ...(typeof b["preserved_workspace_path"] === "string" ? [`preserved   ${b["preserved_workspace_path"]}`] : []),
+];
+
+const projectRestoreLines = (b: Record<string, unknown>) => [
+  `restored    ${String(b["name"])} (${String(b["project_id"])})`,
+  `prefix      ${String(b["task_prefix"] ?? "none")}`,
+];
+
+const projectDeleteLines = (b: Record<string, unknown>) => [
+  `deleted     ${String(b["name"])} (${String(b["project_id"])}, ${String(b["scope"])})`,
+  `vault       ${b["vault_deleted"] ? "removed" : "none"}`,
+  ...(typeof b["preserved_workspace_path"] === "string" ? [`preserved   ${b["preserved_workspace_path"]}`] : []),
+];
+
+async function projectArchived(argv: string[], ctx: RunContext, env: NodeJS.ProcessEnv): Promise<ExitCode> {
+  const args = parseArgs(argv, spec({}));
+  if (args.positionals.length || args.rest.length) throw new UsageError("project archived takes no arguments");
+  const res = await query(endpointOf(args, env), ctx.io, (c) => c.call("project.archive.list", {}));
+  if (typeof res === "number") return res;
+  if (args.has("json")) { ctx.io.out(`${JSON.stringify(res)}\n`); return EXIT.ok; }
+  const items = (res["archived"] as Record<string, unknown>[] | undefined) ?? [];
+  if (items.length === 0) { ctx.io.out("No archived projects.\n"); return EXIT.ok; }
+  ctx.io.out(items.map((it) => `${String(it["project_id"])}  ${String(it["name"])}  ${String(it["archive_bytes"] ?? 0)}B`).join("\n") + "\n");
+  return EXIT.ok;
+}
+
+async function projectArchive(argv: string[], ctx: RunContext, env: NodeJS.ProcessEnv): Promise<ExitCode> {
+  const args = parseArgs(argv, spec({ value: [...MUTATION.value] }));
+  if (args.positionals.length !== 1 || args.rest.length) throw new UsageError("project archive takes exactly one project_id");
+  return printResult(ctx.io, await runMutation("project.archive", { project_id: args.positionals[0] }, runOptions(args, endpointOf(args, env), ctx)), args.has("json"), projectArchiveLines);
+}
+
+async function projectRestore(argv: string[], ctx: RunContext, env: NodeJS.ProcessEnv): Promise<ExitCode> {
+  const args = parseArgs(argv, spec({ value: ["prefix", ...MUTATION.value] }));
+  if (args.positionals.length !== 1 || args.rest.length) throw new UsageError("project restore takes exactly one project_id");
+  const prefix = args.value("prefix")?.trim();
+  const body = { project_id: args.positionals[0], ...(prefix === undefined ? {} : { task_prefix: prefix === "" ? null : prefix.toUpperCase() }) };
+  return printResult(ctx.io, await runMutation("project.restore", body, runOptions(args, endpointOf(args, env), ctx)), args.has("json"), projectRestoreLines);
+}
+
+async function projectDelete(argv: string[], ctx: RunContext, env: NodeJS.ProcessEnv): Promise<ExitCode> {
+  const args = parseArgs(argv, spec({ value: ["confirm", ...MUTATION.value], boolean: ["everywhere"] }));
+  if (args.positionals.length !== 1 || args.rest.length) throw new UsageError("project delete takes exactly one project_id");
+  const confirmName = args.value("confirm");
+  if (confirmName === undefined || confirmName === "") throw new UsageError('project delete requires --confirm "<project name>"');
+  const body = { project_id: args.positionals[0], scope: args.has("everywhere") ? "everywhere" : "local", confirm_name: confirmName };
+  return printResult(ctx.io, await runMutation("project.delete", body, runOptions(args, endpointOf(args, env), ctx)), args.has("json"), projectDeleteLines);
+}
+
 async function projectDiscover(argv: string[], ctx: RunContext, env: NodeJS.ProcessEnv): Promise<ExitCode> {
   const args = parseArgs(argv, spec({}));
   if (args.positionals.length !== 1) throw new UsageError("project discover needs exactly one folder");
@@ -811,7 +873,7 @@ async function sessionCreate(argv: string[], ctx: RunContext, env: NodeJS.Proces
   if (!placed && args.has("provider-session")) throw new UsageError("--provider-session places a launch that has no --task");
   // KAI-124: with --task, --prompt is the new agent's first prompt (launch only, never replayed).
   const firstPrompt = !placed && args.has("prompt") ? (args.value("prompt") ?? "").trim() : "";
-  if (!placed && args.has("prompt") && (provider !== "claude" && provider !== "codex" && provider !== "copilot" && provider !== "gemini" && provider !== "antigravity")) throw new UsageError("--prompt with --task needs --provider claude, codex, copilot, gemini, or antigravity (Kimi and generic commands take no launch prompt)");
+  if (!placed && args.has("prompt") && (provider !== "claude" && provider !== "codex" && provider !== "copilot" && provider !== "gemini" && provider !== "antigravity" && provider !== "openrouter" && provider !== "grok" && provider !== "opencode")) throw new UsageError("--prompt with --task needs --provider claude, codex, copilot, gemini, antigravity, openrouter, grok, or opencode (Kimi and generic commands take no launch prompt)");
   if (!placed && args.has("prompt") && firstPrompt === "") throw new UsageError("--prompt must not be empty");
   const role = args.value("role");
   if (role !== undefined && role !== "engineering" && role !== "orchestrator") throw new UsageError("--role must be engineering or orchestrator");
@@ -1261,6 +1323,9 @@ async function retry(argv: string[], ctx: RunContext, env: NodeJS.ProcessEnv): P
     if (entry.type === "project.add_repository") return [`project     ${String(b["project_id"])}`, `repository  ${String(b["repository_id"])}`];
     if (entry.type === "project.setup") return projectSetupLines(b); // KAI-110 lane 3
     if (entry.type === "project.update") return projectUpdateLines(b); // KAI-156 lane F
+    if (entry.type === "project.archive") return projectArchiveLines(b); // KAI-340
+    if (entry.type === "project.restore") return projectRestoreLines(b); // KAI-340
+    if (entry.type === "project.delete") return projectDeleteLines(b); // KAI-340
     if (entry.type === "data.ensure") return ensureLines(b);
     if (entry.type.startsWith("workspace.") || entry.type === "repository.configure") return workspaceLines(entry.type, b);
     if (entry.type.startsWith("remote.") || entry.type.startsWith("device.")) return remoteLines(entry.type, b);
@@ -1448,6 +1513,10 @@ export async function run(argv: readonly string[], ctx: RunContext): Promise<Exi
       // KAI-110 lane 3: the project wizard's verbs.
       if (group === "project" && verb === "setup") return await projectSetup(rest, ctx, env);
       if (group === "project" && verb === "update") return await projectUpdate(rest, ctx, env); // KAI-156 lane F
+      if (group === "project" && verb === "archived") return await projectArchived(rest, ctx, env); // KAI-340
+      if (group === "project" && verb === "archive") return await projectArchive(rest, ctx, env); // KAI-340
+      if (group === "project" && verb === "restore") return await projectRestore(rest, ctx, env); // KAI-340
+      if (group === "project" && verb === "delete") return await projectDelete(rest, ctx, env); // KAI-340
       if (group === "project" && verb === "discover") return await projectDiscover(rest, ctx, env);
       if (group === "project" && verb === "github-check") return await projectGithubCheck(rest, ctx, env);
       if (verb === "create" || (group === "project" && verb === "add-repository")) return await setupMutation(group, verb, rest, ctx, env);

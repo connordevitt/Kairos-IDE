@@ -22,10 +22,12 @@ export type RoleMove = { to: QueueAgent | null; from: QueueAgent | null };
 
 export const isOrchestrator = (agent: QueueAgent): boolean => agent.role === "orchestrator";
 
+/** A paired phone's bridge: the only one whose control channel reports its state. */
+export const isPairedClient = (bridge: KairosBridge): boolean => typeof (bridge as { control?: { onState?: unknown } }).control?.onState === "function";
+
 /** agent.update is local only (`remote_access: null`), so a paired phone and the demo show the role but never move it. */
 export function mayAppoint(bridge: KairosBridge): boolean {
-  const b = bridge as { demo?: unknown; control?: { onState?: unknown } };
-  return b.demo !== true && typeof b.control?.onState !== "function";
+  return (bridge as { demo?: unknown }).demo !== true && !isPairedClient(bridge);
 }
 
 /** kairosd gives no role to a shell (typed text would run as a command), and none of another Mac's agents while it is offline. */

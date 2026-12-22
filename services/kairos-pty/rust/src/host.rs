@@ -5,6 +5,7 @@
 // Behavior follows the Node host in services/kairos-pty/src/host.ts (KAI-006 R2).
 use crate::config::Config;
 use crate::frame::{self, BIN_INPUT, BIN_OUTPUT, FRAME_BINARY, FrameDecoder, FrameError, RawFrame};
+use crate::ids::{Cid, Generation, Sid};
 use crate::limits::*;
 use crate::log::Log;
 use crate::model::ModelSup;
@@ -145,7 +146,7 @@ enum CState {
 }
 
 pub struct Sub {
-    pub sid: u64,
+    pub sid: Sid,
     pub lossless: bool,
     pub focused: bool,
     /// Next seq to send.
@@ -170,7 +171,7 @@ pub struct Conn {
     state: CState,
     inflight: usize,
     pub subs: Vec<Sub>,
-    pub snapshots: HashMap<u64, Flight>,
+    pub snapshots: HashMap<Sid, Flight>,
     acks: HashMap<String, AckBatch>,
     prefer_focused: bool,
     rr: [usize; 2],
@@ -182,37 +183,37 @@ pub struct Conn {
 pub type TimerKey = (Instant, u64);
 
 pub enum Timer {
-    Hello(u64),
-    Ack(u64, String),
-    Flight(u64, u64),
-    ModelPing(u64),
+    Hello(Cid),
+    Ack(Cid, String),
+    Flight(Cid, Sid),
+    ModelPing(Generation),
     ModelRestart,
     ModelReset,
     ModelRequest(String),
-    ModelStopKill(u64),
+    ModelStopKill(Generation),
     DrainRecheck,
     OsStopDrain,
 }
 
 struct IdEntry {
     highest: u32,
-    rows: HashMap<u32, u64>,
+    rows: HashMap<u32, Sid>,
 }
 
 pub struct Host {
     pub instance_id: String,
     started_at: String,
     started_mono: Instant,
-    pub sessions: BTreeMap<u64, Session>,
+    pub sessions: BTreeMap<Sid, Session>,
     max_sessions: usize,
     max_rows: usize,
-    by_key: HashMap<String, u64>,
+    by_key: HashMap<String, Sid>,
     ids: HashMap<String, IdEntry>,
-    next_sid: u64,
+    next_sid: Sid,
     end_counter: u64,
-    pub conns: BTreeMap<u64, Conn>,
-    next_conn: u64,
-    pub controller: Option<u64>,
+    pub conns: BTreeMap<Cid, Conn>,
+    next_conn: Cid,
+    pub controller: Option<Cid>,
     highest_epoch: i64,
     draining: Option<Value>,
     /// An OS stop interrupted the sessions and waits OS_STOP_INTERRUPT_MS before the drain.
@@ -222,7 +223,7 @@ pub struct Host {
     pub model: ModelSup,
     timers: BTreeMap<TimerKey, Timer>,
     timer_seq: u64,
-    pumps: Vec<u64>,
+    pumps: Vec<Cid>,
     pub model_pump_queued: bool,
     /// Exited rings are trimmed after the pass's pumps (see `trim_streams`).
     stream_trim_queued: bool,
@@ -280,10 +281,10 @@ impl Host {
             max_rows: config.max_rows,
             by_key: HashMap::new(),
             ids: HashMap::new(),
-            next_sid: 1,
+            next_sid: Sid(1),
             end_counter: 0,
             conns: BTreeMap::new(),
-            next_conn: 1,
+            next_conn: Cid(1),
             controller: None,
             highest_epoch: 0,
             draining: None,
@@ -526,7 +527,7 @@ impl Host {
 
     fn accept(&mut self, stream: Stream) {
         let cid = self.next_conn;
-        self.next_conn += 1;
+        self.next_conn.0 += 1;
         let (Ok(reader), Ok(writer), Ok(closer)) = (stream.try_clone(), stream.try_clone(), stream.try_clone()) else {
             return;
         };
@@ -569,7 +570,7 @@ impl Host {
 
     /// Closes a connection. `flush` writes what is queued first (Node's end);
     /// otherwise the queue is discarded (Node's destroy). Sessions are untouched.
-    pub fn close(&mut self, cid: u64, flush: bool) {
+    pub fn close(&mut self, cid: Cid, flush: bool) {
         let Some(conn) = self.conns.remove(&cid) else { return };
         let mut timers: Vec<TimerKey> = conn.snapshots.values().map(|f| f.timer).collect();
         timers.extend(conn.acks.values().map(|a| a.timer));
@@ -594,7 +595,7 @@ impl Host {
         }
     }
 
-    fn send_control(&mut self, cid: u64, message: Value) {
+    fn send_control(&mut self, cid: Cid, message: Value) {
         let Some(conn) = self.conns.get(&cid) else { return };
         // Rule 8.3.4: a controller that stops reading long enough to exhaust the
         // control reserve is closed. Sessions keep running.
@@ -606,11 +607,11 @@ impl Host {
         conn.out.push(frame::encode_control(&message));
     }
 
-    fn respond(&mut self, cid: u64, id: &str, ty: &str, body: Value) {
+    fn respond(&mut self, cid: Cid, id: &str, ty: &str, body: Value) {
         self.send_control(cid, json!({ "v": 1, "kind": "res", "id": id, "type": ty, "ok": true, "body": body }));
     }
 
-    fn respond_error(&mut self, cid: u64, id: &str, ty: &str, error: &HostError) {
+    fn respond_error(&mut self, cid: Cid, id: &str, ty: &str, error: &HostError) {
         let mut err = json!({ "code": error.code, "message": error.message, "retryable": error.retryable });
         if let Some(details) = &error.details {
             err["details"] = details.clone();
@@ -618,20 +619,20 @@ impl Host {
         self.send_control(cid, json!({ "v": 1, "kind": "res", "id": id, "type": ty, "ok": false, "error": err }));
     }
 
-    fn connection_error(&mut self, cid: u64, code: &str, message: &str) {
+    fn connection_error(&mut self, cid: Cid, code: &str, message: &str) {
         self.log.write("connection_error", json!({ "code": code }));
         self.send_control(cid, json!({ "v": 1, "kind": "evt", "type": "connection.error", "body": { "code": code, "message": message, "retryable": false } }));
         self.close(cid, true);
     }
 
-    pub fn event(&mut self, cid: Option<u64>, ty: &str, body: Value) {
+    pub fn event(&mut self, cid: Option<Cid>, ty: &str, body: Value) {
         if let Some(cid) = cid {
             self.send_control(cid, json!({ "v": 1, "kind": "evt", "type": ty, "body": body }));
         }
     }
 
     /// A deferred response: the request leaves the in-flight count when it is answered.
-    pub fn finish_request(&mut self, cid: u64, id: &str, ty: &str, result: HResult<Value>) {
+    pub fn finish_request(&mut self, cid: Cid, id: &str, ty: &str, result: HResult<Value>) {
         if let Some(conn) = self.conns.get_mut(&cid) {
             conn.inflight = conn.inflight.saturating_sub(1);
         }
@@ -641,7 +642,7 @@ impl Host {
         }
     }
 
-    fn on_frames(&mut self, cid: u64, frames: Vec<RawFrame>) {
+    fn on_frames(&mut self, cid: Cid, frames: Vec<RawFrame>) {
         for raw in frames {
             if !self.conns.contains_key(&cid) {
                 return;
@@ -654,7 +655,7 @@ impl Host {
         }
     }
 
-    fn on_control(&mut self, cid: u64, raw: &[u8]) -> Result<(), FrameError> {
+    fn on_control(&mut self, cid: Cid, raw: &[u8]) -> Result<(), FrameError> {
         let parsed = frame::parse_control_body(raw).map(Value::Object);
         let Some(message) = parsed.filter(|m| self.schemas.validate("envelope.schema.json#/$defs/Envelope", m).is_none()) else {
             self.connection_error(cid, "E_SCHEMA", "body is not a valid envelope");
@@ -707,7 +708,7 @@ impl Host {
         Ok(())
     }
 
-    fn dispatch_checked(&mut self, cid: u64, ty: &str, body: &Body, id: &str, state: CState) -> HResult<Reply> {
+    fn dispatch_checked(&mut self, cid: Cid, ty: &str, body: &Body, id: &str, state: CState) -> HResult<Reply> {
         let reference = format!("requests.schema.json#/$defs/{ty}");
         if !self.schemas.has(&reference) {
             return Err(fail("E_UNKNOWN_TYPE", format!("unknown request type {ty}")));
@@ -750,7 +751,7 @@ impl Host {
 
     // -------------------------------------------------------------- handshake
 
-    fn hello(&mut self, cid: u64, body: &Body, id: &str) -> HResult<Reply> {
+    fn hello(&mut self, cid: Cid, body: &Body, id: &str) -> HResult<Reply> {
         if self.conns.get(&cid).is_none_or(|c| c.state != CState::Connected) {
             return Err(fail("E_INVALID_ARGUMENT", "host.hello already completed on this connection"));
         }
@@ -818,7 +819,7 @@ impl Host {
 
     // ---------------------------------------------------------- session table
 
-    fn lookup(&self, body: &Body) -> HResult<u64> {
+    fn lookup(&self, body: &Body) -> HResult<Sid> {
         let session_id = get_str(body, "session_id");
         let Some(entry) = self.ids.get(session_id) else {
             return Err(fail("E_SESSION_UNKNOWN", "no such session_id"));
@@ -855,7 +856,7 @@ impl Host {
         })
     }
 
-    pub fn publish_state(&mut self, sid: u64) {
+    pub fn publish_state(&mut self, sid: Sid) {
         if let Some(s) = self.sessions.get(&sid) {
             let body = Self::summary(s);
             self.event(self.controller, "session.state", body);
@@ -875,7 +876,7 @@ impl Host {
     /// Frees an exited session's ring and ends its subscriptions. Rule O4: a
     /// subscription that has not reached stream.exit ends with an explicit
     /// stream.overrun, never silently.
-    fn drop_stream(&mut self, sid: u64) {
+    fn drop_stream(&mut self, sid: Sid) {
         let Some(s) = self.sessions.get(&sid) else { return };
         let head = s.ring.as_ref().map(|r| r.head);
         let key = s.key();
@@ -900,7 +901,7 @@ impl Host {
         self.close_model(sid);
     }
 
-    fn remove_row(&mut self, sid: u64, why: &str) {
+    fn remove_row(&mut self, sid: Sid, why: &str) {
         self.drop_stream(sid);
         let Some(s) = self.sessions.remove(&sid) else { return };
         self.by_key.remove(&s.key_str);
@@ -915,7 +916,7 @@ impl Host {
     }
 
     fn enforce_retention(&mut self) {
-        let mut ended: Vec<(u64, u64)> = self.sessions.iter().filter(|(_, s)| !s.live()).map(|(&sid, s)| (s.ended_order, sid)).collect();
+        let mut ended: Vec<(u64, Sid)> = self.sessions.iter().filter(|(_, s)| !s.live()).map(|(&sid, s)| (s.ended_order, sid)).collect();
         ended.sort_unstable();
         // Fewer records while many sessions live, so session.list stays inside one frame (KAI-178).
         let keep = retained_exits(self.live_count(), self.max_rows);
@@ -930,7 +931,7 @@ impl Host {
 
     /// Only the newest max_retained_streams exited sessions keep a ring (M2 section 6).
     fn trim_streams(&mut self) {
-        let mut with_stream: Vec<(u64, u64)> =
+        let mut with_stream: Vec<(u64, Sid)> =
             self.sessions.iter().filter(|(_, s)| !s.live() && s.ring.is_some()).map(|(&sid, s)| (s.ended_order, sid)).collect();
         with_stream.sort_unstable();
         let excess = with_stream.len().saturating_sub(MAX_RETAINED_STREAMS);
@@ -1014,7 +1015,7 @@ impl Host {
         }
         let wanted = model_spec.is_some() && self.model.enabled;
         let sid = self.next_sid;
-        self.next_sid += 1;
+        self.next_sid.0 += 1;
         let key = key_str(&session_id, epoch);
         let fidelity = if wanted && self.model.state != crate::model::MState::Failed { "declared" } else { "none" };
         self.sessions.insert(
@@ -1112,7 +1113,7 @@ impl Host {
         Ok(self.spawn_result(sid, true))
     }
 
-    fn spawn_result(&self, sid: u64, created: bool) -> Value {
+    fn spawn_result(&self, sid: Sid, created: bool) -> Value {
         let s = &self.sessions[&sid];
         let mut result = json!({ "created": created, "state": s.state.name(), "pid": s.pid, "started_at": s.started_at });
         if s.history_through > 0 {
@@ -1124,7 +1125,7 @@ impl Host {
 
     // ------------------------------------------------------------- PTY output
 
-    fn on_pty_data(&mut self, sid: u64, data: &[u8]) {
+    fn on_pty_data(&mut self, sid: Sid, data: &[u8]) {
         let Some(s) = self.sessions.get(&sid) else { return };
         // Nothing follows stream.exit (rule O3); bytes read after it are dropped.
         if s.ring.is_none() || s.state == State::Exited {
@@ -1139,7 +1140,7 @@ impl Host {
     }
 
     /// Lowest pausing pointer: events after it must not be evicted (rule F1).
-    pub fn pausing_pointer(&self, sid: u64) -> Option<(u64, &'static str)> {
+    pub fn pausing_pointer(&self, sid: Sid) -> Option<(u64, &'static str)> {
         let s = self.sessions.get(&sid)?;
         let mut best = if self.model_pointer_active(s) { Some((s.model.applied, "model")) } else { None };
         for conn in self.conns.values() {
@@ -1156,7 +1157,7 @@ impl Host {
         s.model.wanted && self.model.holds_pointer() && (s.model.open || self.model.state == crate::model::MState::Starting)
     }
 
-    pub fn append(&mut self, sid: u64, kind: EventKind) -> u64 {
+    pub fn append(&mut self, sid: Sid, kind: EventKind) -> u64 {
         let pointer = self.pausing_pointer(sid);
         let Some(ring) = self.sessions.get_mut(&sid).and_then(|s| s.ring.as_mut()) else { return 0 };
         let seq = ring.append(kind, pointer.map_or(u64::MAX, |(seq, _)| seq));
@@ -1184,7 +1185,7 @@ impl Host {
     }
 
     /// Rule F2: pause reads at ring_high, resume at ring_low. Only this session pauses.
-    pub fn review_flow(&mut self, sid: u64) {
+    pub fn review_flow(&mut self, sid: Sid) {
         let pointer = self.pausing_pointer(sid);
         let Some(s) = self.sessions.get_mut(&sid) else { return };
         let unapplied = match (&s.ring, pointer) {
@@ -1215,7 +1216,7 @@ impl Host {
 
     // ---------------------------------------------------------------- streams
 
-    fn subscribe(&mut self, cid: u64, body: &Body) -> HResult<Value> {
+    fn subscribe(&mut self, cid: Cid, body: &Body) -> HResult<Value> {
         let sid = self.lookup(body)?;
         let s = &self.sessions[&sid];
         let Some(ring) = s.ring.as_ref().filter(|_| s.state != State::Failed) else {
@@ -1256,7 +1257,7 @@ impl Host {
     }
 
     /// Dimensions in force just before `seq`.
-    fn dims_at(&self, sid: u64, seq: u64) -> Dims {
+    fn dims_at(&self, sid: Sid, seq: u64) -> Dims {
         let s = &self.sessions[&sid];
         let Some(ring) = &s.ring else { return s.dims };
         let mut dims = ring.dims_at_oldest;
@@ -1270,7 +1271,7 @@ impl Host {
         dims
     }
 
-    fn unsubscribe(&mut self, cid: u64, body: &Body) -> HResult<Value> {
+    fn unsubscribe(&mut self, cid: Cid, body: &Body) -> HResult<Value> {
         let sid = self.lookup(body)?;
         if let Some(conn) = self.conns.get_mut(&cid) {
             conn.subs.retain(|sub| sub.sid != sid);
@@ -1279,7 +1280,7 @@ impl Host {
         Ok(json!({}))
     }
 
-    fn on_stream_ack(&mut self, cid: u64, body: &Body) {
+    fn on_stream_ack(&mut self, cid: Cid, body: &Body) {
         if self.schemas.validate("events.schema.json#/$defs/stream.ack", &Value::Object(body.clone())).is_some() {
             return;
         }
@@ -1295,7 +1296,7 @@ impl Host {
         }
     }
 
-    fn overrun(&mut self, cid: u64, sid: u64) {
+    fn overrun(&mut self, cid: Cid, sid: Sid) {
         let Some(conn) = self.conns.get_mut(&cid) else { return };
         let Some(index) = conn.subs.iter().position(|sub| sub.sid == sid) else { return };
         let sub = conn.subs.remove(index);
@@ -1308,7 +1309,7 @@ impl Host {
         self.event(Some(cid), "stream.overrun", body);
     }
 
-    pub fn queue_pump(&mut self, cid: u64) {
+    pub fn queue_pump(&mut self, cid: Cid) {
         if !self.pumps.contains(&cid) {
             self.pumps.push(cid);
         }
@@ -1326,7 +1327,7 @@ impl Host {
         }
     }
 
-    fn pick(&mut self, cid: u64) -> Option<usize> {
+    fn pick(&mut self, cid: Cid) -> Option<usize> {
         let sessions = &self.sessions;
         let conn = self.conns.get_mut(&cid)?;
         let ready = |sub: &Sub| sessions.get(&sub.sid).and_then(|s| s.ring.as_ref()).is_some_and(|r| sub.next <= r.head);
@@ -1347,7 +1348,7 @@ impl Host {
     }
 
     /// Section 8.3: focused and normal subscriptions take turns, one event each, within socket_send_budget.
-    fn pump(&mut self, cid: u64) {
+    fn pump(&mut self, cid: Cid) {
         loop {
             let Some(conn) = self.conns.get(&cid) else { return };
             if conn.out.queued() >= SOCKET_SEND_BUDGET {
@@ -1384,7 +1385,7 @@ impl Host {
     // ------------------------------------------------------------------ input
 
     #[expect(clippy::expect_used, reason = "lookup found this session and nothing here removes one")]
-    fn on_binary(&mut self, cid: u64, body: &[u8]) -> Result<(), FrameError> {
+    fn on_binary(&mut self, cid: Cid, body: &[u8]) -> Result<(), FrameError> {
         let state = self.conns.get(&cid).map_or(CState::Connected, |c| c.state);
         if state == CState::Connected {
             return Err(FrameError("binary frame before host.hello".into()));
@@ -1438,7 +1439,7 @@ impl Host {
     }
 
     /// pty.input_ack, batched at most every 10 ms; an error is sent at once, replacing the batch.
-    fn input_ack(&mut self, cid: u64, ack_key: &(String, u32), key: Value, through: u64, error: Option<&str>) {
+    fn input_ack(&mut self, cid: Cid, ack_key: &(String, u32), key: Value, through: u64, error: Option<&str>) {
         let name = key_str(&ack_key.0, ack_key.1);
         let Some(conn) = self.conns.get_mut(&cid) else { return };
         match error {
@@ -1465,7 +1466,7 @@ impl Host {
         }
     }
 
-    fn flush_ack(&mut self, cid: u64, name: &str, timer: TimerKey) {
+    fn flush_ack(&mut self, cid: Cid, name: &str, timer: TimerKey) {
         let Some(conn) = self.conns.get_mut(&cid) else { return };
         if conn.acks.get(name).is_none_or(|b| b.timer != timer) {
             return;
@@ -1478,7 +1479,7 @@ impl Host {
 
     // ------------------------------------------------------- resize and lease
 
-    fn running(&self, sid: u64) -> HResult<()> {
+    fn running(&self, sid: Sid) -> HResult<()> {
         let s = &self.sessions[&sid];
         if s.state != State::Running {
             return Err(fail("E_SESSION_EXITED", format!("session is {}", s.state.name())));
@@ -1534,7 +1535,7 @@ impl Host {
         Ok(json!({ "state": "terminating" }))
     }
 
-    fn begin_terminate(&mut self, sid: u64, grace_ms: u64, reason: &'static str) {
+    fn begin_terminate(&mut self, sid: Sid, grace_ms: u64, reason: &'static str) {
         let Some(s) = self.sessions.get_mut(&sid) else { return };
         if s.terminate.is_some() || !s.live() {
             return;
@@ -1564,7 +1565,7 @@ impl Host {
         self.log.write("terminate", json!({ "session_id": session_id, "runtime_epoch": epoch, "grace_ms": grace_ms, "reason": reason }));
     }
 
-    fn on_child_exit(&mut self, sid: u64, code: Option<i32>, signal: Option<i32>) {
+    fn on_child_exit(&mut self, sid: Sid, code: Option<i32>, signal: Option<i32>) {
         let Some(s) = self.sessions.get_mut(&sid) else { return };
         s.state = State::Exiting;
         s.exit_status = (code, signal);
@@ -1578,7 +1579,7 @@ impl Host {
 
     /// Exit order (M2 section 7.6): append stream.exit last, then close the PTY.
     #[expect(clippy::expect_used, reason = "the session was read above and nothing here removes one")]
-    fn finish_exit(&mut self, sid: u64, survivors: Vec<i32>, output_complete: Option<bool>, walk_failed: bool) {
+    fn finish_exit(&mut self, sid: Sid, survivors: Vec<i32>, output_complete: Option<bool>, walk_failed: bool) {
         let Some(s) = self.sessions.get_mut(&sid) else { return };
         let (code, signal) = s.exit_status;
         let signal_text = signal.map(procs::signal_name);
@@ -1641,7 +1642,7 @@ impl Host {
             return Ok(response.clone());
         }
         let grace = check_grace(grace_ms)?;
-        let live: Vec<u64> = self.sessions.iter().filter(|(_, s)| s.live()).map(|(&sid, _)| sid).collect();
+        let live: Vec<Sid> = self.sessions.iter().filter(|(_, s)| s.live()).map(|(&sid, _)| sid).collect();
         let response = json!({ "sessions": live.len() });
         self.draining = Some(response.clone());
         self.log.write("drain", json!({ "approval_id": approval_id, "grace_ms": grace, "sessions": live.len() }));
@@ -1697,7 +1698,7 @@ impl Host {
             return;
         }
         self.os_stopping = true;
-        let running: Vec<u64> = self.sessions.iter().filter(|(_, s)| s.state == State::Running && s.pty.is_some()).map(|(&sid, _)| sid).collect();
+        let running: Vec<Sid> = self.sessions.iter().filter(|(_, s)| s.state == State::Running && s.pty.is_some()).map(|(&sid, _)| sid).collect();
         for &sid in &running {
             if let Some(s) = self.sessions.get_mut(&sid) {
                 s.stop_interrupted = true;
@@ -1720,7 +1721,7 @@ impl Host {
 
     // -------------------------------------------------------------- snapshot
 
-    fn snapshot(&mut self, cid: u64, body: &Body, id: &str) -> HResult<Reply> {
+    fn snapshot(&mut self, cid: Cid, body: &Body, id: &str) -> HResult<Reply> {
         let sid = self.lookup(body)?;
         let max_bytes = get_int(body, "max_bytes").unwrap_or(0);
         let wait_ms = get_int(body, "wait_ms").unwrap_or(-1);
@@ -1751,7 +1752,7 @@ impl Host {
     }
 
     /// Ends a snapshot flight that the model answered or refused.
-    pub fn end_flight(&mut self, cid: u64, sid: u64, timer: TimerKey) {
+    pub fn end_flight(&mut self, cid: Cid, sid: Sid, timer: TimerKey) {
         if let Some(conn) = self.conns.get_mut(&cid)
             && conn.snapshots.get(&sid).is_some_and(|f| f.timer == timer)
         {
@@ -1760,18 +1761,18 @@ impl Host {
         self.clear_timer(timer);
     }
 
-    pub fn session_by_key(&self, key: &str) -> Option<u64> {
+    pub fn session_by_key(&self, key: &str) -> Option<Sid> {
         self.by_key.get(key).copied()
     }
 
-    pub fn write_reply(&mut self, sid: u64, payload: Vec<u8>) {
+    pub fn write_reply(&mut self, sid: Sid, payload: Vec<u8>) {
         if let Some(s) = self.sessions.get(&sid) {
             s.write_input(payload);
         }
     }
 }
 
-fn conn_reader(cid: u64, mut stream: Stream, tx: Tx) {
+fn conn_reader(cid: Cid, mut stream: Stream, tx: Tx) {
     let mut decoder = FrameDecoder::default();
     let mut buf = vec![0u8; 65_536];
     loop {

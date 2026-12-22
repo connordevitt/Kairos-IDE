@@ -284,14 +284,14 @@ pub fn ensure_started(endpoint: &Endpoint, find_starter: impl FnOnce() -> Result
         return failed(error, Some(by));
     }
     let mut last = String::new();
-    #[cfg_attr(not(windows), allow(unused_mut))]
+    #[cfg_attr(not(any(windows, target_os = "linux")), allow(unused_mut))]
     let mut recovering = None;
     while started.elapsed() < timings.deadline {
         std::thread::sleep(timings.poll_interval);
         match answered(hello(endpoint, timings.poll_hello), Some(by), started) {
             // A kairosd started just now answers "recovering" until its startup ends; the window
             // shows that state without asking again, so wait here for "ready" until the deadline.
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             Ok(status) if status.state == DaemonState::Recovering => recovering = Some(status),
             Ok(status) => return status,
             Err(reason) => last = reason,
@@ -309,6 +309,15 @@ pub fn ensure_started(endpoint: &Endpoint, find_starter: impl FnOnce() -> Result
         ),
         Some(by),
     )
+}
+
+/// `ensure_started`, one at a time in this app, because every window asks. Staging deletes the
+/// partial copies it finds, so a second start would delete the first one's. The second caller
+/// waits, then finds kairosd running.
+pub fn ensure_started_once(endpoint: &Endpoint, find_starter: impl FnOnce() -> Result<Box<dyn Starter>, String>, timings: Timings) -> DaemonStatus {
+    static STARTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = STARTING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    ensure_started(endpoint, find_starter, timings)
 }
 
 /// Picks how to start kairosd for this endpoint (section 8 step 3).
@@ -756,6 +765,26 @@ mod tests {
         let status = ensure_started(&endpoint, || Ok(Box::new(starter)), fast());
         assert_eq!((status.state, status.started_by), (DaemonState::Ready, Some(StartedBy::Launchd)));
         assert_eq!(*calls.lock().unwrap(), 1);
+    }
+
+    #[test]
+    fn two_windows_asking_at_once_start_kairosd_once() {
+        let (_dir, endpoint) = temp_support("twice");
+        let calls = Arc::new(Mutex::new(0));
+        let together = std::sync::Barrier::new(2);
+        let ask = || {
+            let starter = FakeStarter { socket: endpoint.socket.clone(), fail: false, calls: calls.clone() };
+            together.wait();
+            ensure_started_once(&endpoint, || Ok(Box::new(starter)), fast())
+        };
+        let (one, two) = std::thread::scope(|scope| {
+            let other = scope.spawn(ask);
+            (ask(), other.join().unwrap())
+        });
+        assert_eq!((one.state, two.state), (DaemonState::Ready, DaemonState::Ready));
+        assert_eq!(*calls.lock().unwrap(), 1, "the second caller found kairosd running");
+        let by = [one.started_by, two.started_by];
+        assert!(by.contains(&Some(StartedBy::Launchd)) && by.contains(&Some(StartedBy::AlreadyRunning)), "{by:?}");
     }
 
     #[test]

@@ -205,8 +205,8 @@ test("the registry has a component for every panel kind; placeholders are labele
   const render = (kind, params) => renderToStaticMarkup(createElement(BridgeContext.Provider, { value: bridge },
     createElement(WorkbenchServicesContext.Provider, { value: services }, createElement(PANEL_COMPONENTS[kind], { panelId: "x", params, visible: true, active: true }))));
   assert.match(render("placeholder", { kind: "placeholder", slot: "diff" }), /Placeholder<\/div><h3>Diff<\/h3>/);
-  // KAI-116: the preview slot is the M19 canvas panel, loading its session list.
-  assert.match(render("placeholder", { kind: "placeholder", slot: "preview" }), /class="cv-panel".*Loading…/);
+  // KAI-116 / KAI-334: the preview slot is the M19 canvas panel with its compact single toolbar.
+  assert.match(render("placeholder", { kind: "placeholder", slot: "preview" }), /class="cv-panel".*class="cv-toolbar cv-edit-bar"/);
   assert.match(render("welcome", { kind: "welcome" }), /Pick an agent in the queue/);
   // KAI-298: the project's Vault tab and Vault Manager open on their store, values never in the page.
   assert.match(render("vault", { kind: "vault", projectId: "p1" }), /class="vault vault-tab".*Opening the vault…/);

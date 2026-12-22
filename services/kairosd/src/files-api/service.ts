@@ -46,7 +46,8 @@ import { confirmDirectory, confirmOpened, isGitName, normalizePath, resolveInsid
 import { createDiffService, type DiffGit } from "./diff.js";
 import { createRepoStatus } from "./repo-status.js";
 import { isOpenable, listOutputs, openWithSystem, OUTPUTS_DIR, outputsFolder, type OpenPath } from "./outputs.js";
-import { FILES_RECEIPT_QUERY, FILES_RECORD_COMMAND, FILES_ROOT_QUERY, type RootRow } from "./store.js";
+import { hasGitSegment, matchBestRoot, parseLinkPath, type CandidateRoot } from "./resolve.js";
+import { FILES_ALL_ROOTS_QUERY, FILES_RECEIPT_QUERY, FILES_RECORD_COMMAND, FILES_ROOT_QUERY, type AllRootsRow, type RootRow } from "./store.js";
 
 /** `file.list` returns at most this many entries, then `truncated: true`. */
 export const LIST_MAX_ENTRIES = 5_000;
@@ -76,6 +77,8 @@ export type ResolvedRoot = { kind: RootKind; path: string; readOnly: boolean; ba
 export interface RootResolver {
   /** The root's directory, already a realpath, or a KSP failure (E_NOT_FOUND, E_WORKSPACE_UNAVAILABLE, E_PATH_SYMLINK). */
   resolve(root: Record<string, unknown>): Promise<ResolvedRoot>;
+  /** KAI-338: lists every local root realpath for `file.resolve` fallback matching; optional for test resolvers. */
+  listAll?(): Promise<CandidateRoot[]>;
 }
 
 export interface FilesStorage {
@@ -100,6 +103,10 @@ export interface FilesService {
   outputsRead(body: Record<string, unknown>): Promise<object>;
   /** KAI-156 lane D: `file.outputs.open`, reveal in Finder or open in the default app (receipted). */
   outputsOpen(body: Record<string, unknown>, role: Role): Promise<object>;
+  /** KAI-338: `file.resolve`, maps a chat file link to a Kairos FileRoot or outside-root path (read-only). */
+  resolve(body: Record<string, unknown>): Promise<object>;
+  /** KAI-338: `file.open`, reveal in Finder or open a safe file in its default app (receipted). */
+  openFile(body: Record<string, unknown>, role: Role): Promise<object>;
 }
 
 type Trace = (event: string, fields: object) => void;
@@ -219,6 +226,32 @@ export function storageRootResolver(storage: Pick<FilesStorage, "query">, option
       if (baseOid !== undefined) resolved.baseOid = baseOid;
       if (integrationRef !== undefined) resolved.integrationRef = integrationRef;
       return resolved;
+    },
+    async listAll() {
+      let rows: AllRootsRow;
+      try {
+        rows = await storage.query<AllRootsRow>(FILES_ALL_ROOTS_QUERY, { machine_id: options.machineId });
+      } catch {
+        return [];
+      }
+      const candidates: CandidateRoot[] = [];
+      const add = async (root: CandidateRoot["root"], rawPath: string, priority: number) => {
+        try {
+          const realPath = await realpath(rawPath);
+          candidates.push({ root, realPath, priority });
+        } catch {
+          // Missing or inaccessible roots simply cannot match a link.
+        }
+      };
+      for (const w of rows.workspaces) await add({ kind: "workspace", agent_id: w.agent_id }, w.immutable_path, 10);
+      for (const t of rows.tasks) {
+        if (ID_PATTERN.test(t.key)) await add({ kind: "task", task_id: t.task_id }, join(options.support, "tasks", t.key), 11);
+      }
+      for (const p of rows.projects) {
+        await add({ kind: "project", project_id: p.project_id }, isAppProject(p.project_id) ? join(options.support, "user") : join(options.support, "projects", p.project_id), 12);
+      }
+      for (const r of rows.repositories) await add({ kind: "repository", project_id: r.project_id }, r.primary_path, 13);
+      return candidates;
     },
   };
 }
@@ -609,6 +642,192 @@ export function createFilesService(options: FilesOptions): FilesService {
           return failWith(kspError("E_IO", `${process.platform === "darwin" ? "/usr/bin/open" : "The desktop"} could not ${action} "${display}": ${(error as Error).message}`, { path: display }));
         }
         trace("files.outputs_opened", { action, depth: segments.length });
+        return { path: display, action };
+      });
+    },
+
+    async resolve(body) {
+      const rawPath = body["path"];
+      if (typeof rawPath !== "string") return invalid("path must be a string");
+      const parsed = parseLinkPath(rawPath);
+      if (parsed.kind === "invalid") return { status: "missing", reason: parsed.reason };
+      const ctx = typeof body["context"] === "object" && body["context"] !== null && !Array.isArray(body["context"])
+        ? (body["context"] as Record<string, unknown>) : {};
+      const contextRoots: { root: CandidateRoot["root"]; priority: number }[] = [];
+      if (typeof ctx["agent_id"] === "string" && UUID_V7.test(ctx["agent_id"])) {
+        contextRoots.push({ root: { kind: "workspace", agent_id: ctx["agent_id"] }, priority: 0 });
+      }
+      if (typeof ctx["task_id"] === "string" && UUID_V7.test(ctx["task_id"])) {
+        contextRoots.push({ root: { kind: "task", task_id: ctx["task_id"] }, priority: 1 });
+      }
+      if (typeof ctx["project_id"] === "string" && UUID_V7.test(ctx["project_id"])) {
+        contextRoots.push({ root: { kind: "project", project_id: ctx["project_id"] }, priority: 2 });
+        contextRoots.push({ root: { kind: "repository", project_id: ctx["project_id"] }, priority: 3 });
+      }
+
+      if (parsed.kind === "relative") {
+        let segments: string[];
+        try {
+          segments = normalizePath(parsed.path);
+        } catch (error) {
+          if (error instanceof KspFailure) {
+            return { status: "missing", reason: error.error.details?.["rule"] === "git" ? "git" : "invalid" };
+          }
+          throw error;
+        }
+        const display = segments.join("/");
+        let refused: "symlink" | "git" | null = null;
+        for (const candidate of contextRoots) {
+          let resolvedRoot: ResolvedRoot;
+          try {
+            resolvedRoot = await resolver.resolve(candidate.root);
+          } catch (error) {
+            if (error instanceof KspFailure) continue;
+            throw error;
+          }
+          try {
+            const found = await resolveInside(resolvedRoot.path, segments, display);
+            if (!found.exists) continue;
+            const name = segments.at(-1) ?? basename(found.real);
+            if (found.stat.isFile()) {
+              return { status: "root", root: candidate.root, path: display, name, openable: isOpenable(name) && isOpenable(basename(found.real)) };
+            }
+            if (found.stat.isDirectory()) {
+              return { status: "root_dir", root: candidate.root, path: display, name };
+            }
+          } catch (error) {
+            if (error instanceof KspFailure) {
+              if (error.error.code === "E_PATH_SYMLINK") refused ??= "symlink";
+              else if (error.error.details?.["rule"] === "git") refused ??= "git";
+              continue;
+            }
+            throw error;
+          }
+        }
+        return { status: "missing", reason: refused ?? "not_found" };
+      }
+
+      // Absolute path: resolve realpath first so symlinks and /var -> /private/var match canonically.
+      let info: Stats;
+      try {
+        info = await lstat(parsed.path);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "ENOENT" || code === "ENOTDIR") return { status: "missing", reason: "not_found" };
+        return ioFailure(error, `"${parsed.path}" could not be checked`);
+      }
+      let real: string;
+      let realStat: Stats;
+      try {
+        real = await realpath(parsed.path);
+        realStat = await lstat(real);
+      } catch (error) {
+        if (info.isSymbolicLink()) return { status: "missing", reason: "symlink" };
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "ENOENT" || code === "ENOTDIR") return { status: "missing", reason: "not_found" };
+        return ioFailure(error, `"${parsed.path}" could not be checked`);
+      }
+      if (hasGitSegment(real)) return { status: "missing", reason: "git" };
+
+      const candidates: CandidateRoot[] = [];
+      for (const candidate of contextRoots) {
+        try {
+          const resolvedRoot = await resolver.resolve(candidate.root);
+          candidates.push({ root: candidate.root, realPath: resolvedRoot.path, priority: candidate.priority });
+        } catch (error) {
+          if (!(error instanceof KspFailure)) throw error;
+        }
+      }
+      let matched = matchBestRoot(candidates, real);
+      if (matched === null && resolver.listAll !== undefined) {
+        matched = matchBestRoot(await resolver.listAll(), real);
+      }
+      if (matched !== null && matched.path !== "") {
+        const name = basename(parsed.path) || basename(real);
+        if (realStat.isFile()) {
+          return { status: "root", root: matched.root, path: matched.path, name, openable: isOpenable(name) && isOpenable(basename(real)) };
+        }
+        if (realStat.isDirectory()) {
+          return { status: "root_dir", root: matched.root, path: matched.path, name };
+        }
+      } else if (matched !== null && matched.path === "" && realStat.isDirectory()) {
+        return { status: "root_dir", root: matched.root, path: "", name: basename(real) };
+      }
+
+      const name = basename(parsed.path) || basename(real);
+      if (realStat.isFile()) {
+        return { status: "outside", abs_path: real, name, openable: isOpenable(name) && isOpenable(basename(real)) };
+      }
+      if (realStat.isDirectory()) {
+        return { status: "outside_dir", abs_path: real, name };
+      }
+      return { status: "missing", reason: "not_found" };
+    },
+
+    async openFile(raw, role) {
+      const hasRoot = raw["root"] !== undefined;
+      const hasAbs = raw["abs_path"] !== undefined;
+      if (hasRoot === hasAbs) return invalid("provide exactly one of root+path or abs_path");
+      const fields = hasRoot ? ["root", "path", "action"] : ["abs_path", "action"];
+      return mutation("file.open", raw, fields, role, async () => {
+        const action = raw["action"];
+        if (action !== "reveal" && action !== "open") return invalid("action must be reveal or open");
+        let display: string;
+        let requestedName: string;
+        let real: string;
+        let stat: Stats;
+        if (hasRoot) {
+          const root = await resolveRoot(raw);
+          const segments = normalizePath(String(raw["path"] ?? ""));
+          display = segments.join("/");
+          requestedName = segments.at(-1) ?? "";
+          const found = await resolveInside(root.path, segments, display);
+          if (!found.exists) return notFound(`"${display}" does not exist`, { path: display });
+          real = found.real;
+          stat = found.stat;
+        } else {
+          const absRaw = raw["abs_path"];
+          if (typeof absRaw !== "string" || !absRaw.startsWith("/") || absRaw.includes("\0") || absRaw.includes("\\")) {
+            return failWith(kspError("E_PATH_TRAVERSAL", "abs_path must be an absolute / path without NUL or backslash", { rule: "absolute" }));
+          }
+          if (hasGitSegment(absRaw)) {
+            return failWith(kspError("E_PATH_TRAVERSAL", ".git is never opened or revealed", { rule: "git" }));
+          }
+          let info: Stats;
+          try {
+            info = await lstat(absRaw);
+          } catch (error) {
+            const code = (error as NodeJS.ErrnoException).code;
+            if (code === "ENOENT" || code === "ENOTDIR") return notFound(`"${absRaw}" does not exist`, { path: absRaw });
+            return ioFailure(error, `"${absRaw}" could not be checked`);
+          }
+          try {
+            real = await realpath(absRaw);
+            stat = await lstat(real);
+          } catch (error) {
+            if (info.isSymbolicLink()) return failWith(kspError("E_PATH_SYMLINK", `"${absRaw}" is a symlink whose target does not exist`, { path: absRaw }));
+            const code = (error as NodeJS.ErrnoException).code;
+            if (code === "ENOENT" || code === "ENOTDIR") return notFound(`"${absRaw}" does not exist`, { path: absRaw });
+            return ioFailure(error, `"${absRaw}" could not be checked`);
+          }
+          if (hasGitSegment(real)) return failWith(kspError("E_PATH_TRAVERSAL", ".git is never opened or revealed", { rule: "git" }));
+          display = real;
+          requestedName = basename(absRaw);
+        }
+        if (action === "open") {
+          if (!stat.isFile()) return invalid(`"${display}" is not a regular file`, { path: display });
+          if (!isOpenable(requestedName) || !isOpenable(basename(real))) {
+            return invalid(`"${display}" is not a document or media type Kairos opens; reveal it in Finder instead`, { path: display, reason: "not_openable" });
+          }
+        } else if (!stat.isFile() && !stat.isDirectory()) {
+          return invalid(`"${display}" is not a file or folder`, { path: display });
+        }
+        try {
+          await openPath(action === "reveal" ? ["-R", real] : [real]);
+        } catch (error) {
+          return failWith(kspError("E_IO", `${process.platform === "darwin" ? "/usr/bin/open" : "The desktop"} could not ${action} "${display}": ${(error as Error).message}`, { path: display }));
+        }
+        trace("files.opened", { action, scoped: hasRoot });
         return { path: display, action };
       });
     },

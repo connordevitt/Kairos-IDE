@@ -79,6 +79,7 @@ export function launchPromptText(provider: string, value: unknown): string | nul
   const words = provider === "antigravity" ? (value.length === 2 && value[0] === "-i" ? value.slice(1) : [])
     : provider === "copilot" ? (value.length === 2 && value[0] === "-i" ? value.slice(1) : value.length === 1 && value[0]?.startsWith("--interactive=") ? [value[0].slice("--interactive=".length)] : [])
     : provider === "gemini" ? (value.length === 2 && (value[0] === "-i" || value[0] === "--prompt-interactive") ? value.slice(1) : value.length === 1 && value[0]?.startsWith("--prompt-interactive=") ? [value[0].slice("--prompt-interactive=".length)] : [])
+    : provider === "opencode" ? (value.length === 2 && value[0] === "--prompt" ? value.slice(1) : value.length === 1 && value[0]?.startsWith("--prompt=") ? [value[0].slice("--prompt=".length)] : [])
     : value.filter(a => a !== "--");
   return words.length === 0 ? null : words.join(" ");
 }
@@ -279,7 +280,8 @@ export function resolveLaunch(spec: LaunchSpec, m: ManifestEntry, base: Record<s
   const home = gatedValue(m.launch.home_env);
   for (const [key, value] of Object.entries(base)) {
     if (value === undefined || key.startsWith("KAIROS_") || key === childId) continue;
-    if (inheritsVariable(key, platform) || key === home) env[key] = value;
+    // KAI-344: OpenCode forwards OPENROUTER_API_KEY only at spawn, never in persisted launch metadata.
+    if (inheritsVariable(key, platform) || key === home || (m.provider === "opencode" && key === "OPENROUTER_API_KEY")) env[key] = value;
   }
   for (const [key, value] of Object.entries(spec.env)) {
     env[key] = "literal" in value ? value.literal : "secret_ref" in value ? secrets.secret(value.secret_ref) : secrets.reportToken;

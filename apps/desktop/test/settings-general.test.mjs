@@ -22,7 +22,8 @@ test("About shows the release version package-mac stamps, and marks any other bu
   assert.equal(KAIROS_RELEASE_VERSION, null, "node tests run outside a package-mac build");
   assert.equal(releaseVersion("0.0.40"), "0.0.40");
   assert.equal(releaseVersion(" 1.2.3-rc.1 "), "1.2.3-rc.1");
-  for (const value of [undefined, null, 40, "", "  ", "latest", "1.2", "0.0.40; rm"]) assert.equal(releaseVersion(value), null, String(value));
+  assert.equal(releaseVersion("0.1.0-dev.323+0123456789ab"), "0.1.0-dev.323+0123456789ab");
+  for (const value of [undefined, null, 40, "", "  ", "latest", "1.2", "0.0.40; rm", "1.2.3+a+b"]) assert.equal(releaseVersion(value), null, String(value));
   assert.equal(appVersionLabel("0.0.40"), "0.0.40");
   assert.equal(appVersionLabel(null), `${KAIROS_SOURCE_VERSION}, development build`);
   assert.deepEqual(aboutRows(null)[0], { label: "Kairos", value: `${KAIROS_SOURCE_VERSION}, development build` });

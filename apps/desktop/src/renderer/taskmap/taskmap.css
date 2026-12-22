@@ -24,28 +24,26 @@
 }
 .taskmap-page:focus { outline: none; }
 .taskmap-header {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
-  padding: 10px 14px; border-bottom: 1px solid var(--fq-border);
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  padding: 8px 12px; border-bottom: 1px solid var(--fq-border);
 }
 .tm-back {
-  width: 30px; height: 30px; display: grid; place-items: center; flex: none;
+  width: 28px; height: 28px; display: grid; place-items: center; flex: none;
   font: 700 20px/1 var(--fq-font); color: var(--fq-text);
   background: transparent; border: none; border-radius: var(--fq-radius-sm); cursor: pointer;
 }
 .tm-back:hover { background: var(--fq-surface-hover); }
-.tm-heading { display: flex; flex-direction: column; min-width: 0; margin-right: 6px; }
-.tm-title { font-size: 14px; font-weight: 700; white-space: nowrap; }
-.tm-sub { font-size: 11.5px; color: var(--fq-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tm-meta { font-size: 11.5px; color: var(--fq-text-muted); white-space: nowrap; }
 .tm-views { flex: none; }
-.tm-views button { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; flex: none; }
+.tm-views button { display: inline-flex; align-items: center; gap: 5px; padding: 0 10px; flex: none; white-space: nowrap; }
 .tm-spacer { flex: 1; }
 .tm-search {
-  display: flex; align-items: center; gap: 6px; width: 220px; min-width: 160px; height: 28px; padding: 0 10px;
+  display: flex; align-items: center; gap: 6px; width: 190px; min-width: 140px; height: 28px; padding: 0 10px;
   background: var(--fq-surface); border: 1px solid var(--fq-border); border-radius: var(--fq-radius-pill); color: var(--fq-text-muted);
 }
 .tm-search input { flex: 1; min-width: 0; background: none; border: none; outline: none; color: var(--fq-text); font: inherit; font-size: 12px; }
 .tm-scope { flex: none; }
-.tm-scope button { padding: 0 12px; flex: none; }
+.tm-scope button { padding: 0 10px; flex: none; }
 .tm-banner { margin: 8px 14px 0; }
 .tm-note {
   margin: 8px 14px 0; padding: 8px 12px; font-size: 12px; color: var(--fq-text-muted);

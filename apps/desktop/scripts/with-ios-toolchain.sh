@@ -31,6 +31,9 @@ except Exception:
     pass' 2>/dev/null || true)"
 fi
 [ -n "$APPLE_DEVELOPMENT_TEAM" ] && export APPLE_DEVELOPMENT_TEAM
+# The version Settings shows, from the Git tags (KAI-290). The bundle's own version stays 0.0.0.
+VITE_KAIROS_APP_VERSION="$(node "$(dirname "$0")/../../../scripts/version.mjs" --full)"
+export VITE_KAIROS_APP_VERSION
 # Mark the crate's sources newer than any artifact (developer guide "Touch before cargo").
 here="$(cd "$(dirname "$0")/.." && pwd)"
 find "$here/src-tauri" -path '*/target' -prune -o -path '*/gen' -prune -o -type f -exec touch {} +

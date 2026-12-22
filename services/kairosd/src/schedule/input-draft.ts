@@ -161,6 +161,7 @@ const BOX_ROWS = 60;
  * known shape. `rows` come from `screenLines(withoutDim(screen))`. Shapes, from the real CLIs:
  * - Claude Code 2.1 and Codex 0.177: a "❯" or "›" row between two lines of "─". Claude's "!" row runs
  *   its text as a shell command, so it counts as a draft even when empty.
+ * - Ori Code 0.20: the same "❯" row, but its hint is colored, not dim, so `withoutDim` leaves it in.
  * - Kimi Code 2.9: a "│ >" row inside a box of "╭" and "╰".
  */
 export function inputBoxText(rows: readonly string[]): string | null {
@@ -169,7 +170,7 @@ export function inputBoxText(rows: readonly string[]): string | null {
     const ruled = /^\s*([❯›!])(?=\s|$)/.exec(rows[i]!);
     if (ruled !== null && line(rows[i - 1])) {
       const end = rows.slice(i + 1, i + 1 + BOX_ROWS).findIndex(line);
-      if (end !== -1) return (ruled[1] === "!" ? "! " : "") + rows.slice(i, i + 1 + end).join("\n").trim().slice(1).trim();
+      if (end !== -1) return (ruled[1] === "!" ? "! " : "") + rows.slice(i, i + 1 + end).join("\n").trim().slice(1).trim().replace(/^Ask anything · @ .*$/, "");
     }
     if (/^\s*│ >/.test(rows[i]!) && /^\s*╭─{4,}/.test(rows[i - 1]!)) {
       const end = rows.slice(i + 1, i + 1 + BOX_ROWS).findIndex((row) => /^\s*╰─{4,}/.test(row));

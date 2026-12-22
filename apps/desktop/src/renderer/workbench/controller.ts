@@ -262,10 +262,10 @@ export class WorkbenchController {
     });
   }
 
-  openDocument(root: FileRoot, path: string, title?: string): void {
+  openDocument(root: FileRoot, path: string, title?: string, options?: { keepReview?: boolean }): void {
     // KAI-137 kept: in Prototype an HTML file is a mockup, so it opens in the editor beside the canvas.
     const mockup = this.snapshot.mode === "prototype" && prototypeKeepsFile(path);
-    this.open(mockup ? { kind: "editor", root, path } : documentParams(root, path), title);
+    this.open(mockup ? { kind: "editor", root, path } : documentParams(root, path), title, options?.keepReview === true);
   }
 
   /**

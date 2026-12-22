@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kairos.local/ksp/v1/project-lifecycle.schema.json",
+  "$comment": "KAI-340: project archive, cold-storage restore, and permanent deletion (desktop & CLI only; never remote/peer/agent).",
+  "title": "KSP v1 project lifecycle payloads",
+  "$defs": {
+    "ProjectLifecycleAction": { "type": "string", "enum": ["archive", "delete"] },
+    "ProjectDeleteScope": { "type": "string", "enum": ["local", "everywhere"] },
+    "project.lifecycle.preview.request": {
+      "type": "object",
+      "properties": {
+        "project_id": { "$ref": "common.schema.json#/$defs/Uuid" },
+        "action": { "$ref": "#/$defs/ProjectLifecycleAction" }
+      },
+      "required": ["project_id", "action"]
+    },
+    "project.lifecycle.preview.response": {
+      "type": "object",
+      "properties": {
+        "project_id": { "$ref": "common.schema.json#/$defs/Uuid" },
+        "name": { "type": "string" },
+        "state": { "type": "string" },
+        "task_prefix": { "type": ["string", "null"] },
+        "action": { "$ref": "#/$defs/ProjectLifecycleAction" },
+        "running_agents": { "type": "array", "items": { "type": "object" } },
+        "pending_schedules": { "type": "array", "items": { "type": "object" } },
+        "counts": { "type": "object" },
+        "bytes": { "type": "object" },
+        "vault": { "type": "object" },
+        "preserved": { "type": "object" },
+        "sync": { "type": "object" },
+        "backups_enabled": { "type": "boolean" }
+      },
+      "required": ["project_id", "name", "state", "action", "running_agents", "pending_schedules", "counts", "bytes", "vault", "preserved", "sync", "backups_enabled"]
+    },
+    "project.archive.list.request": {
+      "type": "object",
+      "properties": {}
+    },
+    "project.archive.list.response": {
+      "type": "object",
+      "properties": {
+        "archived": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "project_id": { "$ref": "common.schema.json#/$defs/Uuid" },
+              "name": { "type": "string" },
+              "archived_at": { "type": ["integer", "null"] },
+              "archive_path": { "type": ["string", "null"] },
+              "archive_bytes": { "type": ["integer", "null"] },
+              "archive_sha256": { "type": ["string", "null"] },
+              "summary": { "type": ["object", "null"] }
+            },
+            "required": ["project_id", "name"]
+          }
+        }
+      },
+      "required": ["archived"]
+    },
+    "project.archive.request": {
+      "type": "object",
+      "properties": {
+        "command_id": { "$ref": "common.schema.json#/$defs/CommandId" },
+        "project_id": { "$ref": "common.schema.json#/$defs/Uuid" }
+      },
+      "required": ["command_id", "project_id"]
+    },
+    "project.archive.response": {
+      "type": "object",
+      "properties": {
+        "project_id": { "$ref": "common.schema.json#/$defs/Uuid" },
+        "name": { "type": "string" },
+        "archived_at": { "type": "integer" },
+        "archive_path": { "type": "string" },
+        "archive_bytes": { "type": "integer", "minimum": 0 },
+        "archive_sha256": { "type": "string" },
+        "stopped_agents": { "type": "integer", "minimum": 0 },
+        "cancelled_schedules": { "type": "integer", "minimum": 0 },
+        "preserved_workspace_path": { "type": ["string", "null"] },
+        "receipt": { "$ref": "common.schema.json#/$defs/Receipt" }
+      },
+      "required": ["project_id", "name", "archived_at", "archive_path", "archive_bytes", "archive_sha256", "stopped_agents", "cancelled_schedules", "preserved_workspace_path", "receipt"]
+    },
+    "project.restore.request": {
+      "type": "object",
+      "properties": {
+        "command_id": { "$ref": "common.schema.json#/$defs/CommandId" },
+        "project_id": { "$ref": "common.schema.json#/$defs/Uuid" },
+        "task_prefix": { "type": ["string", "null"] }
+      },
+      "required": ["command_id", "project_id"]
+    },
+    "project.restore.response": {
+      "type": "object",
+      "properties": {
+        "project_id": { "$ref": "common.schema.json#/$defs/Uuid" },
+        "name": { "type": "string" },
+        "task_prefix": { "type": ["string", "null"] },
+        "restored": { "type": "object" },
+        "receipt": { "$ref": "common.schema.json#/$defs/Receipt" }
+      },
+      "required": ["project_id", "name", "task_prefix", "restored", "receipt"]
+    },
+    "project.delete.request": {
+      "type": "object",
+      "properties": {
+        "command_id": { "$ref": "common.schema.json#/$defs/CommandId" },
+        "project_id": { "$ref": "common.schema.json#/$defs/Uuid" },
+        "scope": { "$ref": "#/$defs/ProjectDeleteScope" },
+        "confirm_name": { "type": "string" }
+      },
+      "required": ["command_id", "project_id", "scope", "confirm_name"]
+    },
+    "project.delete.response": {
+      "type": "object",
+      "properties": {
+        "project_id": { "$ref": "common.schema.json#/$defs/Uuid" },
+        "name": { "type": "string" },
+        "scope": { "$ref": "#/$defs/ProjectDeleteScope" },
+        "stopped_agents": { "type": "integer", "minimum": 0 },
+        "cancelled_schedules": { "type": "integer", "minimum": 0 },
+        "removed": { "type": "object" },
+        "vault_deleted": { "type": "boolean" },
+        "preserved_workspace_path": { "type": ["string", "null"] },
+        "receipt": { "$ref": "common.schema.json#/$defs/Receipt" }
+      },
+      "required": ["project_id", "name", "scope", "stopped_agents", "cancelled_schedules", "removed", "vault_deleted", "preserved_workspace_path", "receipt"]
+    }
+  }
+}

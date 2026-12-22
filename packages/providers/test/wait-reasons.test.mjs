@@ -52,7 +52,7 @@ test("statusPolicyFor attaches the entry's provider map; an unknown provider get
   assert.equal(statusPolicyFor(codex).waitReasons, CODEX_WAIT_REASONS);
   assert.equal(statusPolicyFor(kimi).waitReasons, KIMI_WAIT_REASONS);
   assert.equal(statusPolicyFor(generic).waitReasons, AGENT_REPORT_WAIT_REASONS);
-  assert.equal(waitReasonsFor("grok"), AGENT_REPORT_WAIT_REASONS);
+  assert.equal(waitReasonsFor("nosuchcli"), AGENT_REPORT_WAIT_REASONS);
 });
 
 test("Claude: Stop, idle_prompt, and Esc are turn ends; AskUserQuestion, ExitPlanMode, and elicitation are questions", () => {

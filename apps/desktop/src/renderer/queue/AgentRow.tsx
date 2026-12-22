@@ -19,7 +19,7 @@ import { sendFeedback, StatusMarkerPopover } from "../StatusMarker.js";
 import type { ListModel } from "../load.js";
 import { AGENT_DESCRIPTION_MAX, AGENT_TITLE_MAX, type QueueAgent, type QueueTask } from "../api/tasks.js";
 import { ContextMenu, MenuButton, type MenuItem } from "./Menu.js";
-import { otherLiveAgents, resolveFailure, resolveItems, resolveMenu, runResolve, type ResolvePlan } from "../supervise/resolve.js";
+import { otherLiveAgents, resolveFailure, resolveItems, resolveMenu, runItems, runResolve, type ResolvePlan } from "../supervise/resolve.js";
 import { resolveSteps } from "../supervise/resolve-steps.js";
 import { resumeRevision, runAgentUpdate } from "./task-commands.js";
 import { IconEllipsis, ProviderGlyph, RunIcon } from "./icons.js";
@@ -205,10 +205,6 @@ export function AgentRow(props: {
   };
   const requestResolve = (plan: ResolvePlan) => { if (plan.confirm !== null) setPendingResolve(plan); else resolve(plan); };
   const editItems: MenuItem[] = canEdit ? [{ label: "Rename agent…", onSelect: () => begin("title") }, { label: "Edit scope…", onSelect: () => begin("description") }] : [];
-  const runItems: MenuItem[] = control === null ? [] : [
-    { label: control.label, onSelect: toggleRun, disabled: control.busy || control.blocked !== null },
-    ...(control.blocked === null ? [] : [{ kind: "note" as const, label: control.blocked }]),
-  ];
   /** The one menu of the row's right-click and its ⋯ button; `at` places the status marker. */
   const menuItems = (at: { x: number; y: number; shown: StatusView } | null): MenuItem[] => {
     const statusItems: MenuItem[] = status === null || at === null ? [] : [
@@ -222,7 +218,7 @@ export function AgentRow(props: {
         control, onRun: toggleRun, onRequest: requestResolve, agentItems: editItems,
       }), ...statusItems];
     }
-    return [...runItems, ...editItems, ...roleItems, ...statusItems];
+    return [...runItems(control, toggleRun), ...editItems, ...roleItems, ...statusItems];
   };
   const hasMenu = status !== null || canEdit || control !== null || resolveTask !== null;
 

@@ -1,6 +1,7 @@
 // The parts of one session's exit order and read flow that do not depend on the
 // OS: the reader's pause and credit, the drain timer, and rule 4's verdict.
 // pty.rs (Unix PTY) and pty_windows.rs (ConPTY) build on them.
+use crate::ids::Sid;
 use crate::ring::Dims;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Condvar, Mutex};
@@ -19,7 +20,7 @@ pub const EXIT_SETTLE: Duration = Duration::from_millis(100);
 pub const DRAIN_POLL: Duration = Duration::from_millis(10);
 
 pub struct SpawnSpec<'a> {
-    pub sid: u64,
+    pub sid: Sid,
     pub exe: &'a std::path::Path,
     pub argv: &'a [String],
     pub cwd: &'a str,

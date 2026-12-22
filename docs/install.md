@@ -7,7 +7,7 @@
 | macOS 15 or later, Apple silicon | From source. A fresh install on another Mac is untested |
 | macOS on Intel | Untested |
 | Linux (Ubuntu, Debian, Fedora) | Untested. The script exists, and has only run in Ubuntu 24.04 arm64 containers. The desktop app needs Ubuntu 24.04, Debian 13 or newer; elsewhere you get the [services only](#linux-untested) |
-| Windows 11 | Untested. The port has never run on a Windows computer |
+| Windows 11 | Experimental. Contributors have installed the services, command and desktop app on x64 computers; the maintainer has not |
 
 ## What you need
 
@@ -85,7 +85,7 @@ The workbench also runs from source in Tauri's development mode. A contributor h
 
 On Linux, the remote access buttons still open the Tailscale Mac pages, and the window is opaque.
 
-### Windows 11 (untested)
+### Windows 11 (experimental)
 
 In PowerShell:
 
@@ -93,7 +93,7 @@ In PowerShell:
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
-This is written to install the background services, the `kairos` command and the desktop app, which goes in `%LOCALAPPDATA%\Programs\Kairos`, the Start menu and the desktop. If Kairos is open, the install closes it first. Nobody has run it on a Windows computer.
+This installs the background services, the `kairos` command and the desktop app, which goes in `%LOCALAPPDATA%\Programs\Kairos`, the Start menu and the desktop. If Kairos is open, the install closes it first. Contributors have run it on Windows 11 x64; it is not tested regularly.
 
 ### What the script does
 
@@ -170,10 +170,17 @@ Service logs are in the `logs` folder of Kairos's data folder: `~/Library/Applic
 ## Uninstall
 
 1. Close your agents and quit Kairos.
-2. On macOS and Linux, stop and remove the two services:
+2. Stop and remove the two services. On macOS and Linux:
    ```sh
    "$(dirname "$(readlink ~/.local/bin/kairos)")/kairos-services" remove
    ```
-3. Delete the app (`~/Applications/Kairos.app`, or `sudo apt remove kairos` on Ubuntu) and `~/.local/bin/kairos`. On Windows, remove Kairos in Settings > Apps > Installed apps.
+   On Windows, in PowerShell:
+   ```powershell
+   $version = [regex]::Match((Get-Content -Raw "$HOME\.local\bin\kairos.cmd"), 'runtime\\([^\\]+)').Groups[1].Value
+   $runtime = "$env:LOCALAPPDATA\Kairos\runtime\$version"
+   & "$runtime\node\bin\node.exe" "$runtime\bin\kairos-services.js" remove
+   ```
+   If this fails with `ENOENT`, the installed version is too old to remove its services: update Kairos, then run it again.
+3. Delete the app (`~/Applications/Kairos.app`, or `sudo apt remove kairos` on Ubuntu) and `~/.local/bin/kairos`. On Windows, remove Kairos in Settings > Apps > Installed apps, then delete `kairos` and `kairos.cmd` in `%USERPROFILE%\.local\bin`.
 
-Your projects, tasks and agent history stay in the data folder named above. Delete it only if you want them gone. The tools the script fetched are in `~/.local/share/kairos-toolchain`. Rust is in `~/.rustup` and `~/.cargo`, which other projects may use.
+Your projects, tasks and agent history stay in the data folder named above. Delete it only if you want them gone. The tools the script fetched are in `~/.local/share/kairos-toolchain`, or on Windows in the data folder's own `toolchain` folder. Rust is in `~/.rustup` and `~/.cargo`, which other projects may use.

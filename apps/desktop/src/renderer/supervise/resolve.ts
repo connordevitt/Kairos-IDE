@@ -196,19 +196,25 @@ const plural = (n: number, one: string, many: string): string => `${n} ${n === 1
  */
 export type ResolveMenuProps = { plans: ResolvePlan[]; roleItems: MenuItem[]; othersLive: number; control: RunControl | null; onRun: () => void; onRequest: (plan: ResolvePlan) => void; agentItems?: MenuItem[] };
 
+/** Pause or Play as menu rows, with the reason when it is off; none without a control. */
+export function runItems(control: RunControl | null, onRun: () => void): MenuItem[] {
+  if (control === null) return [];
+  return [
+    { label: control.label, disabled: control.busy || control.blocked !== null, onSelect: onRun },
+    ...(control.blocked === null ? [] : [{ kind: "note" as const, label: control.blocked }]),
+  ];
+}
+
 /** The pane's actions: Pause or Play, then what ends the agent or the task. */
 export function resolveItems(props: ResolveMenuProps): MenuItem[] {
   const entry = (plan: ResolvePlan): MenuItem => ({ label: plan.label, ...(plan.danger ? { danger: true } : {}), onSelect: () => props.onRequest(plan) });
   const agentPlans = props.plans.filter((plan) => plan.scope === "agent");
   const taskPlans = props.plans.filter((plan) => plan.scope === "task");
   // KAI-138: agent actions never touch the task; the task section says what it changes.
-  const { control } = props;
+  const run = runItems(props.control, props.onRun);
   return [
-    ...(control === null ? [] : [
-      { label: control.label, disabled: control.busy || control.blocked !== null, onSelect: props.onRun },
-      ...(control.blocked === null ? [] : [{ kind: "note" as const, label: control.blocked }]),
-      { kind: "separator" as const },
-    ]),
+    ...run,
+    ...(run.length === 0 ? [] : [{ kind: "separator" as const }]),
     { kind: "section", label: "This agent · task keeps going" },
     ...(props.agentItems ?? []),
     ...agentPlans.map(entry),

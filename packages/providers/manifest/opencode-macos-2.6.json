@@ -1,0 +1,340 @@
+{
+  "provider": "opencode",
+  "adapter": "full",
+  "version_range": ">=2.6.6 <2.6.7",
+  "os": "macos",
+  "version_probe": {
+    "value": [
+      "--version"
+    ],
+    "state": "verified-local",
+    "source": "docs/evidence/opencode-native-integration-plan.md"
+  },
+  "launch": {
+    "supported": {
+      "value": true,
+      "state": "verified-local",
+      "source": "docs/evidence/opencode-native-integration-plan.md"
+    },
+    "argv_template": {
+      "value": [
+        "<absolute opencode>",
+        "--standalone",
+        "--session",
+        "<exact ses_ ID>",
+        "<--auto when Auto>",
+        "--prompt=<first prompt>"
+      ],
+      "state": "verified-local",
+      "source": "docs/evidence/opencode-native-integration-plan.md"
+    },
+    "forbidden_flags": {
+      "value": [
+        "--continue",
+        "-c",
+        "--session",
+        "-s",
+        "--prompt",
+        "-p",
+        "--server",
+        "--standalone",
+        "--auto",
+        "--yolo",
+        "--dangerously-skip-permissions",
+        "--agent",
+        "--format",
+        "--worktree",
+        "--fork",
+        "--file",
+        "--replay",
+        "--wizard",
+        "--completions"
+      ],
+      "state": "verified-local",
+      "source": "docs/evidence/opencode-native-integration-plan.md"
+    },
+    "prerequisites": {
+      "value": [
+        "Free model availability or provider authentication; free quota may be exhausted"
+      ],
+      "state": "verified-local",
+      "source": "docs/evidence/opencode-native-integration-plan.md"
+    },
+    "cwd_flag": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "PTY sets cwd; no flag used"
+    },
+    "config_flag": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "No config flag; OPENCODE_CONFIG_CONTENT carries per-run JSON"
+    },
+    "context_config_key": {
+      "value": "instructions",
+      "state": "verified-local",
+      "source": "docs/evidence/opencode-native-integration-plan.md"
+    },
+    "sandbox_flag": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Qualify any OS sandbox before offering it"
+    },
+    "sandbox_mode": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Qualify any OS sandbox before offering it"
+    },
+    "approval_flag": {
+      "value": "--auto",
+      "state": "verified-local",
+      "source": "docs/evidence/opencode-native-integration-plan.md"
+    },
+    "approval_policy": {
+      "value": "Auto approves requests except explicit denies; Ask config permissions asks all; Plan denies edit/shell",
+      "state": "verified-local",
+      "source": "docs/evidence/opencode-native-integration-plan.md"
+    },
+    "no_alt_screen_flag": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "mini is a different subcommand and lacks Auto; phone needs alternate history"
+    },
+    "home_env": {
+      "value": "HOME",
+      "state": "verified-local",
+      "source": "docs/evidence/opencode-native-integration-plan.md"
+    },
+    "standalone": {
+      "value": {
+        "flags": [
+          "--standalone"
+        ],
+        "settings": {}
+      },
+      "state": "verified-local",
+      "source": "docs/evidence/opencode-native-integration-plan.md"
+    },
+    "permission_modes": {
+      "value": {
+        "ask": [],
+        "plan": [],
+        "auto": [
+          "--auto"
+        ]
+      },
+      "state": "verified-local",
+      "source": "docs/evidence/opencode-native-integration-plan.md"
+    }
+  },
+  "identity": {
+    "conversation_id_sources": {
+      "value": [
+        "sqlite:session_v2.id",
+        "json:sessionID",
+        "launch:--session"
+      ],
+      "state": "verified-local",
+      "source": "docs/evidence/opencode-native-integration-plan.md"
+    },
+    "id_in_child_env": {
+      "value": null,
+      "state": "verified-local",
+      "source": "docs/evidence/opencode-native-integration-plan.md"
+    },
+    "transcript_path_pattern": {
+      "value": "$XDG_DATA_HOME/opencode/opencode.db; session_v2 + session_message",
+      "state": "verified-local",
+      "source": "docs/evidence/opencode-native-integration-plan.md"
+    },
+    "rollout_session_meta_is_thread_id": {
+      "value": false,
+      "state": "verified-local",
+      "source": "docs/evidence/opencode-native-integration-plan.md"
+    }
+  },
+  "status_sources": [
+    {
+      "kind": "hook",
+      "rank": 4,
+      "available": {
+        "value": false,
+        "state": "verified-local",
+        "source": "docs/evidence/opencode-native-integration-plan.md"
+      },
+      "maps_to_runtime_states": {
+        "value": {},
+        "state": "verified-local",
+        "source": "docs/evidence/opencode-native-integration-plan.md"
+      },
+      "expiry_seconds": {
+        "value": 5,
+        "state": "verified-local",
+        "source": "docs/evidence/opencode-native-integration-plan.md"
+      },
+      "preconditions": {
+        "value": [],
+        "state": "verified-local",
+        "source": "docs/evidence/opencode-native-integration-plan.md"
+      }
+    },
+    {
+      "kind": "transcript",
+      "rank": 3,
+      "available": {
+        "value": true,
+        "state": "verified-local",
+        "source": "docs/evidence/opencode-native-integration-plan.md"
+      },
+      "maps_to_runtime_states": {
+        "value": {
+          "user": "running",
+          "idle": "waiting_input",
+          "idle_error": "waiting_input",
+          "resume:idle": "waiting_input"
+        },
+        "state": "verified-local",
+        "source": "docs/evidence/opencode-native-integration-plan.md"
+      },
+      "expiry_seconds": {
+        "value": 86400,
+        "state": "verified-local",
+        "source": "docs/evidence/opencode-native-integration-plan.md"
+      },
+      "preconditions": {
+        "value": [
+          "exact main ses_ ID, worktree match, regular read-only SQLite database"
+        ],
+        "state": "verified-local",
+        "source": "docs/evidence/opencode-native-integration-plan.md"
+      }
+    },
+    {
+      "kind": "process",
+      "rank": 2,
+      "available": {
+        "value": true,
+        "state": "verified-local",
+        "source": "docs/evidence/opencode-native-integration-plan.md"
+      },
+      "maps_to_runtime_states": {
+        "value": {},
+        "state": "verified-local",
+        "source": "docs/evidence/opencode-native-integration-plan.md"
+      },
+      "expiry_seconds": {
+        "value": 5,
+        "state": "verified-local",
+        "source": "docs/evidence/opencode-native-integration-plan.md"
+      },
+      "preconditions": {
+        "value": [],
+        "state": "verified-local",
+        "source": "docs/evidence/opencode-native-integration-plan.md"
+      }
+    },
+    {
+      "kind": "heuristic",
+      "rank": 1,
+      "available": {
+        "value": false,
+        "state": "verified-local",
+        "source": "docs/evidence/opencode-native-integration-plan.md"
+      },
+      "maps_to_runtime_states": {
+        "value": {},
+        "state": "verified-local",
+        "source": "docs/evidence/opencode-native-integration-plan.md"
+      },
+      "expiry_seconds": {
+        "value": 5,
+        "state": "verified-local",
+        "source": "docs/evidence/opencode-native-integration-plan.md"
+      },
+      "preconditions": {
+        "value": [],
+        "state": "verified-local",
+        "source": "docs/evidence/opencode-native-integration-plan.md"
+      }
+    }
+  ],
+  "resume": {
+    "supported": {
+      "value": true,
+      "state": "verified-local",
+      "source": "docs/evidence/opencode-native-integration-plan.md"
+    },
+    "by": {
+      "value": "conversation_id",
+      "state": "verified-local",
+      "source": "docs/evidence/opencode-native-integration-plan.md"
+    },
+    "argv_template": {
+      "value": [
+        "<absolute opencode>",
+        "--standalone",
+        "--session",
+        "<recorded ses_ ID>"
+      ],
+      "state": "verified-local",
+      "source": "docs/evidence/opencode-native-integration-plan.md"
+    }
+  },
+  "approvals": {
+    "waiting_observable_via": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Capture interactive permission/question dialogs; SQLite idle alone cannot report them"
+    },
+    "answer_in_terminal": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Verify narrow long-command approval choices before adding approval parser"
+    }
+  },
+  "sandbox": {
+    "available": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "No qualified OS sandbox"
+    },
+    "modes": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "No qualified OS sandbox"
+    },
+    "default_mode": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "No qualified OS sandbox"
+    }
+  },
+  "hooks": {
+    "kairos_policy": {
+      "value": "none",
+      "state": "verified-local",
+      "source": "docs/evidence/opencode-native-integration-plan.md"
+    },
+    "config_override_shape": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Plugin API exists but no approved token-safe transport"
+    },
+    "sandbox_reaches_sink": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "No installed Kairos plugin or hooks"
+    }
+  },
+  "structured_stream": {
+    "tui_thread_subscription": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "run --format json is verified; it is not a subscription to an existing TUI"
+    }
+  },
+  "reviewed": {
+    "by_task": "KAI-344",
+    "at": "2026-12-21"
+  }
+}

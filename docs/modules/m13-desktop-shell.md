@@ -68,7 +68,11 @@ On macOS, `tauri-plugin-updater` installed an ad hoc v2 updater archive over an 
 
 **Linux signing (`Phase P: P.1`).** "Signed" means a detached GPG signature plus SHA-256 sums, as KAI-003 SC7 defines it.
 
-**The update feed.** The repo is private, so an anonymous GitHub feed cannot work. The feed is chosen at `Phase 5: 5.4`; KAI-008 R3 logged the options. Until then, drills use a loopback HTTP feed, a drill-only F1 exception. Tauri's updater refuses plain HTTP unless the build sets an insecure-transport flag (not verified, qualified in outline 0.7). Only drill builds may set it, and release builds never carry it. The feed must meet F1 to F4:
+**The version (KAI-290).** The Git tag is the only place a version is set, and `scripts/version.mjs` reads it: `0.2.0` on the tag `v0.2.0`, `0.2.1-dev.5` five commits later, `0.1.0-dev.<commits>` before the first tag. Every manifest in the repository stays at `0.0.0`, which means "not set here". The packages, `kairos --version`, `kairosd --version` and Settings › General › About show the version, all but the packages with the commit (`0.2.0+0123456789ab`). A CLI-installed runtime keeps its `cli-<commit>` folder name and records `app_version` beside `source_commit` in its `manifest.json`. `kairos-pty` still says `0.0.0`: a version compiled into it would change the program at every install, and macOS then asks for its folder access again (KAI-113).
+
+**Releases (KAI-290).** `.github/workflows/release.yml` builds the deb and the AppImage for a tag `v*`, checks and starts both, and prepares a draft GitHub pre-release with SHA-256 sums. A person publishes it. Started by hand, or on a pull request that changes packaging, it only uploads the packages to the run. macOS builds stay out until Developer ID signing (`Phase 5: 5.4`).
+
+**The update feed.** The proposed feed is GitHub Releases: the repository is public (since 2026-12-16), so the app can read a release's files with no credential, as F2 asks. It is not decided or built. It needs the update-signing key (F3), and where that key lives is the maintainer's open decision (section 13). The feed is chosen at `Phase 5: 5.4`; KAI-008 R3 logged the options. Until then, drills use a loopback HTTP feed, a drill-only F1 exception. Tauri's updater refuses plain HTTP unless the build sets an insecure-transport flag (not verified, qualified in outline 0.7). Only drill builds may set it, and release builds never carry it. The feed must meet F1 to F4:
 
 | ID | Requirement |
 |---|---|
@@ -293,6 +297,8 @@ The Rust core discovers or starts `kairosd`. The daemon's lifetime stays indepen
 4. Poll the endpoint every 100 ms for up to 5,000 ms.
 5. On failure, the window still opens and shows remediation.
 
+On Windows and Linux the window's first check runs steps 1 to 5, so a new package's first launch stages its runtime and starts `kairosd` with no click (Linux: KAI-290). On macOS the first check runs steps 1 and 2 only, and **Retry** runs the rest. Only one start runs at a time, because staging deletes the partial copies it finds.
+
 `kairos-services` is a short-lived child of the app that exits after `ensure`. The OS service manager starts `kairosd`, never the app. The first window never waits on the daemon, so the cold-start gate measures only the app.
 
 ## 9. Webview security and the bridge
@@ -333,10 +339,10 @@ The workbench webview has no Node or OS access by construction. Tauri capabiliti
 |---|---|
 | Kairos never passes `--no-sandbox`, and never sets any switch or environment variable that disables the webview sandbox | Ratified |
 | Never ship an AppImage that disables the sandbox (hard rule, D5) | Under electron-builder this read `appImage.executableArgs: []`; restated for Tauri (the maintainer, 2026-11-23, KAI-073) |
-| Report sandbox state at runtime | Whether WebKitGTK's web process sandbox runs under the Tauri deb and AppImage on 24.04 and 26.04, with `kernel.apparmor_restrict_unprivileged_userns=1`, is not verified |
+| Report sandbox state at runtime | Measured on a hosted Ubuntu 24.04 x64 with `kernel.apparmor_restrict_unprivileged_userns=1` (KAI-290, 2026-12-21): **off in the deb and in the AppImage**. WebKitGTK 4.1 turns it on only when the app asks, and Tauri does not. Forced on, both apps crash at start: AppArmor stops `bwrap` in the deb, and the AppImage looks for a `bwrap` it does not carry. A pre-release may ship like this if its release notes and the app say so; the deb must run with the sandbox on before Linux is called supported (the maintainer, 2026-12-21). 26.04 is not verified. `release.yml` measures it in every run (`linux-launch-check.mjs`) |
 | A required sysctl change is never acceptable | It fails review |
 
-**Sandbox reporting.** The Rust core checks its own environment and command line for a sandbox-disabling switch. P.4 defines the running-process check for WebKitGTK's sandbox. If the sandbox is off, the app shows a persistent warning and records it in diagnostics. P.4 verifies this from running processes, not from a successful launch (M13-C4).
+**Sandbox reporting.** The Rust core checks its own command line for a sandbox-disabling switch. On Linux it also reads its web page processes: a page in the app's own user namespace has no sandbox (`src-tauri/src/sandbox.rs`, KAI-290). `SecurityReport.sandboxDisabled` is true for either. P.4 defines the running-process check for WebKitGTK's sandbox. If the sandbox is off, the app shows a persistent warning and records it in diagnostics. On Linux the warning is in the status bar, above "Coordinator starting", and in Settings › General › Diagnostics, and each app start adds a line to `<support>/logs/desktop.log`; `linux-launch-check.mjs` fails if that line differs from what it measures itself. P.4 verifies this from running processes, not from a successful launch (M13-C4).
 
 **Electron-era notes.** electron-builder's deb `afterInstall` (AppArmor profile, `chrome-sandbox` permissions) and AppRun's automatic `--no-sandbox` (source reads, 2026-11-06) applied to Chromium only. They retire with Electron.
 
@@ -679,10 +685,10 @@ No §1.1 cell names M13. Its gates are the packaging row of §5.2, M13's own pac
 | Apple identity and lead time | The maintainer | `Phase 5: 5.4`; enroll at Phase 5 entry (the maintainer, 2026-11-11). Enrollment needs separate approval. |
 | Resource targets for packaging | KAI-011 | Master plan §9 row, unchanged |
 | Ubuntu deb sandbox and update prompts on real hardware | Phase P | AP-05, `Phase P: P.4` |
-| Update feed choice | The maintainer | `Phase 5: 5.4`, under F1 to F4; options in KAI-008's log |
+| Update feed choice. Proposed: GitHub Releases (KAI-290, section 3), which needs the update-signing key below | The maintainer | `Phase 5: 5.4`, under F1 to F4; options in KAI-008's log |
 | Can a standard user register a Windows logon task? | Phase P | `Phase P: P.4`; section 6.3 fallback |
 | How does the Rust core detect a translocated or read-only app path and guide the move to `~/Applications`? (**Not verified.**) | `Phase 5: 5.4` | M13-C1 |
-| Must the AppImage build tools be pinned? Tauri's AppImage bundling fetches its own tools (not verified) | Phase P | `Phase P: P.4`; tool versions recorded |
+| Must the AppImage build tools be pinned? Answered yes (KAI-290, 2026-12-21): Tauri 2.12.6 fetches one from a release page whose files are replaced in place, so `package-appimage.mjs` supplies all four by SHA-256 and fails if Tauri fetches another | Phase P | Done |
 | Exact Tauri 2.x, CLI, `@tauri-apps/api`, and plugin pins | The maintainer | Outline 0.7 start |
 | Preview surface mechanism | Outline 0.7 | Section 9.4; M13-C16 |
 | Does `tauri-plugin-updater` install an ad hoc build on the development Mac? Answered yes (KAI-081 drill, 2026-11-24): 0.3.1 to 0.3.2, no bundle swap | Outline 0.7 | M13-C6 |

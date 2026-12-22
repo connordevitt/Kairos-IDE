@@ -397,11 +397,15 @@ test("M21-C4: sync off shows no peer surface; a first Mac makes its peer set; jo
   // ---- keep_all_evidence: a patch of the switch, read in-process by L3. ----
   const seen = [];
   const off = a.peer().onSettings((v) => seen.push(v));
-  assert.deepEqual(a.peer().syncSettings(), { enabled: true, keep_all_evidence: false });
+  assert.deepEqual(a.peer().syncSettings(), { enabled: true, keep_all_evidence: false, auto_update_peers: true });
   const kept = await a.ok("peer.configure", cmd({ keep_all_evidence: true }));
   assert.equal(kept.sync.keep_all_evidence, true);
+  assert.equal(kept.sync.auto_update_peers, true);
   assert.equal(kept.sync.enabled, true);
-  assert.deepEqual(seen, [{ enabled: true, keep_all_evidence: true }]);
+  assert.deepEqual(seen, [{ enabled: true, keep_all_evidence: true, auto_update_peers: true }]);
+  const manual = await a.ok("peer.configure", cmd({ auto_update_peers: false }));
+  assert.equal(manual.sync.auto_update_peers, false);
+  assert.deepEqual(seen.at(-1), { enabled: true, keep_all_evidence: true, auto_update_peers: false });
   off();
 
   // ---- Sync off on A: no host fields, no peer routes, B's links close. ----

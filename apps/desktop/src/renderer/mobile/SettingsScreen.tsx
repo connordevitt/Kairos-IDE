@@ -24,6 +24,7 @@ import { SettingsSection } from "../settings/primitives.js";
 import { AgentConfigsTab } from "../settings/sections/AgentConfigsTab.js";
 import { AppearanceTab } from "../settings/sections/AppearanceTab.js";
 import { GeneralTab } from "../settings/sections/GeneralTab.js";
+import { appVersionLabel } from "../settings/general-model.js";
 import { HarnessTab } from "../settings/sections/HarnessTab.js";
 import {
   TEXT_SIZE_MAX, TEXT_SIZE_MIN, readCheckGateway, readTerminalPrefs, readTheme, saveCheckGateway, saveTerminalPrefs, saveTheme,
@@ -32,7 +33,7 @@ import {
 import { readForceDom, writeForceDom } from "../terminal-renderer.js";
 import { densityPrefs, type CardMode } from "../queue/density-prefs.js";
 import { terminalColorVars, useTerminalTheme } from "./terminal-theme.js";
-import { capital, remoteHost, remoteHostPlural } from "@kairos/domain/host";
+import { capital, remoteHost } from "@kairos/domain/host";
 
 export type PairedMac = { mac: string; gateway: string; label: string; deviceId: string; pairedAt: string };
 
@@ -47,8 +48,6 @@ export type ConnectionInfo = {
   retryNow?: () => void;
   forget?: () => Promise<void>;
 };
-
-export const APP_VERSION = "0.0.0";
 
 /** The link state in a few words, with the pill tone MobileShell's pills use. */
 export function linkLabel(link: LinkState | null, now: number = Date.now()): { tone: "ok" | "warn" | "bad"; text: string } {
@@ -334,8 +333,8 @@ function MobileDevicesTab(props: { connection: ConnectionInfo | null }) {
   return (
     <>
       <ConnectionSection connection={props.connection} />
-      <SettingsSection title={`${capital(remoteHostPlural())} and paired phones`}
-        detail={`Device pairing, access levels, revocations, and ${remoteHost()}-to-${remoteHost()} peer sync are managed from your ${remoteHost()} under Settings › Devices and Remote access for security.`}>
+      <SettingsSection title="Devices and paired phones"
+        detail={`Device pairing, access levels, revocations, and device-to-device peer sync are managed from a host computer under Settings › Devices and Remote access for security. Mobile apps (iPhone and Android) cannot run a session persistence daemon or host their own agent jobs.`}>
         <p className="m-set-note">To raise or lower this phone&apos;s access level (Observe, Respond, Operate) or pair another device, open Kairos on your {remoteHost()}.</p>
       </SettingsSection>
     </>
@@ -463,7 +462,7 @@ export function SettingsScreen(props: {
               <section className="m-card m-set" aria-labelledby="set-about">
                 <h2 id="set-about" className="m-set-title">About this app</h2>
                 <div className="m-set-rows">
-                  <Row label="App" value={`Kairos ${APP_VERSION}`} />
+                  <Row label="App" value={`Kairos ${appVersionLabel()}`} />
                 </div>
               </section>
             </>

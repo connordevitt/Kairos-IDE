@@ -38,6 +38,11 @@ export type PeerAgentsOptions = {
   storage: () => MirrorReader | null;
   /** L2's links once wired; NO_PEER_LINKS while sync is off. */
   links?: () => PeerLinksLike;
+  /** KAI-343: handles install.status / install.drain for SSH-linked headless nodes without a canonical checkout. */
+  headlessUpdate?: {
+    status(hostId: string, remote: unknown): Promise<object | null>;
+    drain(hostId: string, expected: string): Promise<object | null>;
+  };
   now?: () => Date;
   trace?: (event: string, detail: Record<string, unknown>) => void;
 };
@@ -195,6 +200,10 @@ export class PeerAgents implements OwnerRouter, PeerLaunchSource {
   async projectsOf(refs: readonly Ref[]): Promise<(string | null)[]> {
     return this.#query<(string | null)[]>("peer_agents.projects_of", { refs }, refs.map(() => null));
   }
+
+  get headlessUpdate(): PeerAgentsOptions["headlessUpdate"] {
+    return this.#options.headlessUpdate;
+  }
 }
 
 const attentionPosition = (r: Record<string, unknown>): string => `${Date.parse(String(r["raised_at"]))}:${String(r["attention_id"])}`;
@@ -264,7 +273,24 @@ export function installPeerAgents(handlers: HandlerRegistry, peers: PeerAgents):
     const inner = body["body"];
     if (typeof type !== "string" || !OWNER_REQUEST_TYPES.has(type)) return failWith(kspError("E_INVALID_ARGUMENT", `owner.request serves ${[...OWNER_REQUEST_TYPES].join(", ")}`));
     if (typeof hostId !== "string" || typeof inner !== "object" || inner === null || Array.isArray(inner)) return failWith(kspError("E_INVALID_ARGUMENT", "owner.request needs host_id and an object body"));
-    return sendToOwner(peers, hostId, type, inner as Record<string, unknown>);
+    const bodyObj = inner as Record<string, unknown>;
+    if (type === "install.status" && peers.headlessUpdate !== undefined) {
+      let remote: unknown = null;
+      try {
+        remote = await sendToOwner(peers, hostId, type, bodyObj);
+      } catch (error) {
+        const overridden = await peers.headlessUpdate.status(hostId, null);
+        if (overridden !== null) return overridden;
+        throw error;
+      }
+      const overridden = await peers.headlessUpdate.status(hostId, remote);
+      return overridden ?? (remote as object);
+    }
+    if (type === "install.drain" && peers.headlessUpdate !== undefined && typeof bodyObj["expected"] === "string") {
+      const handled = await peers.headlessUpdate.drain(hostId, bodyObj["expected"]);
+      if (handled !== null) return handled;
+    }
+    return sendToOwner(peers, hostId, type, bodyObj);
   }, { serial: true });
 }
 

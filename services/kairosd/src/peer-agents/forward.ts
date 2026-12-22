@@ -85,8 +85,8 @@ export const FORWARDED_TYPES = [
  */
 export const TERMINAL_TYPES: ReadonlySet<string> = new Set(["session.attach", "terminal.snapshot", "terminal.resize", "lease.acquire"]);
 
-/** `owner.request`'s allowed types: New Task's launch on another Mac, and that Mac's Settings (KAI-306). */
-export const OWNER_REQUEST_TYPES: ReadonlySet<string> = new Set(["session.create", "task.update", "prompt.record", "task.get", "agent.get", "settings.get", "settings.update"]);
+/** `owner.request`'s allowed types: New Task's launch on another device, that device's Settings (KAI-306), and its update/drain controls (KAI-343). */
+export const OWNER_REQUEST_TYPES: ReadonlySet<string> = new Set(["session.create", "task.update", "prompt.record", "task.get", "agent.get", "settings.get", "settings.update", "install.status", "install.drain"]);
 
 export interface OwnerRouter {
   /** The owner of a mirrored record, or null when the record is this host's own (or unknown). */
@@ -171,7 +171,8 @@ export const PEER_SERVED_TYPES: ReadonlySet<string> = new Set([
   "attention.set", "attention.notice_file", "session.terminate", "session.resume",
   "schedule.add", "schedule.cancel", "schedule.retime",
   "session.attach", "terminal.snapshot", "terminal.resize", "lease.acquire",
-  "settings.get", "settings.update", // KAI-306: Settings on another Mac.
+  "settings.get", "settings.update", // KAI-306: Settings on another device.
+  "install.status", "install.drain", // KAI-343: drain and update controls across devices.
 ]);
 
 /**

@@ -13,7 +13,7 @@ export { ACCOUNT_LABEL, GITHUB_EXPIRED, accountState, type AccountProvider, type
  * The walkthrough's rows. KAI-218: Antigravity takes Gemini CLI's place, since Google serves personal
  * accounts only there; Gemini CLI's rules stay below for Code Assist, Vertex AI and API-key accounts.
  */
-export const ACCOUNT_PROVIDERS: readonly AccountProvider[] = ["codex", "claude", "kimi", "copilot", "antigravity"];
+export const ACCOUNT_PROVIDERS: readonly AccountProvider[] = ["codex", "claude", "kimi", "copilot", "antigravity", "openrouter", "opencode"];
 
 /**
  * KAI-240: GitHub is no agent, so it has its own optional step and never counts toward "sign in to at
@@ -21,7 +21,7 @@ export const ACCOUNT_PROVIDERS: readonly AccountProvider[] = ["codex", "claude",
  */
 export const GITHUB_ONLY: readonly AccountProvider[] = ["github"];
 
-const PLAN: Record<AccountProvider, string> = { codex: "ChatGPT", claude: "Claude Pro or Max", kimi: "Kimi", copilot: "GitHub Copilot", gemini: "Gemini", antigravity: "Google Antigravity", github: "GitHub" };
+const PLAN: Record<AccountProvider, string> = { codex: "ChatGPT", claude: "Claude Pro or Max", kimi: "Kimi", copilot: "GitHub Copilot", gemini: "Gemini", antigravity: "Google Antigravity", openrouter: "OpenRouter", grok: "xAI Grok", opencode: "OpenRouter or free models", cursor: "Cursor", github: "GitHub" };
 
 /** A credential is not a Copilot plan: GitHub confirms model access when an agent starts. */
 const COPILOT_SIGNED_IN: Record<CopilotCredential, string> = {
@@ -43,6 +43,9 @@ const GEMINI_FOUND: Record<GeminiCredential, string> = {
 };
 /** Kairos starts agents in a fresh environment, so a key or Vertex AI setting kept in the shell profile never reaches one. */
 export const GEMINI_SHELL_ONLY = "Gemini credentials are set only in your shell, which Kairos agents don't read. Put them in ~/.gemini/.env or sign in to Gemini CLI.";
+export const GROK_SHELL_ONLY = "XAI_API_KEY is set only in your shell, and agents don't receive it. Run grok login.";
+export const OPENCODE_SHELL_ONLY = "OPENROUTER_API_KEY is set only in your shell, which launchd agents don't receive. Connect OpenRouter with opencode auth login or /connect.";
+export const CURSOR_SHELL_ONLY = "Cursor credentials are set only in your shell, which Kairos agents don't receive. Run cursor-agent login.";
 /** Only the user may answer it: it holds Google's terms and a data-use choice. */
 export const ANTIGRAVITY_SETUP = "Signed in, but Antigravity's first-run setup (color scheme, terms and data use) isn't finished, so agents can't start yet.";
 /** The CLI is `agy`, a name that says nothing about Antigravity, so this row says how to get it. */
@@ -106,7 +109,7 @@ function baseRow(provider: AccountProvider, state: AccountState, waiting: boolea
     // Nothing to sign in to again: Check again asks GitHub once the network is back.
     case "unverified": if (provider === "github" && !waiting) return { mark: "unverified", detail: GITHUB_OFFLINE, action: null, label: "Not checked" };
       return { mark: "unverified", detail: waiting ? "Finish signing in in the terminal window; sign-in remains unverified here." : `CLI installed; sign-in and ${PLAN[provider]} access unverified`, action: waiting ? "waiting" : "sign-in" };
-    case "signed-out": return { mark: "none", detail: waiting ? "Finish signing in in the terminal window…" : state.shellOnly ? GEMINI_SHELL_ONLY : state.setup ? ANTIGRAVITY_SETUP : "Not signed in", action: waiting ? "waiting" : "sign-in", ...(state.setup ? { label: "Setup unfinished", button: "Finish setup" } : {}) };
+    case "signed-out": return { mark: "none", detail: waiting ? "Finish signing in in the terminal window…" : state.shellOnly ? (provider === "grok" ? GROK_SHELL_ONLY : provider === "opencode" ? OPENCODE_SHELL_ONLY : provider === "cursor" ? CURSOR_SHELL_ONLY : GEMINI_SHELL_ONLY) : state.setup ? ANTIGRAVITY_SETUP : "Not signed in", action: waiting ? "waiting" : "sign-in", ...(state.setup ? { label: "Setup unfinished", button: "Finish setup" } : {}) };
     case "failed": return { mark: "bad", detail: waiting ? "Finish signing in in the terminal window…" : state.reason, action: waiting ? "waiting" : "sign-in" };
   }
 }

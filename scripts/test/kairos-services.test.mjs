@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { compareVersions, labelsForLayout, layoutOf, Refusal, rtNamedBy, services } from "../kairos-services.mjs";
+import { compareVersions, labelsForLayout, layoutOf, Refusal, rtNamedBy, runtimeCli, services } from "../kairos-services.mjs";
 import { defaultSupportFor, LABELS, labelsFor, servicePlist } from "../service-units.mjs";
 
 const PREFIX = "io.github.haelyra.kairos.drill-test";
@@ -72,6 +72,18 @@ test("it runs only from <support>/runtime/<version>/bin", () => {
   assert.equal(layoutOf("/s/runtime/0.3.0/bin/kairos-services.js").support, "/s");
   assert.throws(() => layoutOf("/repo/scripts/kairos-services.mjs"), Refusal);
   assert.throws(() => layoutOf("/s/runtime/.staging-x/bin/kairos-services.js"), Refusal);
+});
+
+test("the runtime CLI is bin/kairos on POSIX and the node entry on Windows", () => {
+  const layout = layoutOf(join(tmpdir(), "support", "runtime", "1.0.0", "bin", "kairos-services.js"));
+  const args = ["session", "list", "--all", "--json"];
+  for (const platform of ["darwin", "linux"]) {
+    assert.deepEqual(runtimeCli(layout, args, platform), { command: join(layout.rt, "bin", "kairos"), args });
+  }
+  assert.deepEqual(runtimeCli(layout, args, "win32"), {
+    command: join(layout.rt, "node", "bin", "node.exe"),
+    args: [join(layout.rt, "apps", "cli", "dist", "main.js"), ...args],
+  });
 });
 
 test("a non-default support folder never gets the user's real labels", () => {

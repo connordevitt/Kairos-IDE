@@ -19,6 +19,7 @@ export const IconTree = () => <Icon><rect x="1.5" y="6" width="4" height="4" rx=
 export const IconBoard = () => <Icon><rect x="1.5" y="2.5" width="3.5" height="11" rx="1" /><rect x="6.25" y="2.5" width="3.5" height="7" rx="1" /><rect x="11" y="2.5" width="3.5" height="9" rx="1" /></Icon>;
 export const IconGrid = () => <Icon><rect x="2" y="2" width="5" height="5" rx="1" /><rect x="9" y="2" width="5" height="5" rx="1" /><rect x="2" y="9" width="5" height="5" rx="1" /><rect x="9" y="9" width="5" height="5" rx="1" /></Icon>;
 export const IconDevices = () => <Icon><rect x="1.5" y="2.5" width="9" height="7" rx="1" /><path d="M4 12.5h4M6 9.5v3" /><rect x="10.5" y="6.5" width="4" height="7" rx="1" fill="var(--fq-surface)" /></Icon>;
+export const IconDevPlan = () => <Icon><rect x="2.5" y="2" width="11" height="12" rx="1.5" /><path d="M5.2 5.5h5.6M5.2 8.2h5.6M5.2 10.9h3.4" /></Icon>;
 export const IconLaptop = () => <Icon><rect x="3" y="3" width="10" height="7" rx="1" /><path d="M1.5 12.5h13" /></Icon>;
 export const IconNode = () => <Icon><rect x="2" y="2.5" width="12" height="4.5" rx="1" /><rect x="2" y="9" width="12" height="4.5" rx="1" /><path d="M4.5 4.75h.01M4.5 11.25h.01" /></Icon>;
 export const IconNoDevice = () => <Icon><circle cx="8" cy="8" r="5.5" strokeDasharray="2.2 2.2" /></Icon>;

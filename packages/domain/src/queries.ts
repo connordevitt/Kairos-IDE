@@ -91,7 +91,8 @@ export const queries = {
   "project.list"(db: DomainQueryDb, raw: unknown): { project_id: string; name: string; task_prefix: string | null }[] {
     const p = paramsOf(raw);
     // KAI-110 lane 3: task_prefix (migration 0013) is null for a project made before the wizard.
-    return db.all("SELECT id AS project_id, name, task_prefix FROM projects WHERE id > ? ORDER BY id LIMIT ?", after(p), limit(p)) as { project_id: string; name: string; task_prefix: string | null }[];
+    // KAI-340: archived/deleting/deleted projects are excluded from active menus and lists.
+    return db.all("SELECT id AS project_id, name, task_prefix FROM projects WHERE id > ? AND state = 'active' ORDER BY id LIMIT ?", after(p), limit(p)) as { project_id: string; name: string; task_prefix: string | null }[];
   },
 
   /** `task.list` (P-1): `{ project_id?, statuses?, after, limit }` → TaskView[] in ascending task_id. */

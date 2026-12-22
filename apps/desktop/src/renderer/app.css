@@ -333,17 +333,22 @@ button.danger { border-color: var(--bad); }
 /* KAI-116 (M19): the canvas panel. The stage is where the core places the
    preview child webview; the side column holds the conversation and actions. */
 .cv-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--fq-text); container: canvas / inline-size; }
-/* KAI-304: one line each, whatever the width: the title and the hint give way, the buttons never do. */
-.cv-toolbar, .cv-edit-bar { display: flex; flex: none; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--fq-border); }
-.cv-toolbar button, .cv-edit-bar button { flex: none; white-space: nowrap; }
-.cv-edit-bar { background: var(--fq-surface); }
-.cv-title { flex: 0 1 auto; min-width: 48px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cv-viewport { display: inline-flex; flex: none; align-items: center; gap: 4px; }
+/* KAI-304 / KAI-334: one compact toolbar row above the mockup. Smaller controls fit on 1 line
+   at normal widths and wrap cleanly to at most 2 lines in narrow panes. */
+.cv-toolbar, .cv-edit-bar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 3px 5px; padding: 3px 6px; border-bottom: 1px solid var(--fq-border); background: var(--fq-surface); font-size: 11px; }
+.cv-toolbar button, .cv-edit-bar button { flex: none; white-space: nowrap; height: 22px; padding: 0 6px; font-size: 11px; line-height: 20px; }
+.cv-edit-bar .wb-segmented button { height: 20px; padding: 0 6px; font-size: 11px; line-height: 18px; }
+.cv-edit-tools { display: inline-flex; flex: none; align-items: center; gap: 3px; }
+.cv-note-input { flex: 1 1 90px; min-width: 72px; max-width: 240px; height: 22px; padding: 0 6px; font-size: 11px; box-sizing: border-box; }
+.cv-busy { flex: none; font-size: 11px; }
+.cv-meta-bar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 3px 8px; border-bottom: 1px solid var(--fq-border); background: var(--fq-surface); font-size: 11px; }
+.cv-meta-bar > .cv-edits[open], .cv-meta-bar > .cv-error, .cv-meta-bar > .cv-browser-url { flex: 1 1 100%; margin: 0; }
+.cv-viewport { display: inline-flex; flex: none; align-items: center; gap: 2px; }
 .cv-viewport button[aria-pressed="true"], .cv-edit-bar button[aria-pressed="true"] { border-color: var(--fq-accent); color: var(--fq-accent); }
-.cv-viewport input { width: 56px; }
-.cv-presence { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: auto; font-size: 12px; color: var(--fq-text-muted); }
-.cv-presence.listening, .cv-presence.typing, .cv-presence.thinking { color: var(--fq-success); }
-.cv-presence.queued { color: var(--fq-warning); }
+.cv-viewport input { width: 46px; height: 22px; padding: 0 4px; font-size: 11px; }
+.cv-presence-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; margin-left: auto; background: var(--fq-text-muted); }
+.cv-presence-dot.listening, .cv-presence-dot.typing, .cv-presence-dot.thinking { background: var(--fq-success); }
+.cv-presence-dot.queued { background: var(--fq-warning); }
 /* KAI-119: Open in browser and its address row. */
 .cv-browser-url { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--fq-border); background: var(--fq-accent-soft); font-size: 12px; flex-wrap: wrap; }
 .cv-browser-url input { flex: 1; min-width: 160px; font-family: var(--fq-mono); font-size: 12px; }
@@ -353,7 +358,7 @@ button.danger { border-color: var(--bad); }
 .cv-stage iframe { border: 0; background: #fff; max-width: 100%; }
 .cv-edits { font-size: 12px; color: var(--fq-text-muted); }
 .cv-edits ul { margin: 4px 0 0; padding-left: 16px; max-height: 120px; overflow-y: auto; }
-.cv-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.cv-actions { display: inline-flex; flex: none; flex-wrap: nowrap; align-items: center; gap: 3px; }
 .cv-error { color: var(--fq-danger); font-size: 12px; }
 .cv-empty { margin: 24px; padding: 20px; border: 1px dashed var(--fq-border); border-radius: var(--fq-radius); color: var(--fq-text-muted); background: var(--fq-surface); }
 .cv-empty h3 { margin: 0 0 6px; color: var(--fq-text); font-size: 15px; }
@@ -394,10 +399,7 @@ button.danger { border-color: var(--bad); }
 
 /* The stage keeps the center, down to the bottom edge; the terminal holds the right. */
 .cv-center { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-/* The note and Save and Finish, above the stage. The list of edits and an error take their own line. */
-.cv-send { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 10px; border-bottom: 1px solid var(--fq-border); }
-.cv-send > input { flex: 1 1 200px; min-width: 0; box-sizing: border-box; }
-.cv-send > .cv-edits[open], .cv-send > .cv-error { flex: 1 1 100%; margin: 0; }
+/* The note and Save and Finish live on the single .cv-toolbar line above the stage. */
 .cv-side { width: 320px; flex: none; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--fq-border); }
 .cv-agent { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .cv-agent-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--fq-border); font-size: 12px; }
@@ -418,7 +420,6 @@ button.danger { border-color: var(--bad); }
 }
 @container canvas (max-width: 700px) {
   .cv-toolbar, .cv-edit-bar { flex-wrap: wrap; }
-  .cv-title { flex: 1 1 100%; }
   .cv-edit-bar .cv-status { display: none; }
   .cv-body { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 250px; }
   .cv-queue { grid-column: 1 / -1; width: auto; min-width: 0; flex-direction: row; border-right: 0; border-bottom: 1px solid var(--fq-border); }

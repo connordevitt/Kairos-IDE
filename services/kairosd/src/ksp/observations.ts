@@ -21,6 +21,9 @@ import {
   codexAdapter,
   copilotAdapter,
   antigravityAdapter,
+  openrouterAdapter,
+  grokAdapter,
+  opencodeAdapter,
   geminiAdapter,
   isRejection,
   kimiAdapter,
@@ -152,7 +155,7 @@ export class HookObservationSink {
 
   constructor(options: HookSinkOptions) {
     this.#options = options;
-    this.#adapters = options.adapters ?? { codex: codexAdapter, copilot: copilotAdapter, gemini: geminiAdapter, antigravity: antigravityAdapter, kimi: kimiAdapter, claude: claudeAdapter };
+    this.#adapters = options.adapters ?? { codex: codexAdapter, copilot: copilotAdapter, gemini: geminiAdapter, antigravity: antigravityAdapter, openrouter: openrouterAdapter, grok: grokAdapter, opencode: opencodeAdapter, kimi: kimiAdapter, claude: claudeAdapter };
     this.#now = options.now ?? Date.now;
     this.#sourceInstance = options.sourceInstance ?? randomUUID();
   }
@@ -324,7 +327,7 @@ export class HookObservationSink {
     // Providers whose prompts reach Kairos only through their transcript (no UserPromptSubmit hook).
     const entry = generation?.entry;
     const provider = entry?.provider;
-    if (generation === undefined || entry == null || (provider !== "copilot" && provider !== "gemini" && provider !== "antigravity") || !statusPolicyFor(entry).sources.transcript.enabled || !this.#options.userPrompt) return;
+    if (generation === undefined || entry == null || (provider !== "copilot" && provider !== "gemini" && provider !== "antigravity" && provider !== "openrouter" && provider !== "grok" && provider !== "opencode") || !statusPolicyFor(entry).sources.transcript.enabled || !this.#options.userPrompt) return;
     if (!/^[0-9a-f-]{36}$/i.test(prompt.event_id) || !Number.isFinite(prompt.observed_at) || typeof prompt.text !== "string" || Buffer.byteLength(prompt.text) > 65_536) return;
     const session = await this.#read<(SessionRow & { ksp_state: string }) | null>("session.get", { session_id: key.session_id });
     if (session === null || session.epoch !== key.runtime_epoch) return;

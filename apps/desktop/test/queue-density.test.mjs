@@ -159,14 +159,14 @@ test("KAI-231: a style sets every part at once, and changing one part makes it C
   const now = () => [viewPrefs.current.viewStyle, densityPrefs.current.layout, densityPrefs.current.view, viewPrefs.current.supervisePanes, viewPrefs.current.capacityPanel];
   assert.equal(viewPrefs.current.viewStyle, "custom", "an upgrade keeps the user's own mix");
   applyViewStyle("minimal");
-  assert.deepEqual(now(), ["minimal", "minimal", "minimal", "minimal", false]);
+  assert.deepEqual(now(), ["minimal", "minimal", "maximal", "minimal", false], "KAI-334: Minimal keeps cards expanded");
   applyViewStyle("maximal");
   assert.deepEqual(now(), ["maximal", "maximal", "maximal", "maximal", true]);
   customizeView({ capacityPanel: false });
   assert.deepEqual(now(), ["custom", "maximal", "maximal", "maximal", false]);
   applyViewStyle("minimal");
   customizeView({ layout: "maximal" });
-  assert.deepEqual(now(), ["custom", "maximal", "minimal", "minimal", false]);
+  assert.deepEqual(now(), ["custom", "maximal", "maximal", "minimal", false]);
 });
 
 test("the phone's Settings has the same two choices", () => {

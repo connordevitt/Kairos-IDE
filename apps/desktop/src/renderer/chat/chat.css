@@ -47,6 +47,15 @@
 .chat-copy:hover { color: var(--fq-text); background: var(--fq-surface-2); }
 
 .chat-working { display: flex; align-items: center; gap: 8px; color: var(--fq-text-muted); font: 13px var(--fq-font); }
+.chat-unparsed {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px;
+  border: 1px dashed var(--fq-border-strong); color: var(--fq-text-muted); font: 12.5px/1.4 var(--fq-font);
+}
+.chat-unparsed button {
+  border: 1px solid var(--fq-border-strong); background: var(--fq-surface); color: var(--fq-text);
+  border-radius: 7px; padding: 3px 9px; font: 12px var(--fq-font); cursor: pointer;
+}
+.chat-unparsed button:hover { background: var(--fq-surface-hover); }
 .chat-dots { display: inline-flex; gap: 4px; }
 .chat-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--fq-text-muted); animation: chat-blink 1.2s infinite; }
 .chat-dots i:nth-child(2) { animation-delay: 0.2s; }
@@ -101,3 +110,29 @@
 /* Settings › Appearance › Agent view: the sample. */
 .chat.agent-view-sample { gap: 12px; padding: 14px 16px; margin-top: 6px; border-radius: 12px; border: 1px solid var(--fq-border); }
 .chat.agent-view-sample .chat-agent p { margin: 0; }
+
+/* KAI-338: clickable file links and inline outside-root / missing-file notices. */
+.chat-file-link {
+  display: inline; padding: 0; margin: 0; border: none; background: none; color: var(--fq-accent);
+  font: inherit; text-align: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--fq-accent) 45%, transparent);
+  text-underline-offset: 2px; cursor: pointer; overflow-wrap: anywhere;
+}
+.chat-file-link:hover { text-decoration-color: currentColor; }
+.chat-file-link:focus-visible { outline: 2px solid var(--fq-accent); outline-offset: 1px; border-radius: 3px; }
+.chat-file-notice {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex-shrink: 0;
+  margin: 0 24px 6px; padding: 8px 12px; border-radius: 10px; font: 12px/1.4 var(--fq-font);
+  border: 1px solid var(--fq-border-strong); background: var(--fq-surface); color: var(--fq-text);
+}
+.chat-file-notice.outside { border-color: var(--fq-accent); background: color-mix(in srgb, var(--fq-accent) 8%, var(--fq-surface)); }
+.chat-file-notice-text { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.chat-file-notice-error { color: var(--fq-danger); margin-top: 2px; }
+.chat-file-notice-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.chat-file-notice button {
+  border: 1px solid var(--fq-border-strong); background: var(--fq-surface-2); color: var(--fq-text);
+  border-radius: 6px; padding: 3px 9px; font: 11.5px var(--fq-font); cursor: pointer;
+}
+.chat-file-notice button.primary { background: var(--fq-accent); border-color: var(--fq-accent); color: var(--fq-on-accent); }
+.chat-file-notice button:hover:not(:disabled) { filter: brightness(1.06); }
+.chat-file-notice button:disabled { opacity: 0.5; cursor: default; }
+.chat.compact .chat-file-notice { margin: 0 10px 6px; }

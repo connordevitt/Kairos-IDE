@@ -1,0 +1,10 @@
+{
+  "type": "project.archive.list",
+  "direction": "request",
+  "body": "bad",
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "",
+    "keyword": "type"
+  }
+}

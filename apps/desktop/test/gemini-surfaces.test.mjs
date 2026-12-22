@@ -13,7 +13,7 @@ import { promptArgs } from "@kairos/domain/schedule";
 const choices = { model: "", effort: "", includePrompt: true };
 
 test("Gemini stays a launch profile the sheets no longer offer; a launch names Auto and rides -i once", () => {
-  assert.deepEqual([...LAUNCH_PROFILE_ORDER], ["codex", "claude", "kimi", "copilot", "antigravity", "shell"], "Antigravity takes its place (antigravity-surfaces.test.mjs)");
+  assert.deepEqual([...LAUNCH_PROFILE_ORDER], ["codex", "claude", "kimi", "copilot", "antigravity", "openrouter", "opencode", "shell"], "Antigravity takes its place (antigravity-surfaces.test.mjs)");
   assert.ok(isLaunchProfile("gemini"));
   assert.equal(LAUNCH_PROFILES.gemini.label, "Gemini");
   assert.equal(fieldLabel("gemini"), "Gemini binary (absolute path)");

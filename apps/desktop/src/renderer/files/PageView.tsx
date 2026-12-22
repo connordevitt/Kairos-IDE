@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { VIEWPORT_PRESETS, type CanvasViewport } from "@kairos/domain/canvas";
 import type { KairosBridge, PreviewHost } from "../bridge.js";
-import { ViewportPicker } from "../canvas/CanvasPanel.js";
+import { CanvasModeSwitch, ViewportPicker } from "../canvas/CanvasPanel.js";
 import { fitPreview } from "../canvas/model.js";
 import { SelectionInspector, type CanvasSelection } from "../canvas/SelectionInspector.js";
 import { toBufferText, type EditorSession, type EditorSnapshot } from "./editor-session.js";
@@ -30,7 +30,7 @@ const EXPORT_WAIT_MS = 5_000;
 type Design = { edits: number; canUndo: boolean; canRedo: boolean; status: string; ready: boolean };
 const IDLE: Design = { edits: 0, canUndo: false, canRedo: false, status: "", ready: false };
 
-export function PageView({ bridge, session, snapshot, design, visible, ref }: { bridge: KairosBridge & { preview: PreviewHost }; session: EditorSession; snapshot: EditorSnapshot; design: boolean; visible: boolean; ref?: Ref<PageViewHandle> }) {
+export function PageView({ bridge, session, snapshot, design, onMode, visible, ref }: { bridge: KairosBridge & { preview: PreviewHost }; session: EditorSession; snapshot: EditorSnapshot; design: boolean; onMode?: (mode: "edit" | "interact") => void; visible: boolean; ref?: Ref<PageViewHandle> }) {
   const { preview } = bridge;
   const key = pageKey(session.path);
   const stage = useRef<HTMLDivElement | null>(null);
@@ -142,16 +142,17 @@ export function PageView({ bridge, session, snapshot, design, visible, ref }: { 
   return (
     <div className="cv-panel files-page">
       <div className="cv-edit-bar">
+        {onMode !== undefined ? <CanvasModeSwitch mode={design ? "edit" : "interact"} onMode={onMode} /> : null}
         <ViewportPicker key={`${viewport.width}x${viewport.height}`} value={viewport} onChange={setViewport} />
         {design ? (
-          <>
+          <div className="cv-edit-tools">
             <button type="button" disabled={!editable || !state.canUndo} onClick={() => command({ type: "uc:undo" })}>Undo</button>
             <button type="button" disabled={!editable || !state.canRedo} onClick={() => command({ type: "uc:redo" })}>Redo</button>
             <button type="button" disabled={!editable || selection === null} onClick={() => command({ type: "uc:remove" })}>Remove</button>
             <button type="button" disabled={!editable || state.edits === 0} onClick={() => command({ type: "uc:reset" })}>Reset</button>
-          </>
+          </div>
         ) : null}
-        <span className="cv-status">{design ? (state.status !== "" ? state.status : "Click to select, double-click text to change it. Scripts are paused here. Save writes the file.") : "Running page. Choose Design or Source to edit the file."}</span>
+        <span className="cv-status" title={design ? "Click to select, double-click text to change it. Scripts are paused here. Save writes the file." : "Running page. Choose Edit to edit the file."}>{design ? (state.status !== "" ? state.status : selection !== null ? `${selection.tag} ${selection.selector}` : "Scripts paused · Save writes file") : "Interactive preview"}</span>
       </div>
       {problem !== null ? <p className="cv-error" role="alert">{problem}</p> : null}
       <div className="cv-body">

@@ -50,13 +50,19 @@ function Update-SessionPath {
     $env:PATH = (($parts -join [IO.Path]::PathSeparator).Split([IO.Path]::PathSeparator) | Where-Object { $_ -and -not $seen[$_] } | ForEach-Object { $seen[$_] = $true; $_ }) -join [IO.Path]::PathSeparator
 }
 
+# One line of a program's output. Stderr arrives as an error record, and an empty one would print as its type's name.
+function Get-OutputLine($Item) {
+    if ($Item -is [Management.Automation.ErrorRecord] -and -not $Item.Exception.Message) { return '' }
+    return "$Item"
+}
+
 # Runs a program and returns its exit code. Its output goes to the screen and the step's log.
 # Windows PowerShell 5.1 turns a program's stderr into errors, so errors must not stop the script here.
 function Invoke-Program([string]$Program, [string[]]$Arguments = @()) {
     $previous = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        & $Program @Arguments 2>&1 | ForEach-Object { "$_" } | Write-Log
+        & $Program @Arguments 2>&1 | ForEach-Object { Get-OutputLine $_ } | Write-Log
         return $LASTEXITCODE
     } finally { $ErrorActionPreference = $previous }
 }
@@ -84,13 +90,15 @@ function Confirm-Step([string]$Question) {
     return $false
 }
 
-# The exact command is shown, then run. Returns 0 when it worked.
+# The exact command is shown, then run. Returns 0 when it worked. As in Invoke-Program, stderr alone is not a failure.
 function Invoke-Agreed([string]$Reason, [string]$Command) {
     "", $Reason, "  $Command" | Write-Log
     if (-not (Confirm-Step 'Run this?')) { return 1 }
     if ($Yes) { $Command = $Command -replace 'winget install', 'winget install --accept-package-agreements --accept-source-agreements' }
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     $global:LASTEXITCODE = 0
-    try { Invoke-Expression $Command 2>&1 | ForEach-Object { "$_" } | Write-Log } catch { Write-Log "$_"; return 1 }
+    try { Invoke-Expression $Command 2>&1 | ForEach-Object { Get-OutputLine $_ } | Write-Log } catch { Write-Log "$_"; return 1 } finally { $ErrorActionPreference = $previous }
     return $LASTEXITCODE
 }
 

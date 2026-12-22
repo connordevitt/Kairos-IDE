@@ -22,6 +22,8 @@ The script builds the workspace packages, starts the demo server, and writes 144
 `--scenarios apps/desktop/test/live/demo/scenarios.toolbar.mjs` checks the top bar at 900, 1024 and 1440 px: one line, nothing overlapping, and every control still reachable.
 `scenarios.menu-focus.mjs` checks that a choice in a menu gives the keyboard focus back to its button, unless the choice opens a field or dialog.
 
+`scenarios.status-menu.mjs` checks that the status in an agent's pane and in a Supervise pane opens the agent's menu, whole and on top (KAI-335).
+
 Exit status 1 means a page failed: the bridge never installed, a required step found nothing, the page threw, or a PNG had the wrong size. Scenarios marked `needs: "step"` report `skip` on branches that lack the view.
 
 `--scenarios apps/desktop/test/live/demo/scenarios.notices.mjs` checks the notices over a terminal (a waiting message, hooks off) in Supervise and on the phone: one line, and the terminal keeps its size.

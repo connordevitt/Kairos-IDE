@@ -1,0 +1,10 @@
+{
+  "type": "file.resolve",
+  "direction": "response",
+  "body": {},
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/status",
+    "keyword": "required"
+  }
+}

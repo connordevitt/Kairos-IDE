@@ -292,6 +292,7 @@ header.shell-toolbar[data-fit~="compact"] .wb-mode-switcher { margin-left: 0; ga
   white-space: nowrap;
 }
 .shell-statusbar .status-right { flex-shrink: 0; }
+.shell-statusbar .status-sandbox { margin-right: 12px; color: var(--fq-warning); font-weight: 600; }
 
 /* Inspector: the selected task's details (shell/Inspector.tsx). */
 .inspector-task { display: flex; flex-direction: column; gap: 8px; font-size: 12px; }

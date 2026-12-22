@@ -177,6 +177,88 @@ export function parseApprovalDialog(provider: string, rows: readonly string[]): 
   };
 }
 
+/** A non-permission interactive choice menu on an agent's screen (e.g. Claude's resume-from-summary prompt). */
+export interface ChoiceDialog {
+  /** The dialog's text above its options, borders removed, one entry per row. */
+  detail: string[];
+  options: string[];
+  /** Index of the highlighted option. */
+  selected: number;
+  /** Whether the dialog advertises Esc to cancel. */
+  cancelable: boolean;
+}
+
+const CHOICE_FOOTER = /\b(?:enter|return) to (?:confirm|select)\b|\besc to cancel\b|↑\/↓ to navigate|\bselect an option\b/i;
+const CHOICE_STOP = /^[─━╌╭╮╰╯┌┐└┘├┤]{8,}$|^[⏺●•✦❯›>]\s/;
+
+/**
+ * Recognises an open non-permission numbered choice menu at the bottom of `rows` (such as Claude
+ * Code's "This session is … old … Resume from summary" or exit-task confirmation menus). Kept
+ * separate from `parseApprovalDialog` so automated/remote approvals never treat a choice menu as a
+ * permission prompt, while Chat view can render it and refuse to send a typed prompt as Enter.
+ */
+export function parseChoiceDialog(provider: string, rows: readonly string[]): ChoiceDialog | null {
+  if (!isApprovalProvider(provider) || parseApprovalDialog(provider, rows) !== null) return null;
+  const screen = rows.map(bare);
+  let first = -1;
+  for (let i = screen.length - 1; i >= 0 && first < 0; i -= 1) if (OPTION.exec(screen[i]!)?.[2] === "1") first = i;
+  if (first < 0) return null;
+  const options: string[] = [];
+  let selected = -1;
+  let footer = 0;
+  let ended = false;
+  let hasMenuFooter = false;
+  let cancelable = false;
+  for (const row of screen.slice(first)) {
+    const match = ended ? null : OPTION.exec(row);
+    if (match !== null) {
+      if (Number(match[2]) !== options.length + 1) return null;
+      if (match[1] !== undefined) {
+        if (selected >= 0) return null;
+        selected = options.length;
+      }
+      options.push(match[3]!.trim());
+      continue;
+    }
+    if (row === "" || RULE.test(row)) {
+      if (options.length > 1) ended = true;
+      continue;
+    }
+    // An input prompt below the list: this is old output, not an open dialog.
+    if (/^[❯›>](?:\s|$)/.test(row)) return null;
+    if (CHOICE_FOOTER.test(row)) {
+      hasMenuFooter = true;
+      if (/\besc to cancel\b/i.test(row)) cancelable = true;
+      ended = true;
+      footer += 1;
+      if (footer > MAX_FOOTER_ROWS) return null;
+      continue;
+    }
+    if (ended) {
+      footer += 1;
+      if (footer > MAX_FOOTER_ROWS) return null;
+    } else {
+      options[options.length - 1] += ` ${row}`;
+    }
+  }
+  if (!hasMenuFooter || selected < 0 || options.length < 2) return null;
+  const highest = Math.max(0, first - MAX_DETAIL_ROWS);
+  let top = first;
+  for (let i = first - 1; i >= highest; i -= 1) {
+    if (CHOICE_STOP.test(screen[i]!)) { top = i + 1; break; }
+    top = i;
+  }
+  const detail = screen.slice(top, first).filter((row) => row !== "" && !RULE.test(row));
+  return { detail, options, selected, cancelable };
+}
+
+/** The frames to type, in order, to pick option `index` (0-based) in a choice dialog. */
+export function choiceKeys(_provider: ApprovalProvider, dialog: ChoiceDialog, index: number): string[] | null {
+  if (index < 0 || index >= dialog.options.length) return null;
+  const step = index > dialog.selected ? "\u001b[B" : "\u001b[A";
+  return [...Array.from({ length: Math.abs(index - dialog.selected) }, () => step), "\r"];
+}
+
 /** The frames to type, in order, to take `choice`; null when the dialog does not offer it. */
 export function approvalKeys(provider: ApprovalProvider, dialog: ApprovalDialog, choice: ApprovalChoice): string[] | null {
   const target = choice === "once" ? dialog.once : dialog.always;

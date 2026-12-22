@@ -1,0 +1,13 @@
+{
+  "type": "file.open",
+  "direction": "response",
+  "body": {
+    "path": "README.md",
+    "action": "open"
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/receipt",
+    "keyword": "required"
+  }
+}

@@ -62,12 +62,21 @@ export const IDLE_EXPIRY_MS = 30 * 24 * 3_600_000;
 export const IDLE_EXPIRY_REASON = "expired after 30 days unused";
 
 const ACCESS = ["observe", "respond", "operate"];
+const PLATFORMS = ["iphone", "ipad", "android", "browser"] as const;
 const iso = (ms: number) => new Date(ms).toISOString();
+
+function hasPlatformColumn(db: Pick<QueryDb, "all">): boolean {
+  return (db.all("PRAGMA table_info(devices)") as { name: string }[]).some((c) => c.name === "platform");
+}
+
+function normalizePlatform(value: unknown): string | null {
+  return typeof value === "string" && (PLATFORMS as readonly string[]).includes(value) ? value : null;
+}
 
 export type SettingsRow = { enabled: 0 | 1; https_port: number; owner_only: 0 | 1; keep_awake: 0 | 1; ack_ct_notice: 0 | 1; updated_at: string | null };
 export type DeviceRow = {
   device_id: string; label: string; public_key_jwk: string; key_thumbprint: string; access: string; project_scope: string;
-  tailscale_login: string | null; tailscale_node: string | null; created_at: string; last_seen_at: string | null; revoked_at: string | null; revoked_reason: string | null;
+  tailscale_login: string | null; tailscale_node: string | null; platform?: string | null; created_at: string; last_seen_at: string | null; revoked_at: string | null; revoked_reason: string | null;
 };
 export type OfferRow = { offer_id: string; code_hash: string; access: string; project_scope: string; created_at: string; expires_at: string; failed_attempts: number; state: string; device_id: string | null };
 
@@ -189,11 +198,20 @@ function pairComplete(tx: RemoteTx, raw: unknown): PairOutcome {
   const deviceId = tx.newId();
   const login = typeof args["tailscale_login"] === "string" ? args["tailscale_login"] : null;
   const node = typeof args["tailscale_node"] === "string" ? args["tailscale_node"] : null;
-  tx.run(
-    `INSERT INTO devices (device_id, label, public_key_jwk, key_thumbprint, access, project_scope, tailscale_login, tailscale_node, created_at, last_seen_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    deviceId, text(args, "label"), text(args, "public_key_jwk"), thumbprint, matched.access, matched.project_scope, login, node, iso(now), iso(now),
-  );
+  const platform = normalizePlatform(args["platform"]);
+  if (hasPlatformColumn(tx)) {
+    tx.run(
+      `INSERT INTO devices (device_id, label, public_key_jwk, key_thumbprint, access, project_scope, tailscale_login, tailscale_node, platform, created_at, last_seen_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      deviceId, text(args, "label"), text(args, "public_key_jwk"), thumbprint, matched.access, matched.project_scope, login, node, platform, iso(now), iso(now),
+    );
+  } else {
+    tx.run(
+      `INSERT INTO devices (device_id, label, public_key_jwk, key_thumbprint, access, project_scope, tailscale_login, tailscale_node, created_at, last_seen_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      deviceId, text(args, "label"), text(args, "public_key_jwk"), thumbprint, matched.access, matched.project_scope, login, node, iso(now), iso(now),
+    );
+  }
   const row = device(tx, deviceId)!;
   closeOffer(tx, matched, "consumed", deviceId);
   tx.appendEvent("device.paired", { type: "device", id: deviceId }, { ...devicePayload(row), offer_id: matched.offer_id });

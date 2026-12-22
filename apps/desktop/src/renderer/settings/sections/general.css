@@ -37,3 +37,22 @@
 .general-notify-grid th[scope="row"], .general-notify-grid thead th:first-child { text-align: left; }
 .general-notify-grid th[scope="row"] > span { display: block; margin-bottom: 2px; }
 .general-notify-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+
+/* KAI-340: project archive & deletion controls, dialogs, and archived list. */
+.general-lifecycle-row { padding-top: 8px; border-top: 1px solid var(--fq-border); }
+.general-danger-text { color: var(--fq-danger, #c62828); }
+.general-danger-btn { background: var(--fq-danger, #c62828); color: #fff; border-color: var(--fq-danger, #c62828); }
+.general-lifecycle-dialog { max-width: 520px; width: calc(100vw - 32px); }
+.general-lifecycle-body { display: flex; flex-direction: column; gap: 12px; font-size: 13px; }
+.general-lifecycle-note { margin: 0; color: var(--fq-text-muted); }
+.general-lifecycle-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.general-lifecycle-safe { margin: 0; padding: 8px 10px; background: var(--fq-surface-sunken); border-radius: var(--fq-radius-sm); font-size: 12.5px; }
+.general-lifecycle-warn { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--fq-warning, #b26a00); border-radius: var(--fq-radius-sm); font-size: 12.5px; }
+.general-lifecycle-scope { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 8px 10px; border: 1px solid var(--fq-border); border-radius: var(--fq-radius-sm); }
+.general-lifecycle-scope label { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.general-lifecycle-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+.general-archived { padding-top: 10px; border-top: 1px solid var(--fq-border); font-size: 13px; }
+.general-archived summary { cursor: pointer; font-weight: 600; }
+.general-archived-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.general-archived-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; background: var(--fq-surface-sunken); border-radius: var(--fq-radius-sm); }
+.general-archived-meta { font-size: 12px; color: var(--fq-text-muted); }

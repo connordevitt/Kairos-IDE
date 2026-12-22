@@ -59,7 +59,7 @@ export interface CardsActions {
 /** What shell/view-style.ts does to this window's stores, on another device's values. */
 export function styledSnapshot(value: AppearanceSnapshot, style: ViewStyle): AppearanceSnapshot {
   if (style === "custom") return { ...value, viewStyle: "custom" };
-  return { ...value, viewStyle: style, taskLayout: style, taskView: style, supervisePanes: style, capacityPanel: style === "maximal" };
+  return { ...value, viewStyle: style, taskLayout: style, taskView: "maximal", supervisePanes: style, capacityPanel: style === "maximal" };
 }
 
 export function useCardsChoice(): [CardsChoice, CardsActions] {

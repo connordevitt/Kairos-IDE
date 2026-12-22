@@ -174,7 +174,7 @@ export async function drainInstall(options, io) {
   writeFileSync(join(state, "plan.tsv"), plan.stdout);
   log(`live sessions after the pause: ${plan.stdout.split("\n").filter(Boolean).length} (plan.tsv)`);
 
-  const receipt = { kind: "kairos-drain", status: "failed", exit: null, started, finished: null, expected: options.expected, cutoff: null, previous_drain: previous?.commit ?? null, drained: [], arrived_after_request: [], carried: [], log: join(state, "drain.log") };
+  const receipt = { kind: "kairos-drain", status: "failed", exit: null, started, finished: null, expected: options.expected, cutoff: null, previous_drain: previous?.commit ?? null, drained: [], arrived_after_request: [], carried: [], peer_updates: [], log: join(state, "drain.log") };
   const finish = (code) => {
     receipt.exit = code;
     receipt.finished = new Date(io.now()).toISOString();
@@ -296,6 +296,14 @@ export async function drainInstall(options, io) {
   for (const copy of [backup, stopped]) rmSync(copy, { force: true });
   log("deleted this drain's database copies");
   restartApp();
+  // KAI-343: automatic drain-driven updates across connected devices and linked nodes (best-effort;
+  // never fails the already-installed local drain).
+  const nextRuntime = join(support, "runtime", `cli-${cutoff}`);
+  if (typeof io.rolloutPeers === "function") {
+    receipt.peer_updates = await io.rolloutPeers({ runtime: nextRuntime, cutoff, repo, log });
+  } else {
+    receipt.peer_updates = await rolloutConnectedPeers({ io, runtime: nextRuntime, cutoff, log });
+  }
   return finish(EXIT.ok);
 
   function liveSessions() {
@@ -305,6 +313,49 @@ export async function drainInstall(options, io) {
   function readLog(from, to) {
     try { return classifyRange(repo, from, to).all.map(({ sha, subject, tier, tasks }) => ({ sha, subject, tier, tasks })); } catch { return []; }
   }
+}
+
+export async function rolloutConnectedPeers({ io, runtime, cutoff, log }) {
+  const results = [];
+  const parse = (res) => { try { return JSON.parse(res.output); } catch { return null; } };
+  if (!existsSync(join(runtime, "node/bin/node"))) return results;
+  const peerList = parse(io.kspCall(runtime, "peer.list", {}, 20_000));
+  if (!peerList?.ok) { log("peer rollout skipped: peer.list failed"); return results; }
+  if (peerList.body?.sync?.auto_update_peers === false) { log("peer rollout skipped: auto_update_peers is off"); return results; }
+  const syncStatus = parse(io.kspCall(runtime, "sync.status", {}, 20_000));
+  const peers = (syncStatus?.body?.peers ?? []).filter((p) => p.online === true);
+  if (peers.length === 0) { log("peer rollout: no online peer devices"); return results; }
+  for (const peer of peers) {
+    const statusRes = parse(io.kspCall(runtime, "owner.request", { command_id: "AUTO", host_id: peer.host_id, type: "install.status", body: { max_age_ms: 0 } }, 30_000));
+    if (!statusRes?.ok) {
+      log(`peer rollout ${peer.label}: status failed`);
+      results.push({ host_id: peer.host_id, label: peer.label, status: "status_failed", message: String(statusRes?.error?.message ?? "unknown") });
+      continue;
+    }
+    const st = statusRes.body;
+    if (!st?.available) {
+      results.push({ host_id: peer.host_id, label: peer.label, status: "unavailable", message: String(st?.note ?? "") });
+      continue;
+    }
+    if (st.job?.running) {
+      results.push({ host_id: peer.host_id, label: peer.label, status: "already_running" });
+      continue;
+    }
+    if (!st.drain_owed) {
+      results.push({ host_id: peer.host_id, label: peer.label, status: "up_to_date" });
+      continue;
+    }
+    const target = typeof st.target === "string" && /^[0-9a-f]{40}$/.test(st.target) ? st.target : cutoff;
+    const drainRes = parse(io.kspCall(runtime, "owner.request", { command_id: "AUTO", host_id: peer.host_id, type: "install.drain", body: { command_id: "AUTO", expected: target } }, 30_000));
+    if (drainRes?.ok && drainRes.body?.started === true) {
+      log(`peer rollout ${peer.label}: drain started (${target.slice(0, 8)})`);
+      results.push({ host_id: peer.host_id, label: peer.label, status: "started", target, message: String(drainRes.body.message ?? "") });
+    } else {
+      log(`peer rollout ${peer.label}: drain not started (${drainRes?.body?.reason ?? drainRes?.error?.message ?? "unknown"})`);
+      results.push({ host_id: peer.host_id, label: peer.label, status: "failed", message: String(drainRes?.body?.message ?? drainRes?.error?.message ?? "unknown") });
+    }
+  }
+  return results;
 }
 
 async function main(argv) {

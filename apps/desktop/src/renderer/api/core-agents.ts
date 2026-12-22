@@ -60,6 +60,9 @@ export type CoreSettings = {
   "permissions.copilot"?: PermissionMode;
   "permissions.gemini"?: PermissionMode;
   "permissions.antigravity"?: PermissionMode;
+  "permissions.openrouter"?: PermissionMode;
+  "permissions.grok"?: PermissionMode;
+  "permissions.opencode"?: PermissionMode;
   /**
    * KAI-130 QChat port: the agent that answers in QChat and every task chat. Absent from a kairosd
    * before QChat; read as Claude on its default model and effort, auto-clear off.

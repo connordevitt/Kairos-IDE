@@ -32,14 +32,13 @@ async function loadedRail(extra, { projects = [PROJECT] } = {}) {
   return renderToStaticMarkup(createElement(QueueRail, { bridge, model, intents: noIntents, selectedAgentId: null, ...extra }));
 }
 
-test("the rail's map-views row carries a Schedule toggle with Focus Queue's help, beside Tree, Board, and Grid", async () => {
-  const html = await loadedRail({ taskMapView: null, onTaskMapView() {}, scheduleOpen: false, onToggleSchedule() {}, onOpenSchedule() {}, scheduledCount: 2 });
-  const row = html.slice(html.indexOf('class="fq-map-views"'), html.indexOf('class="fq-search-row"'));
-  assert.match(row, />Tree<|> Tree</);
-  assert.match(row, /aria-label="Open schedule"[^>]*>.*Schedule<\/button>/s);
-  assert.ok(row.includes(`title="${esc(SCHEDULE_HELP)}"`));
+test("ScheduleToggle renders open and closed states with Focus Queue's help; rail omits the legacy map-views row (KAI-325)", async () => {
+  const html = await loadedRail({ onOpenSchedule() {}, scheduledCount: 2 });
+  assert.doesNotMatch(html, /fq-map-views/);
   assert.equal(SCHEDULE_HELP, `A timeline of scheduled launches, existing-agent resumes, scheduled reports, and heavy builds on this ${THIS_HOST}. Drag to retime.`);
-  assert.ok(row.indexOf("Grid") < row.indexOf("Schedule"), "after Tree, Board, and Grid");
+  const closed = renderToStaticMarkup(createElement(ScheduleToggle, { open: false, onToggle() {} }));
+  assert.match(closed, /aria-label="Open schedule"[^>]*>.*Schedule<\/button>/s);
+  assert.ok(closed.includes(`title="${esc(SCHEDULE_HELP)}"`));
   // Open: selected, and its title says where a click goes.
   const open = renderToStaticMarkup(createElement(ScheduleToggle, { open: true, onToggle() {} }));
   assert.match(open, /aria-selected="true"/);
@@ -49,12 +48,10 @@ test("the rail's map-views row carries a Schedule toggle with Focus Queue's help
   assert.doesNotMatch(open, /disabled/, "it never needs a project");
 });
 
-test("the Schedule toggle stays enabled with no project (the page then shows all projects); no handler, no toggle", async () => {
-  const none = await loadedRail({ onToggleSchedule() {}, scheduleOpen: false }, { projects: [] });
-  assert.match(none, /aria-label="Open schedule"/);
-  assert.doesNotMatch(none.match(/<button[^>]*aria-label="Open schedule"[^>]*>/)[0], /disabled/);
+test("the rail renders cleanly with no project and omits the legacy map-views row", async () => {
+  const none = await loadedRail({ onOpenSchedule() {} }, { projects: [] });
+  assert.doesNotMatch(none, /fq-map-views/);
   const without = await loadedRail({});
-  assert.doesNotMatch(without, /Open schedule/);
   assert.doesNotMatch(without, /fq-map-views/);
 });
 

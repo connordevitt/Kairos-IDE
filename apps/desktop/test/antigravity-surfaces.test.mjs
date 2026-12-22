@@ -9,7 +9,7 @@ import { promptArgs } from "@kairos/domain/schedule";
 const choices = { model: "", effort: "", includePrompt: true };
 
 test("the sheets offer Antigravity where Gemini was, and a launch names its model and effort", () => {
-  assert.deepEqual([...LAUNCH_PROFILE_ORDER], ["codex", "claude", "kimi", "copilot", "antigravity", "shell"]);
+  assert.deepEqual([...LAUNCH_PROFILE_ORDER], ["codex", "claude", "kimi", "copilot", "antigravity", "openrouter", "opencode", "shell"]);
   assert.ok(isLaunchProfile("antigravity"));
   assert.equal(LAUNCH_PROFILES.antigravity.label, "Antigravity");
   assert.equal(fieldLabel("antigravity"), "Antigravity binary (absolute path)");

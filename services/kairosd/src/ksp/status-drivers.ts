@@ -98,7 +98,7 @@ export class TranscriptDriver {
     const resume = facts !== null && adopted ? await this.#options.sink.transcriptResumePoint(key).catch(() => null) : null;
     if (!this.#starting.delete(id(key)) || facts === null || facts.provider_home === null || this.#tails.has(id(key))) return;
     const now = this.#now();
-    const resumed = (entry.provider === "kimi" || entry.provider === "copilot" || entry.provider === "gemini" || entry.provider === "antigravity") ? facts.resumed_provider_session_id : null;
+    const resumed = (entry.provider === "kimi" || entry.provider === "copilot" || entry.provider === "gemini" || entry.provider === "antigravity" || entry.provider === "openrouter" || entry.provider === "grok" || entry.provider === "opencode") ? facts.resumed_provider_session_id : null;
     const ctx: TranscriptContext = { binding: { ...key }, cwd: facts.cwd, provider_home: facts.provider_home, spawned_at: facts.started_at ?? now, now, provider_session_id: resumed ?? null,
       ...(resumed ? { resumed_provider_session_id: resumed } : {}) };
     const tail: Tail = { key, source, ctx, readFrom: adopted ? (resume ?? facts.started_at ?? now) : now - 2_000, resumes: resume !== null, path: null, reader: null, watcher: null, watching: null, watchingRecursive: null, timer: null, busy: Promise.resolve(), scheduled: false, ended: false, bound: false, retargeted: false };

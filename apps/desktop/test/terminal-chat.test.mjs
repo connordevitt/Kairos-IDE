@@ -148,6 +148,77 @@ test("Kimi and Antigravity: a reply's action summary rows drop out; startup noti
   assert.deepEqual(said(chatTranscript(lines(antigravity))), ["user: Add a vault for secrets.", "agent: The vault is in place, behind your login password."]);
 });
 
+test("Antigravity CLI 1.6.0: unmarked replies indented under tool/thought headers still appear", () => {
+  const withThought = [
+    "> Explain the sync warnings.",
+    "",
+    "○ Thought for 48.3s (Checking sync status...)",
+    "● Explored 3 files (plan.md, data.md)",
+    "● Ran 4 commands (git grep · kairos peer list)",
+    "… 59 more actions (31 reads, 28 commands: 6 failed) …",
+    "● Explored 2 files (pairing.ts, engine.ts) (ctrl+o to expand)",
+    "",
+    "▸ Thought for 15s, 4.4k tokens",
+    "",
+    "  What is actually going on",
+    "",
+    "  1. NODE2 is behind on a headless runtime, not paused on sync",
+    "      • This Mac runs schema 32.",
+    "      • NODE2 runs schema 31.",
+    "",
+    "  • Bullet at column 2 stays inside the reply.",
+    "",
+    "─────────────────────────────────────────────────────────────────",
+    "> ",
+    "─────────────────────────────────────────────────────────────────",
+    "? for shortcuts                      auto · Gemini Helium · xhigh",
+  ];
+  const t = chatTranscript(lines(withThought), { inputRow: withThought.indexOf("> ") });
+  assert.deepEqual(t.entries.map((e) => e.role), ["user", "agent"]);
+  const reply = chatText(t.entries[1]);
+  assert.match(reply, /^What is actually going on\n\n1\. NODE2 is behind/u);
+  assert.match(reply, /• This Mac runs schema 32\./u);
+  assert.match(reply, /• Bullet at column 2 stays inside the reply\./u);
+  assert.ok(!reply.includes("more actions") && !reply.includes("Thought for"), "tool and summary lines stay out");
+  assert.equal(t.unparsedOutput, undefined);
+
+  // Without a `▸ Thought` header: reply directly after `● Explored` + blank line.
+  const noThought = [
+    "> Run the checks.",
+    "",
+    "● Explored 1 file (package.json)",
+    "",
+    "  Running lint, typecheck, and targeted tests now.",
+  ];
+  const t2 = chatTranscript(lines(noThought));
+  assert.deepEqual(said(t2), ["user: Run the checks.", "agent: Running lint, typecheck, and targeted tests now."]);
+});
+
+test("Chat transcript flags unrecognized output after a prompt and ChatView renders the fallback and choice card", () => {
+  const unrecognized = chatTranscript(lines(["> hello", "", "some future cli output at margin"]));
+  assert.deepEqual(unrecognized.entries.map((e) => e.role), ["user"]);
+  assert.equal(unrecognized.unparsedOutput, true);
+
+  const toolOnly = chatTranscript(lines(["> hello", "", "● Ran 1 command (ls)", "… 2 more actions (2 reads) …"]));
+  assert.equal(toolOnly.unparsedOutput, undefined);
+
+  const html = renderToStaticMarkup(createElement(ChatView, {
+    transcript: unrecognized, agentName: "Antigravity", dialog: null, working: null,
+    canSend: true, draft: "", onDraft() {}, onSend: () => null, onOption() {}, onStop() {}, onShowTerminal() {},
+  }));
+  assert.match(html, /couldn&#x27;t be formatted for Chat/u);
+  assert.match(html, /View in Terminal/u);
+
+  const choiceHtml = renderToStaticMarkup(createElement(ChatView, {
+    transcript: { entries: [], working: null }, agentName: "Claude", dialog: null,
+    choice: { detail: ["This session is 3d 1h old."], options: ["Resume from summary", "Resume full session"], selected: 0, cancelable: true },
+    working: null, canSend: true, draft: "", onDraft() {}, onSend: () => null, onOption() {}, onStop() {},
+  }));
+  assert.match(choiceHtml, /Choose an option to continue/u);
+  assert.match(choiceHtml, /class="primary">1\. Resume from summary/u);
+  assert.match(choiceHtml, /Cancel \(Esc\)/u);
+});
+
 test("an open permission dialog is cut from the text; the view shows it as a card (Claude and Codex)", () => {
   const screens = JSON.parse(readFileSync(new URL("../../../packages/domain/test/fixtures/approval-screens.json", import.meta.url), "utf8"));
   for (const [provider, name] of [["claude", "claude_42"], ["codex", "codex_100"]]) {

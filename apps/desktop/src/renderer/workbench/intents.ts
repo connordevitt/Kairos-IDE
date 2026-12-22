@@ -22,7 +22,7 @@ export interface WorkbenchIntents {
   /** Opens (or focuses) the agent's terminal panel. */
   openAgent(agentId: string): void;
   /** Opens a file: the document viewer for kinds the view registry claims (Markdown, HTML, images, PDF), the editor otherwise. */
-  openDocument(root: FileRoot, path: string, title?: string): void;
+  openDocument(root: FileRoot, path: string, title?: string, options?: { keepReview?: boolean }): void;
   /** Opens a file tree panel for a root. */
   openFiles(root: FileRoot, title?: string): void;
   /** Switches the work mode layout template (M14 decision B). */

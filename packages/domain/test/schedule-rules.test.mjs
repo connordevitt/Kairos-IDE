@@ -167,8 +167,8 @@ test("launchBody: a new agent titled from the schedule; start_args only for argv
   assert.equal(claude.title, "Nightly");
   // The stored options object is not mutated.
   assert.deepEqual(base.provider_options, { argv: ["claude"], permissions: "auto" });
-  assert.deepEqual([...ARGV_PROMPT_PROVIDERS].sort(), ["antigravity", "claude", "codex", "copilot", "gemini"]);
-  assert.deepEqual([...SCHEDULED_LAUNCH_PROVIDERS].sort(), ["antigravity", "claude", "codex", "copilot", "gemini", "kimi"]);
+  assert.deepEqual([...ARGV_PROMPT_PROVIDERS].sort(), ["antigravity", "claude", "codex", "copilot", "gemini", "opencode", "openrouter"]);
+  assert.deepEqual([...SCHEDULED_LAUNCH_PROVIDERS].sort(), ["antigravity", "claude", "codex", "copilot", "gemini", "kimi", "opencode", "openrouter"]);
   assert.deepEqual(launchBody({ ...base, provider: "gemini", prompt: "-n go" }).provider_options.start_args, ["-i", "-n go"]);
   // The prompt is never written into provider_options for other providers: Kimi's is pasted once
   // its TUI is ready (KAI-128 lane 5), so its launch body carries no start_args.

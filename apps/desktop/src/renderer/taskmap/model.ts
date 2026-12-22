@@ -11,9 +11,12 @@ import type { GraphEdge, Orientation } from "./tree-layout.js";
 
 export type TaskMapView = "tree" | "board" | "grid" | "devices";
 export const TASK_MAP_VIEWS: readonly TaskMapView[] = ["tree", "board", "grid", "devices"];
-/** The rail's row is 300 px and also holds Schedule, so Devices (a version of the board) is offered on the page and in the palette. */
+/** KAI-325: unified Process view tabs (Tree, Board, Grid, Schedule, Devices, Dev plan). */
+export type ProcessViewTab = TaskMapView | "schedule" | "devplan";
+export const PROCESS_VIEWS: readonly ProcessViewTab[] = ["tree", "board", "grid", "schedule", "devices", "devplan"];
+/** @deprecated Rail map row removed in KAI-325; views live under Process. */
 export const RAIL_MAP_VIEWS: readonly TaskMapView[] = ["tree", "board", "grid"];
-/** Short tab labels (the rail's row is 300 px). */
+/** Short tab labels. */
 export const TASK_MAP_LABELS: Record<TaskMapView, string> = { tree: "Tree", board: "Board", grid: "Grid", devices: "Devices" };
 export const TASK_MAP_TITLES: Record<TaskMapView, string> = { tree: "Dependency tree", board: "Kanban board", grid: "Grid list", devices: "Tasks by device" };
 export const TASK_MAP_HINTS: Record<TaskMapView, string> = {
@@ -21,6 +24,21 @@ export const TASK_MAP_HINTS: Record<TaskMapView, string> = {
   board: "Kanban board: tasks in status columns; drag a card to change its status",
   grid: "Grid list: every task as a card, grouped by status",
   devices: "Tasks by device: one column for each Mac and cluster node, with the tasks whose agents work there",
+};
+export const PROCESS_VIEW_LABELS: Record<ProcessViewTab, string> = {
+  ...TASK_MAP_LABELS,
+  schedule: "Schedule",
+  devplan: "Dev plan",
+};
+export const PROCESS_VIEW_TITLES: Record<ProcessViewTab, string> = {
+  ...TASK_MAP_TITLES,
+  schedule: "Schedule",
+  devplan: "Dev plan",
+};
+export const PROCESS_VIEW_HINTS: Record<ProcessViewTab, string> = {
+  ...TASK_MAP_HINTS,
+  schedule: "Schedule: timeline of scheduled launches, resumes, reports, and heavy builds",
+  devplan: "Dev plan: development phases, steps, modules, steward, and agent contracts",
 };
 
 /** Which tasks a view shows: open ones, or open and closed (closed ones dimmed). */

@@ -2,7 +2,7 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, type Stats } from "node:fs";
 import { basename, resolve } from "node:path";
 import { attentionRaiseFault, bindProviderIdentity, makeObservation, recordSessionObservation, UUID_V7_PATTERN } from "@kairos/domain";
-import { gates, antigravityResumedSessionId, copilotResumedSessionId, geminiResumedSessionId, kimiResumedSessionId, locateRollout, parseRolloutLine, statusPolicyFor, type ManifestEntry, type RolloutLocation } from "@kairos/providers";
+import { gates, antigravityResumedSessionId, openrouterResumedSessionId, grokResumedSessionId, copilotResumedSessionId, geminiResumedSessionId, kimiResumedSessionId, locateRollout, OPENCODE_SESSION_ID, parseRolloutLine, statusPolicyFor, type ManifestEntry, type RolloutLocation } from "@kairos/providers";
 import type { LaunchTx, QueryDb } from "./module.js";
 import type { LaunchStorage } from "./pipeline.js";
 
@@ -28,7 +28,7 @@ function source(db: QueryDb, id: string): OwnIdentitySource | null {
     AND json_extract(payload_json,'$.runtime_id') = ? ORDER BY seq DESC LIMIT 1`, row.session_id, row.runtime_id) as { occurred_at: number } | undefined;
   return { ...row, operation_id: op.id, entry: stored.manifest_entry ?? null,
     provider_home: typeof stored.provider_home === "string" ? stored.provider_home : null, started_at: start?.occurred_at ?? null,
-    resumed_provider_session_id: row.provider === "kimi" ? kimiResumedSessionId(stored.argv, row.provider_session_id) : row.provider === "copilot" ? copilotResumedSessionId(stored.argv, row.provider_session_id) : row.provider === "gemini" ? geminiResumedSessionId(stored.argv, row.provider_session_id) : row.provider === "antigravity" ? antigravityResumedSessionId(stored.argv, row.provider_session_id) : null };
+    resumed_provider_session_id: row.provider === "kimi" ? kimiResumedSessionId(stored.argv, row.provider_session_id) : row.provider === "copilot" ? copilotResumedSessionId(stored.argv, row.provider_session_id) : row.provider === "gemini" ? geminiResumedSessionId(stored.argv, row.provider_session_id) : row.provider === "antigravity" ? antigravityResumedSessionId(stored.argv, row.provider_session_id) : row.provider === "openrouter" ? openrouterResumedSessionId(stored.argv, row.provider_session_id) : row.provider === "grok" ? grokResumedSessionId(stored.argv, row.provider_session_id) : row.provider === "opencode" && typeof row.provider_session_id === "string" && OPENCODE_SESSION_ID.test(row.provider_session_id) ? row.provider_session_id : null };
 }
 function eligible(s: OwnIdentitySource): boolean {
   return s.provider === "codex" && s.entry?.provider === "codex" && s.entry.adapter === "full"

@@ -37,6 +37,8 @@ pub mod preview; // KAI-083: the M13 section 9.4 preview surface (candidate A); 
 pub mod preview_canvas; // KAI-116: M19 canvas content, editor channel, and workbench-only canvas commands.
 #[cfg(desktop)]
 mod restart_hold; // KAI-159 lane 4: hold a macOS restart while kairosd closes every agent safely.
+#[cfg(any(target_os = "linux", all(test, unix, desktop)))]
+mod sandbox; // KAI-290: whether WebKitGTK's sandbox is on, and its diagnostics line.
 pub mod security;
 #[cfg(desktop)]
 mod update_drill;
@@ -262,7 +264,7 @@ fn security_report(webview: Webview, shell: tauri::State<'_, Shell>) -> Result<R
         webview_plugins: Vec::new(),
         csp: csp.map(ToString::to_string),
         devtools: cfg!(debug_assertions),
-        sandbox_disabled: sandbox_disabled(std::env::args()),
+        sandbox_disabled: sandbox_disabled(std::env::args()) || web_sandbox_off(),
         first_paint_ms: shell.first_paint.get().map(Duration::as_millis),
     })
 }
@@ -278,6 +280,16 @@ fn capability_permissions() -> Vec<String> {
 /// M13 section 9.2: Kairos never runs with a sandbox-disabling switch.
 fn sandbox_disabled(args: impl IntoIterator<Item = String>) -> bool {
     args.into_iter().any(|arg| arg == "--no-sandbox" || arg == "--disable-gpu-sandbox")
+}
+
+/// Linux only: WebKitGTK runs pages without its sandbox unless the app asks, so no switch tells.
+/// The calling page is itself a running process to look at.
+#[cfg(desktop)]
+fn web_sandbox_off() -> bool {
+    #[cfg(target_os = "linux")]
+    return sandbox::off(&lifecycle::support::endpoint().layout.logs);
+    #[cfg(not(target_os = "linux"))]
+    false
 }
 
 #[cfg(desktop)]

@@ -28,6 +28,7 @@ const REGISTRY = JSON.parse(readFileSync(new URL("../../../packages/ksp/schema/k
  */
 const WRITES = {
   "project.create": "create", "task.create": "create", "project.add_repository": "create", "project.setup": "create",
+  "project.archive": "action", "project.restore": "action", "project.delete": "action", // KAI-340
   "attention.set": "action", "notification.claim": "action", "notification.report": "action",
   "task.update": "patch", "agent.update": "patch", "agent.activity": "patch", "agent.report": "create",
   "session.create": "create", "session.terminate": "action", "session.resume": "action", "session.suspend_for_restart": "action", "session.resume_paused": "action", "session.pause": "action",
@@ -72,6 +73,8 @@ const WRITES = {
   "peer.configure": "patch", "peer.join_request": "create", "peer.join_approve": "action", "peer.join_deny": "action", "peer.revoke": "action",
   // KAI-156 lane D (services/kairosd/src/files-api/service.ts): reveals or opens the outputs/ file its task and path name; stores only the receipt.
   "file.outputs.open": "action",
+  // KAI-338 (services/kairosd/src/files-api/service.ts): reveals or opens a file on this Mac; stores only the receipt.
+  "file.open": "action",
   // KAI-193 L1 (services/kairosd/src/sync/engine.ts): push merges a peer's logged changes by field
   // clock (fields come from the change log, not the request); add and remove change only this
   // host's subscription and clones.

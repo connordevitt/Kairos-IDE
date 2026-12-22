@@ -15,7 +15,7 @@ fn start(args: &[&str]) -> Run {
     let argv: Vec<String> = args.iter().map(ToString::to_string).collect();
     let exe = resolve_executable(&argv[0], &cwd, win_command::env_get(&env, "PATH"), None).expect("resolve");
     let (tx, rx) = channel();
-    let spec = SpawnSpec { sid: 1, exe: &exe, argv: &argv, cwd: &cwd, env: &env, dims: Dims { cols: 80, rows: 24 }, history: false };
+    let spec = SpawnSpec { sid: Sid(1), exe: &exe, argv: &argv, cwd: &cwd, env: &env, dims: Dims { cols: 80, rows: 24 }, history: false };
     let pty = PtyProc::spawn(spec, &tx).expect("spawn");
     Run { pty, rx, tx, output: Vec::new() }
 }
@@ -66,7 +66,7 @@ fn terminate_ends_the_whole_tree() {
     let before = run.pty.session.members().expect("members");
     assert!(before.len() >= 2, "the tree is in the job: {before:?}");
     let tx = run.tx.clone();
-    run.pty.watch_terminate(1, Duration::from_millis(300), &tx);
+    run.pty.watch_terminate(Sid(1), Duration::from_millis(300), &tx);
     let (_, _, survivors, _) = run.finish();
     assert!(survivors.is_empty(), "{survivors:?}");
 }

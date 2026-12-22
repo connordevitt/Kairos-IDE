@@ -37,7 +37,7 @@ export const INITIAL_USAGE_LIMITS: UsageLimitsState = { providers: [], unsupport
 export const USAGE_LIMITS_MIN_GAP_MS = 60_000;
 export const FAILED_READ_NOTE = "kairosd did not answer the last read; these numbers are from an earlier one";
 
-export const PROVIDER_LABELS: Record<string, string> = { claude: "Claude", codex: "Codex", kimi: "Kimi", copilot: "Copilot", gemini: "Gemini", antigravity: "Antigravity" };
+export const PROVIDER_LABELS: Record<string, string> = { claude: "Claude", codex: "Codex", kimi: "Kimi", copilot: "Copilot", gemini: "Gemini", antigravity: "Antigravity", openrouter: "OpenRouter", grok: "Grok", opencode: "OpenCode", cursor: "Cursor" };
 /** Which models a provider's limits cover, where it meters model groups apart. */
 export const LIMIT_SCOPE: Record<string, string> = { antigravity: "Gemini models" };
 export const WINDOW_LABELS: Record<LimitWindowKind, string> = { five_hour: "5h", daily: "Day", weekly: "Wk", monthly: "Mo" };
@@ -328,4 +328,4 @@ export function usageLimitsFeedFor(bridge: CallingBridge): UsageLimitsFeed {
  */
 export type MeterMode = "bars" | "short" | "percent" | "compact" | "mini";
 export const METER_MODES: readonly MeterMode[] = ["bars", "short", "percent", "compact", "mini"];
-export const PROVIDER_SHORT: Record<string, string> = { claude: "Cl", codex: "Cx", kimi: "Ki", copilot: "Cp", gemini: "Ge", antigravity: "Ag" };
+export const PROVIDER_SHORT: Record<string, string> = { claude: "Cl", codex: "Cx", kimi: "Ki", copilot: "Cp", gemini: "Ge", antigravity: "Ag", openrouter: "Or", grok: "Gk", opencode: "Oc", cursor: "Cu" };

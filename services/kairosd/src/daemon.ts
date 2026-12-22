@@ -5,9 +5,10 @@
 // Spike daemon code may be discarded at outline 1.1 (KAI-010 R8). Outline 1.1
 // (KAI-033) replaced the client endpoint with the KSP v1 server in ./ksp/.
 import { join } from "node:path";
-import { hostname } from "node:os";
+import { spawn } from "node:child_process";
+import { homedir, hostname } from "node:os";
 import { createHash, randomUUID } from "node:crypto";
-import { accessSync, constants as fsConstants, existsSync, lstatSync, mkdirSync, statSync, unlinkSync, chmodSync } from "node:fs";
+import { accessSync, closeSync, constants as fsConstants, existsSync, lstatSync, mkdirSync, openSync, statSync, unlinkSync, chmodSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { KSP_LIMITS, PROTOCOL as KSP_PROTOCOL, SENT_LIMITS, inputHash as requestHash, kspError, kspRegistry, type BinaryFrame, type KspErr } from "@kairos/ksp/ksp";
@@ -22,7 +23,7 @@ import { HandlerRegistry, KspFailure, failWith, type RequestContext, type Runtim
 import { NO_RUNTIME_TOKENS, decodeCursor, encodeCursor, registerIdentity, storageIdentitySource, type IdentitySource, type RuntimeTokenSource } from "./ksp/identity.js";
 import { HookObservationSink, registerObservations } from "./ksp/observations.js";
 import { HeuristicSampler, TranscriptDriver } from "./ksp/status-drivers.js";
-import { launchPromptText, antigravityAdapter, claudeAdapter, codexAdapter, copilotAdapter, geminiAdapter, kimiAdapter, type ManifestEntry } from "@kairos/providers";
+import { launchPromptText, antigravityAdapter, openrouterAdapter, openrouterInputIsReady, grokAdapter, grokInputIsReady, opencodeAdapter, opencodeInputIsReady, claudeAdapter, codexAdapter, copilotAdapter, geminiAdapter, kimiAdapter, type ManifestEntry } from "@kairos/providers";
 import { hooksOff, type HooksFacts, type HooksOff } from "./launch/hooks-off.js";
 import { StatusAnalyticsBridge } from "./ksp/status-analytics-bridge.js";
 import { ApprovalService, registerApprovals, type LiveAgent } from "./approvals/service.js";
@@ -59,6 +60,8 @@ import type { CanvasService } from "./canvas/service.js";
 // KAI-110 lane 3: the project wizard's methods (project.discover, github_check, setup, choose_path).
 import { registerProjectSetup } from "./project-setup/register.js";
 import type { ProjectSetupKsp } from "./project-setup/ksp.js";
+// KAI-340: project archive, restore, and deletion (project.lifecycle.*, project.archive*, project.restore, project.delete).
+import { registerProjectLifecycle, PROJECT_LIFECYCLE_HANDLER_MODULE, type ProjectLifecycleService } from "./project-lifecycle/index.js";
 import { FILES_HANDLER_MODULE } from "./files-api/store.js";
 import type { FilesService } from "./files-api/service.js";
 // KAI-110 lane 1: the development process (development.get, development.mutate).
@@ -555,6 +558,10 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
   // KAI-110 lane 3: the project wizard, built at step 4 with storage.
   let resolveProjectSetup!: (service: ProjectSetupKsp) => void;
   const projectSetupReady = new Promise<ProjectSetupKsp>((resolve) => (resolveProjectSetup = resolve));
+  // KAI-340: project archive, restore, and deletion, built at step 4 with storage.
+  let resolveProjectLifecycle!: (service: ProjectLifecycleService) => void;
+  let projectLifecycleRef: ProjectLifecycleService | null = null;
+  const projectLifecycleReady = new Promise<ProjectLifecycleService>((resolve) => (resolveProjectLifecycle = resolve));
   // KAI-110 lane 1: the Development group and its store, built at step 4 with storage.
   let resolveDevelopment!: (service: DevelopmentService) => void;
   const developmentReady = new Promise<DevelopmentService>((resolve) => (resolveDevelopment = resolve));
@@ -643,7 +650,66 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
   const projectsReady = new Promise<ProjectResolver>((resolve) => (resolveProjects = resolve));
   // KAI-193 L5 (M21 section 8): other Macs' mirrored agents, sessions, and attention, and forwarding to their owners.
   // KAI-193 L5: L2's live links once PeerService starts (sync on); a test daemon may pass its own.
-  const peerAgents = new PeerAgents({ storage: () => storage, links: () => options.peerLinks?.() ?? peerService?.links ?? NO_PEER_LINKS, trace: (event, detail) => trace(event, detail) });
+  let nodeLinksRef: NodeLinks | null = null;
+  let installMonitorRef: InstallMonitor | null = null;
+  const nodeUpdates = new Map<string, { log: string; running: boolean }>();
+  const peerAgents = new PeerAgents({
+    storage: () => storage,
+    links: () => options.peerLinks?.() ?? peerService?.links ?? NO_PEER_LINKS,
+    headlessUpdate: {
+      status: async (hostId, remote) => {
+        const node = nodeLinksRef?.nodeForHost(hostId) ?? null;
+        if (node === null) return null;
+        const remoteObj = remote !== null && typeof remote === "object" ? remote as Record<string, unknown> : null;
+        if (remoteObj?.["available"] === true) return null;
+        const local = installMonitorRef ? await installMonitorRef.status(60_000).catch(() => null) : null;
+        const sync = syncEngine ? await syncEngine.status().catch(() => null) : null;
+        const peers = Array.isArray(sync?.["peers"]) ? sync["peers"] as { host_id?: string; needs_update?: string | null; schema_version?: number | null; app_version?: string | null }[] : [];
+        const peer = peers.find((p) => p.host_id === hostId);
+        const host = (sync?.["host"] ?? {}) as { schema_version?: number | null; app_version?: string | null };
+        const owed = peer?.needs_update === hostId || (typeof peer?.app_version === "string" && typeof host.app_version === "string" && peer.app_version !== host.app_version);
+        const job = nodeUpdates.get(node);
+        return {
+          available: true,
+          note: `Headless SSH node (${node}) updated from this device.`,
+          repository: local?.repository ?? null,
+          target: local?.target ?? null,
+          last_drain: null,
+          drain_owed: owed && local?.target != null,
+          commits: owed ? (local?.commits ?? []) : [],
+          job: { running: job?.running === true, log: job?.log ?? null, waiting: false, ahead: [], expected_start: null, expected_end: null },
+          checked_at: new Date().toISOString(),
+        };
+      },
+      drain: async (hostId, expected) => {
+        const node = nodeLinksRef?.nodeForHost(hostId) ?? null;
+        if (node === null) return null;
+        if (!/^[0-9a-f]{40}$/.test(expected)) return failWith(kspError("E_INVALID_ARGUMENT", "expected must be a 40-character commit SHA"));
+        const active = nodeUpdates.get(node);
+        if (active?.running) return { started: false, reason: "running", message: `An update for ${node} is already running.`, log: active.log };
+        const local = installMonitorRef ? await installMonitorRef.status(60_000).catch(() => null) : null;
+        if (!local?.repository) return { started: false, reason: "unavailable", message: "The canonical checkout is unknown.", log: null };
+        const script = join(local.repository, "scripts", "update-node.mjs");
+        if (!existsSync(script)) return { started: false, reason: "unavailable", message: `${script} is missing.`, log: null };
+        const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+        const dir = join(homedir(), "Library", "Caches", "kairos", `node-update-${node}-${stamp}`);
+        mkdirSync(dir, { recursive: true });
+        const log = join(dir, "update.log");
+        const fd = openSync(log, "a");
+        nodeUpdates.set(node, { log, running: true });
+        try {
+          const child = spawn(process.execPath, [script, "--node", node, "--repo", local.repository, "--commit", expected], { detached: true, stdio: ["ignore", fd, fd] });
+          child.once("exit", () => { nodeUpdates.set(node, { log, running: false }); });
+          child.once("error", () => { nodeUpdates.set(node, { log, running: false }); });
+          child.unref();
+        } finally {
+          closeSync(fd);
+        }
+        return { started: true, reason: null, message: `Updating headless node ${node} over SSH to ${expected.slice(0, 8)}.`, log };
+      },
+    },
+    trace: (event, detail) => trace(event, detail),
+  });
   const remoteScope = new RemoteProjectScope({ projectsOf: async (refs) => peerAwareResolver(await projectsReady, peerAgents).projectsOf(refs) });
   const handlers = new HandlerRegistry();
   const ksp = new KspServer({
@@ -2105,7 +2171,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     return readinessCheck(readinessFor(provider, mode), mode, key.runtime_epoch, {
       session: async () => {
         const row = storage === null ? null : await storage.query<{ epoch: number; state: string; agent_id: string } | null>("session.get", { session_id: key.session_id });
-        if (row === null || (provider !== "copilot" && provider !== "gemini" && provider !== "antigravity")) return row;
+        if (row === null || (provider !== "copilot" && provider !== "gemini" && provider !== "antigravity" && provider !== "openrouter" && provider !== "grok" && provider !== "opencode")) return row;
         const snapshot = await (await observationsReady).snapshot(row.agent_id);
         if (snapshot.status_runtime?.session_id !== key.session_id || snapshot.status_runtime.runtime_epoch !== key.runtime_epoch || snapshot.status === null) return null;
         return { ...row, state: snapshot.status.state, wait_reason: snapshot.status.wait_reason, status_source: snapshot.status.source, stale: snapshot.status.stale };
@@ -2114,6 +2180,9 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       copilotInputBox: () => currentInput(copilotInputIsReady),
       geminiInputBox: () => currentInput(geminiInputIsReady),
       antigravityInputBox: () => currentInput(antigravityInputIsReady),
+      openrouterInputBox: () => currentInput(openrouterInputIsReady),
+      grokInputBox: () => currentInput(grokInputIsReady),
+      opencodeInputBox: () => currentInput(opencodeInputIsReady),
     });
   }
 
@@ -2228,6 +2297,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
   registerCanvas(handlers, () => canvasReady); // KAI-116
   registerVault(handlers, () => vaultReady); // KAI-298
   registerProjectSetup(handlers, () => projectSetupReady); // KAI-110 lane 3
+  registerProjectLifecycle(handlers, () => projectLifecycleReady); // KAI-340
   registerDevelopment(handlers, () => developmentReady); // KAI-110 lane 1
   registerDevelopmentFq(handlers, () => developmentFqReady); // KAI-110 lane 5
   registerDevelopmentTools(handlers, () => developmentToolsReady); // KAI-110 lane 2
@@ -2257,7 +2327,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     .map((r) => r.agent_id)).size, undefined, async () => (launch === null ? null : await launch.pipeline.slots()), nodes);
   registerUsageLimits(handlers, options.testUsageLimits); // KAI-173: the status bar's provider usage-limit meters
   registerModelCatalog(handlers, options.testModelCatalog); // KAI-242: each CLI's own model list, for the launch menus
-  registerInstall(handlers, options.testInstall ?? new InstallMonitor({ support: layout.support, builds: async () => (await builds?.list()) ?? [] })); // KAI-195: Settings › Updates
+  installMonitorRef = options.testInstall ?? new InstallMonitor({ support: layout.support, builds: async () => (await builds?.list()) ?? [] });
+  registerInstall(handlers, installMonitorRef); // KAI-195: Settings › Updates
   const launchDevices = registerLaunchDevices(handlers, options.testLaunchDevices); // KAI-190: New Task's Device box (Tailscale desktops)
   launchDevices.usePeers(peerAgents); // KAI-193 L5
   launchDevices.useNodes(nodes); // KAI-191
@@ -2414,7 +2485,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       trace("reports.unavailable", { message: String((error as Error)?.message ?? error).slice(0, 300) });
       return null;
     });
-    const storageHandlerModules = [...IDENTITY_HANDLER_MODULES, LAUNCH_HANDLER_MODULE, REMOTE_HANDLER_MODULE, REMOTE_STORE_MODULE, PEER_STORE_MODULE, CLEANUP_HANDLER_MODULE, EVENT_QUERY_MODULE, COMPLETION_QUERY_MODULE, PEER_AGENTS_QUERY_MODULE, ...CONTEXT_HANDLER_MODULES, FILES_HANDLER_MODULE, LIBRARY_HANDLER_MODULE, CANVAS_HANDLER_MODULE, DEVELOPMENT_HANDLER_MODULE, FQ_IMPORT_HANDLER_MODULE, SCHEDULE_HANDLER_MODULE, SYNC_FILES_HANDLER_MODULE, SYNC_HANDLER_MODULE, ...(analytics === null ? [] : [analytics.ANALYTICS_HANDLER_MODULE]), ...(reportsApi === null ? [] : [reportsApi.REPORTS_HANDLER_MODULE])];
+    const storageHandlerModules = [...IDENTITY_HANDLER_MODULES, LAUNCH_HANDLER_MODULE, REMOTE_HANDLER_MODULE, REMOTE_STORE_MODULE, PEER_STORE_MODULE, CLEANUP_HANDLER_MODULE, EVENT_QUERY_MODULE, COMPLETION_QUERY_MODULE, PEER_AGENTS_QUERY_MODULE, ...CONTEXT_HANDLER_MODULES, FILES_HANDLER_MODULE, LIBRARY_HANDLER_MODULE, CANVAS_HANDLER_MODULE, DEVELOPMENT_HANDLER_MODULE, FQ_IMPORT_HANDLER_MODULE, SCHEDULE_HANDLER_MODULE, SYNC_FILES_HANDLER_MODULE, SYNC_HANDLER_MODULE, PROJECT_LIFECYCLE_HANDLER_MODULE, ...(analytics === null ? [] : [analytics.ANALYTICS_HANDLER_MODULE]), ...(reportsApi === null ? [] : [reportsApi.REPORTS_HANDLER_MODULE])];
     const opening = openStorage({
       supportDir: layout.support,
       lock: { path: layout.lock, acquiredAt: lockAcquiredAt },
@@ -2488,7 +2559,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     stopObservationTimers = () => observationSink.stop();
     transcriptDriver = new TranscriptDriver({
       sink: observationSink,
-      adapters: { codex: codexAdapter, copilot: copilotAdapter, gemini: geminiAdapter, antigravity: antigravityAdapter, kimi: kimiAdapter, claude: claudeAdapter },
+      adapters: { codex: codexAdapter, copilot: copilotAdapter, gemini: geminiAdapter, antigravity: antigravityAdapter, openrouter: openrouterAdapter, grok: grokAdapter, opencode: opencodeAdapter, kimi: kimiAdapter, claude: claudeAdapter },
       facts: (key) => opened.query<{ runtime_epoch: number; provider: string; cwd: string; provider_home: string | null; started_at: number | null; entry: ManifestEntry | null; resumed_provider_session_id: string | null } | null>("launch.own_identity_source", { session_id: key.session_id })
         .then((row) => (row === null || row.runtime_epoch !== key.runtime_epoch ? null : row)),
       trace,
@@ -2599,6 +2670,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
           rescan: () => linkedPeer.rescan(),
         },
       });
+      nodeLinksRef = links;
       nodes.useLinks(links, keepLink);
       try {
         for (const node of linkedNodes(layout.support)) links.link(node, false);
@@ -2813,6 +2885,33 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       ...(options.testVault === undefined ? {} : options.testVault),
     });
     resolveVault(vaultRef);
+    // KAI-340: project archive, restore, and permanent deletion service + startup recovery.
+    const lifecycleApi = await import("./project-lifecycle/index.js");
+    projectLifecycleRef = new lifecycleApi.ProjectLifecycleService({
+      support: layout.support,
+      storage: {
+        query: (name, params) => opened.query(name, params),
+        apply: async (name, args) => {
+          const out = await opened.apply(name, args);
+          return { result: out.result };
+        },
+      },
+      terminateSession: async (agent) => {
+        if (launch === null) return;
+        await launch.terminator.terminate(
+          { command_id: uuidv7(Date.now()), session_id: agent.session_id, runtime_epoch: agent.runtime_epoch, grace_ms: 5000 },
+          "kairosd",
+        );
+      },
+      onChanged: () => {
+        eventHub?.notify();
+      },
+      trace: (event, detail) => trace(event, detail ?? {}),
+    });
+    resolveProjectLifecycle(projectLifecycleRef);
+    await projectLifecycleRef.recoverTransient().catch((error: unknown) => {
+      trace("project_lifecycle.recovery_failed", { error: (error as Error).message });
+    });
     // KAI-110 lane 1: the concept recorder and the development service, over the store built above.
     const { readBooleanSetting, STORE_PROMPTS_SETTING } = await import("./context/placement.js");
     conceptRecorder = developmentApi.createConceptRecorder({
@@ -2933,7 +3032,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
             ...(request.stop_at_draft === true ? { stopAtDraft: true } : {}),
           });
           // KAI-240: Copilot, Gemini and Antigravity are ready only at an empty prompt, so a draft there reads as not ready.
-          if (result.outcome === "not_sent" && result.reason === NOT_READY_REASON && ["copilot", "gemini", "antigravity"].includes(request.provider) && typedInput.pending(keyId(key))) {
+          if (result.outcome === "not_sent" && result.reason === NOT_READY_REASON && ["copilot", "gemini", "antigravity", "openrouter", "grok", "opencode"].includes(request.provider) && typedInput.pending(keyId(key))) {
             const row = await opened.query<{ epoch: number; state: string } | null>("session.get", { session_id: key.session_id }).catch(() => null);
             if (row?.epoch === key.runtime_epoch && row.state === "waiting_input") return { outcome: "not_sent", reason: DRAFT_REASON };
           }
@@ -3173,12 +3272,14 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
         storage: opened,
         appVersion: options.version,
         installer,
+        activeHostIds: () => peerService?.currentHostIds() ?? null,
         ...(options.testAddAnswerMs === undefined ? {} : { addAnswerMs: options.testAddAnswerMs }),
         keyStore: ownKeychain ?? systemKeyStore(),
         trace: (event, detail) => trace(event, detail ?? {}),
         originUrlOf: syncApi.gitOriginUrl(options.gitPath ?? locateGit()),
         taskClosed: (taskId) => void cleanupRuntime.cleanupTask(taskId, "kairosd", uuidv7, UUID_V7).catch((error: unknown) => trace("sync.cleanup_failed", { task_id: taskId, message: String((error as Error)?.message ?? error).slice(0, 300) })),
         taskReopened: (taskId) => void cleanupRuntime.restoreTask(taskId).catch((error: unknown) => trace("sync.cleanup_failed", { task_id: taskId, message: String((error as Error)?.message ?? error).slice(0, 300) })),
+        projectLifecycleChanged: (projectId, nextState) => void projectLifecycleRef?.handlePeerStateChange(projectId, nextState).catch((error: unknown) => trace("sync.project_lifecycle_failed", { project_id: projectId, state: nextState, message: String((error as Error)?.message ?? error).slice(0, 300) })),
       });
       await syncEngine.start();
     } catch (error) {

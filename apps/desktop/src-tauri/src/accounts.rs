@@ -49,6 +49,10 @@ pub enum Provider {
     Copilot,
     Gemini,
     Antigravity,
+    OpenRouter,
+    Grok,
+    OpenCode,
+    Cursor,
     /// KAI-240: not an agent. The GitHub CLI, for repositories, pull requests and failure reports.
     Github,
 }
@@ -62,6 +66,10 @@ impl Provider {
             "copilot" => Some(Self::Copilot),
             "gemini" => Some(Self::Gemini),
             "antigravity" => Some(Self::Antigravity),
+            "openrouter" => Some(Self::OpenRouter),
+            "grok" => Some(Self::Grok),
+            "opencode" => Some(Self::OpenCode),
+            "cursor" => Some(Self::Cursor),
             "github" => Some(Self::Github),
             _ => None,
         }
@@ -75,6 +83,10 @@ impl Provider {
             Self::Copilot => "copilot",
             Self::Gemini => "gemini",
             Self::Antigravity => "antigravity",
+            Self::OpenRouter => "openrouter",
+            Self::Grok => "grok",
+            Self::OpenCode => "opencode",
+            Self::Cursor => "cursor",
             Self::Github => "github",
         }
     }
@@ -86,6 +98,10 @@ impl Provider {
             Self::Copilot => "copilot",
             Self::Gemini => "gemini",
             Self::Antigravity => "agy",
+            Self::OpenRouter => "ori",
+            Self::Grok => "grok",
+            Self::OpenCode => "opencode",
+            Self::Cursor => "cursor-agent",
             Self::Github => "gh",
         }
     }
@@ -97,6 +113,10 @@ impl Provider {
             Self::Copilot => "GitHub Copilot",
             Self::Gemini => "Gemini CLI",
             Self::Antigravity => "Antigravity",
+            Self::OpenRouter => "OpenRouter (Ori)",
+            Self::Grok => "Grok",
+            Self::OpenCode => "OpenCode",
+            Self::Cursor => "Cursor Agent CLI",
             Self::Github => "GitHub",
         }
     }
@@ -107,7 +127,7 @@ impl Provider {
             Self::Claude => "auth status",
             Self::Codex => "login status",
             Self::Kimi => "provider list",
-            Self::Copilot | Self::Gemini => "--version",
+            Self::Copilot | Self::Gemini | Self::OpenRouter | Self::Grok | Self::OpenCode | Self::Cursor => "--version",
             Self::Antigravity => "login --status",
             Self::Github => "api user --hostname github.com --silent",
         }
@@ -115,7 +135,8 @@ impl Provider {
     pub fn login_args(self) -> &'static str {
         match self {
             Self::Claude => "auth login",
-            Self::Codex | Self::Kimi | Self::Copilot | Self::Antigravity => "login",
+            Self::Codex | Self::Kimi | Self::Copilot | Self::Antigravity | Self::OpenRouter | Self::Grok | Self::Cursor => "login",
+            Self::OpenCode => "auth login",
             // Gemini CLI 0.73.0 has no login command: its first interactive run asks how to sign in.
             Self::Gemini => "",
             Self::Github => "auth login --hostname github.com --git-protocol https --web",

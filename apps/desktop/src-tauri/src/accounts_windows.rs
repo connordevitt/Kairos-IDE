@@ -87,7 +87,7 @@ pub fn status(provider: Provider, timeout: Duration) -> std::io::Result<StatusRe
         Provider::Antigravity if result.exit_code == Some(0) => marker("antigravity", if antigravity_ready() { "login" } else { "setup" }),
         Provider::Antigravity if format!("{}{}", result.stdout, result.stderr).contains("not signed in") => marker("antigravity", "none"),
         // A version says nothing about the account; its text is not needed.
-        Provider::Copilot | Provider::Gemini => StatusResult { stdout: String::new(), stderr: String::new(), ..result },
+        Provider::Copilot | Provider::Gemini | Provider::OpenRouter | Provider::Grok | Provider::OpenCode | Provider::Cursor => StatusResult { stdout: String::new(), stderr: String::new(), ..result },
         _ => result,
     })
 }

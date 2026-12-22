@@ -45,7 +45,7 @@ export class PeerStore {
   }
 
   configure(raw: Record<string, unknown>, role: string, effect: (body: Record<string, unknown>) => Promise<Record<string, unknown>>): Promise<{ result: PeerSettingsRow; receipt: Receipt }> {
-    return this.#receipted("peer.configure", "peer.configure", raw, ["enabled", "keep_all_evidence"], role, effect);
+    return this.#receipted("peer.configure", "peer.configure", raw, ["enabled", "keep_all_evidence", "auto_update_peers"], role, effect);
   }
 
   joinRequest(raw: Record<string, unknown>, role: string, effect: (body: Record<string, unknown>) => Promise<Record<string, unknown>>): Promise<{ result: { join: PeerJoinRow }; receipt: Receipt }> {

@@ -8,6 +8,7 @@
 // adds SHELL to the child environment, which M2 section 7.3 rule 1 forbids. The
 // keeper leads the session and runs the command in its own foreground group,
 // so the host decides when the terminal closes (see settle_and_drain).
+use crate::ids::Sid;
 use crate::msg::{Msg, Tx};
 use crate::procs;
 use crate::pty_shared::*;
@@ -270,7 +271,7 @@ impl PtyProc {
     }
 
     /// Step 1 of M2 section 7.6 (the caller signals), then a watcher runs steps 2 to 4.
-    pub fn watch_terminate(&self, sid: u64, grace: Duration, tx: &Tx) {
+    pub fn watch_terminate(&self, sid: Sid, grace: Duration, tx: &Tx) {
         let asked = Instant::now();
         if let Ok(mut term) = self.shared.term.lock() {
             *term = Some((asked, grace));
@@ -359,7 +360,7 @@ fn spawn_thread<F: FnOnce() + Send + 'static>(name: &str, f: F) -> Result<(), St
     std::thread::Builder::new().name(name.into()).spawn(f).map(|_| ()).map_err(|e| errno_name(&e))
 }
 
-fn read_loop(sid: u64, master: Arc<MasterHold>, shared: Arc<PtyShared>, tx: Tx) {
+fn read_loop(sid: Sid, master: Arc<MasterHold>, shared: Arc<PtyShared>, tx: Tx) {
     let mut buf = vec![0u8; READ_CHUNK];
     loop {
         {
@@ -519,7 +520,7 @@ fn walk(pid: i32, tty: Option<u64>, keeper: i32) -> Option<Vec<i32>> {
     procs::process_table().map(|table| procs::session_tree(&table, pid, tty, &[std::process::id() as i32, keeper]))
 }
 
-fn tree(pid: i32, tty: Option<u64>, keeper: i32, sid: u64, tx: &Tx) -> Vec<i32> {
+fn tree(pid: i32, tty: Option<u64>, keeper: i32, sid: Sid, tx: &Tx) -> Vec<i32> {
     walk(pid, tty, keeper).unwrap_or_else(|| {
         let _ = tx.send(Msg::TreeWalkFailed(sid));
         Vec::new()

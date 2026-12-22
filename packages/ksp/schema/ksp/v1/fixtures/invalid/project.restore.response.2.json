@@ -1,0 +1,22 @@
+{
+  "type": "project.restore",
+  "direction": "response",
+  "body": {
+    "project_id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f7081b1",
+    "name": "Alpha",
+    "task_prefix": 123,
+    "restored": {},
+    "receipt": {
+      "command_id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f7081b0",
+      "type": "project.restore",
+      "input_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "committed_at": "2026-12-21T00:00:00.000Z",
+      "replayed": false
+    }
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/task_prefix",
+    "keyword": "type"
+  }
+}

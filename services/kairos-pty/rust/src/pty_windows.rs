@@ -9,6 +9,7 @@
 // - Closing the console is the hangup: Windows sends every attached program
 //   CTRL_CLOSE_EVENT, which Node reports as SIGHUP. It also is the only way the
 //   output reaches EOF, so every exit closes it.
+use crate::ids::Sid;
 use crate::msg::{Msg, Tx};
 use crate::pty_shared::*;
 use crate::queue::OutQueue;
@@ -171,7 +172,7 @@ impl PtyProc {
     }
 
     /// Step 1 of M2 section 7.6 is the hangup; a watcher runs steps 2 to 4.
-    pub fn watch_terminate(&self, sid: u64, grace: Duration, tx: &Tx) {
+    pub fn watch_terminate(&self, sid: Sid, grace: Duration, tx: &Tx) {
         let asked = Instant::now();
         if let Ok(mut term) = self.shared.term.lock() {
             *term = Some((asked, grace));
@@ -215,7 +216,7 @@ fn spawn_thread<F: FnOnce() + Send + 'static>(name: &str, f: F) -> Result<(), St
 }
 
 /// The exit order of M2 section 7.6, from the command's exit to ExitReady.
-fn wait_loop(sid: u64, mut child: Box<dyn Child + Send + Sync>, session: &Session, shared: &PtyShared, tx: &Tx) {
+fn wait_loop(sid: Sid, mut child: Box<dyn Child + Send + Sync>, session: &Session, shared: &PtyShared, tx: &Tx) {
     let (code, signal) = child.wait().map_or((None, None), |status| decode_exit(status.exit_code()));
     shared.exiting.store(true, Ordering::Release);
     let timer = DrainTimer::start(shared);
@@ -253,7 +254,7 @@ fn settle(session: &Session) {
 
 /// Reads to EOF, always: closing a console waits for its output to be read, so a
 /// stopped session's reader throws the rest away but does not leave.
-fn read_loop(sid: u64, mut reader: Box<dyn Read + Send>, shared: Arc<PtyShared>, tx: Tx, answers: OutQueue, answer: Vec<u8>) {
+fn read_loop(sid: Sid, mut reader: Box<dyn Read + Send>, shared: Arc<PtyShared>, tx: Tx, answers: OutQueue, answer: Vec<u8>) {
     let mut buf = vec![0u8; READ_CHUNK];
     let mut query = CursorQuery::default();
     let send = |data: Vec<u8>| {

@@ -119,7 +119,7 @@ export function Workbench(props: { controller: WorkbenchController }) {
   );
 }
 
-export function ModeSwitcher(props: { mode: WorkMode; onMode: (mode: WorkMode) => void; onReset: () => void; onProcess?: () => void; processDisabled?: boolean; processTitle?: string; badges?: Partial<Record<WorkMode, number>> }) {
+export function ModeSwitcher(props: { mode: WorkMode; onMode: (mode: WorkMode) => void; onReset: () => void; onProcess?: () => void; processActive?: boolean; processDisabled?: boolean; processTitle?: string; badges?: Partial<Record<WorkMode, number>> }) {
   const waiting = WORK_MODES.reduce((n, mode) => n + (props.badges?.[mode] ?? 0), 0);
   return (
     <span className="wb-mode-switcher">
@@ -143,9 +143,9 @@ export function ModeSwitcher(props: { mode: WorkMode; onMode: (mode: WorkMode) =
             return { label: MODE_LABELS[mode], checked: props.mode === mode, ...(badge > 0 ? { hint: `${badge} waiting` } : {}), onSelect: () => props.onMode(mode) };
           })} />
       </span>
-      {/* KAI-110 (the maintainer, 2026-12-02): the Process view is not a rail tab; this button opens the full-screen panel (⇧⌘D). */}
+      {/* KAI-110 / KAI-325: the Process button toggles the unified Process view (Tree, Board, Grid, Schedule, Devices, Dev plan). */}
       {props.onProcess !== undefined ? (
-        <button type="button" className="chrome" data-fit-hide="process" title={props.processTitle ?? "Open the full-screen Process view (⇧⌘D). Experimental"} disabled={props.processDisabled === true} onClick={props.onProcess}>Process<span className="wb-experimental">Experimental</span></button>
+        <button type="button" className="chrome" data-fit-hide="process" aria-pressed={props.processActive === true} title={props.processTitle ?? "Open the Process view: Tree, Board, Grid, Schedule, Devices, Dev plan (⇧⌘D)"} disabled={props.processDisabled === true} onClick={props.onProcess}>Process<span className="wb-experimental">Experimental</span></button>
       ) : null}
       <button type="button" className="chrome" data-fit-hide="reset" title="Restore this mode's default layout" onClick={props.onReset}>Reset layout</button>
     </span>

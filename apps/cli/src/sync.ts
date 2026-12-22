@@ -32,6 +32,8 @@ type Peer = {
   clock_skew_ms: number | null;
   clock_warning: boolean;
   needs_update: string | null;
+  protocol_mismatch?: boolean;
+  schema_skew?: boolean;
   last_error: string | null;
 };
 
@@ -59,7 +61,12 @@ function statusLines(b: Record<string, unknown>): string[] {
   ];
   if (peers.length === 0) return [...lines, "peers       none yet"];
   for (const p of peers) {
-    const state = p.needs_update !== null ? `needs update (${p.needs_update === p.host_id ? p.label : `this ${THIS_HOST}`})` : p.behind_by + p.missing_here === 0 ? "up to date" : `behind by ${p.behind_by}, missing here ${p.missing_here}`;
+    const who = p.needs_update === p.host_id ? p.label : `this ${THIS_HOST}`;
+    const state = p.needs_update !== null
+      ? p.protocol_mismatch === false && p.schema_skew === true
+        ? `update available (${who}; still syncing)`
+        : `needs update (${who})`
+      : p.behind_by + p.missing_here === 0 ? "up to date" : `behind by ${p.behind_by}, missing here ${p.missing_here}`;
     lines.push(
       `peer        ${p.label} (${p.host_id}) ${p.online ? "online" : "offline"}`,
       `            ${state}; last sync ${ago(p.last_sync_at)}; app ${p.app_version ?? "?"}, schema ${p.schema_version ?? "?"}`,

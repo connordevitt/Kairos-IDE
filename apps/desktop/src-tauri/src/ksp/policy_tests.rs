@@ -283,6 +283,19 @@ fn kai156_outputs_entries_pass_on_control_and_stay_off_terminal() {
     }
 }
 
+// KAI-338: file.resolve and file.open are control requests, never terminal or events, and never on the compact queue.
+#[test]
+fn kai338_file_link_entries_pass_on_control_and_stay_off_terminal() {
+    assert_eq!(KAI338_CONTROL_REQUESTS, &["file.resolve", "file.open"]);
+    for ty in KAI338_CONTROL_REQUESTS {
+        assert!(CONTROL_REQUESTS.contains(ty), "{ty} is in CONTROL_REQUESTS");
+        assert!(!QUEUE_CONTROL_REQUESTS.contains(ty), "{ty} stays off the compact queue");
+        assert!(control().check_batch(&req(ty, json!({}))).is_ok(), "{ty} on control");
+        assert!(Policy::new(ConnKind::Terminal).check_batch(&req(ty, json!({}))).is_err(), "{ty} on terminal");
+        assert!(control().check_batch(&evt(ty, json!({}))).is_err(), "{ty} as an event");
+    }
+}
+
 // KAI-122 lane H: the viewers' byte read is a control request, never terminal or an event.
 #[test]
 fn kai122_read_bytes_entry_passes_on_control_and_stays_off_terminal() {

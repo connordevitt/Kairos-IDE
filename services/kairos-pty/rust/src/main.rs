@@ -5,6 +5,7 @@ mod config;
 mod fdlimit;
 mod frame;
 mod host;
+mod ids;
 mod keeper;
 mod limits;
 #[cfg(windows)]

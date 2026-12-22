@@ -144,7 +144,7 @@ fn a_terminate_walk_keeps_the_terminal_device_allocated() {
         input: OutQueue::start("t-input", io::sink(), || {}, || {}),
     };
     let (tx, _rx) = std::sync::mpsc::channel();
-    pty.watch_terminate(1, Duration::ZERO, &tx);
+    pty.watch_terminate(Sid(1), Duration::ZERO, &tx);
     let reached = {
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut state = gate.state.lock().unwrap();

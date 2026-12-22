@@ -77,8 +77,8 @@ export class GatewayClient {
     return parsed as Record<string, unknown>;
   }
 
-  async pair(code: string, publicKeyJwk: Record<string, unknown>, label: string): Promise<{ device_id: string; access: Access; project_scope: ProjectScope }> {
-    const body = await this.post("/api/pair", { code, public_key_jwk: publicKeyJwk, label });
+  async pair(code: string, publicKeyJwk: Record<string, unknown>, label: string, platform?: string | null): Promise<{ device_id: string; access: Access; project_scope: ProjectScope }> {
+    const body = await this.post("/api/pair", { code, public_key_jwk: publicKeyJwk, label, ...(platform ? { platform } : {}) });
     if (typeof body["device_id"] !== "string") throw new GatewayError("E_GATEWAY", "pairing answered without a device_id", 200);
     return body as { device_id: string; access: Access; project_scope: ProjectScope };
   }

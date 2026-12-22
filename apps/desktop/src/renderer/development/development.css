@@ -135,6 +135,7 @@
 
 /* ---------------------------------------------------------------- full-screen view */
 .dev-full { height: 100%; overflow: auto; padding: 18px 22px 28px; display: flex; flex-direction: column; gap: 16px; background: var(--fq-bg); color: var(--fq-text); }
+.dev-full.embedded { flex: 1; min-height: 0; padding: 12px 16px 20px; gap: 12px; }
 .dev-full-head { display: flex; align-items: baseline; gap: 10px; }
 .dev-full-head h2 { margin: 0; font-size: 20px; }
 .dev-full-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }

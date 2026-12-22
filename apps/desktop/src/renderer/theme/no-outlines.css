@@ -12,6 +12,11 @@
   --fq-focus-ring: 0 0 0 1px color-mix(in srgb, var(--fq-accent) 50%, transparent);
 }
 
+:root:not([data-outlines="on"]) :is(.tm-tree, .dev-map) {
+  --fq-border: rgba(255, 255, 255, 0.12);
+  --fq-border-strong: rgba(255, 255, 255, 0.22);
+}
+
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]):not([data-outlines="on"]) {
     --fq-border: transparent;
@@ -20,6 +25,10 @@
     --fq-accent-outline: color-mix(in srgb, var(--fq-accent) 42%, transparent);
     --fq-accent-outline-soft: color-mix(in srgb, var(--fq-accent) 28%, transparent);
     --fq-focus-ring: 0 0 0 1px color-mix(in srgb, var(--fq-accent) 44%, transparent);
+  }
+  :root:not([data-theme="dark"]):not([data-outlines="on"]) :is(.tm-tree, .dev-map) {
+    --fq-border: rgba(0, 0, 0, 0.12);
+    --fq-border-strong: rgba(0, 0, 0, 0.22);
   }
 }
 
@@ -30,6 +39,10 @@
   --fq-accent-outline: color-mix(in srgb, var(--fq-accent) 42%, transparent);
   --fq-accent-outline-soft: color-mix(in srgb, var(--fq-accent) 28%, transparent);
   --fq-focus-ring: 0 0 0 1px color-mix(in srgb, var(--fq-accent) 44%, transparent);
+}
+:root[data-theme="light"]:not([data-outlines="on"]) :is(.tm-tree, .dev-map) {
+  --fq-border: rgba(0, 0, 0, 0.12);
+  --fq-border-strong: rgba(0, 0, 0, 0.22);
 }
 
 /* Dockview panel separators, tab dividers, and floating borders. */
@@ -58,7 +71,9 @@
   .m-marker,
   .m-check-mark,
   .tour-account-mark,
-  .tm-agents-dot
+  .tm-agents-dot,
+  .tm-node,
+  .tm-tree-controls
 ) {
   border-color: transparent !important;
   outline: none !important;
@@ -74,7 +89,6 @@
   .wb-segmented button[aria-pressed="true"],
   .wb-segmented button[aria-checked="true"],
   .vault-secret-warn,
-  .tm-node.match,
   .qchat-msg.failed,
   .pw-required.missing > input,
   .pw-required.missing > textarea,

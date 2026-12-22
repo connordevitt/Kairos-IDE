@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { approvalKeys, parseApprovalDialog } from "@kairos/domain/approval-dialog";
+import { approvalKeys, choiceKeys, parseApprovalDialog, parseChoiceDialog } from "@kairos/domain/approval-dialog";
 
 const screens = JSON.parse(readFileSync(new URL("./fixtures/approval-screens.json", import.meta.url), "utf8"));
 const DOWN = "\u001b[B";
@@ -122,4 +122,53 @@ test("anything that is not an open permission dialog is null", () => {
     "an empty screen": ["codex", []],
   };
   for (const [name, [provider, rows]] of Object.entries(not)) assert.equal(parseApprovalDialog(provider, rows), null, name);
+});
+
+const CLAUDE_RESUME_DIALOG = [
+  "──────────────────────────────────────────",
+  "This session is 3d 1h old and 333.6k tokens.",
+  "",
+  "Resuming the full session uses a lot of your usage limits. Resuming from a summary uses less.",
+  "",
+  "❯ 1. Resume from summary (instant, recommended)",
+  "  2. Resume full session as-is",
+  "  3. Don't ask again",
+  "",
+  "enter to confirm · esc to cancel",
+];
+
+const CLAUDE_EXIT_DIALOG = [
+  "──────────────────────────────────────────",
+  "The following will stop when you exit:",
+  "shell · Wait for the dry run to deliver",
+  "❯ 1. Exit and stop tasks",
+  "  2. Move to background and exit",
+  "  3. Stay",
+  "",
+  "enter to confirm · esc to cancel",
+];
+
+test("parseChoiceDialog catches Claude resume and exit menus while keeping parseApprovalDialog strict", () => {
+  assert.equal(parseApprovalDialog("claude", CLAUDE_RESUME_DIALOG), null);
+  const resume = parseChoiceDialog("claude", CLAUDE_RESUME_DIALOG);
+  assert.ok(resume !== null);
+  assert.deepEqual(resume.options, ["Resume from summary (instant, recommended)", "Resume full session as-is", "Don't ask again"]);
+  assert.equal(resume.selected, 0);
+  assert.equal(resume.cancelable, true);
+  assert.match(resume.detail.join(" "), /3d 1h old.*Resuming from a summary/);
+  assert.deepEqual(choiceKeys("claude", resume, 0), ["\r"]);
+  assert.deepEqual(choiceKeys("claude", resume, 1), ["\u001b[B", "\r"]);
+  assert.deepEqual(choiceKeys("claude", resume, 2), ["\u001b[B", "\u001b[B", "\r"]);
+
+  const exit = parseChoiceDialog("claude", CLAUDE_EXIT_DIALOG);
+  assert.ok(exit !== null);
+  assert.equal(exit.options.length, 3);
+  assert.equal(exit.cancelable, true);
+
+  // Permission dialogs stay with parseApprovalDialog; prose, answered menus, and unknown providers return null.
+  assert.equal(parseChoiceDialog("claude", screens.claude_42), null);
+  assert.equal(parseChoiceDialog("claude", [...CLAUDE_RESUME_DIALOG, "", "❯ "]), null);
+  assert.equal(parseChoiceDialog("claude", ["⏺ Next steps:", "  1. Yes", "  2. No"]), null);
+  assert.equal(parseChoiceDialog("generic", CLAUDE_RESUME_DIALOG), null);
+  assert.equal(parseChoiceDialog("codex", []), null);
 });

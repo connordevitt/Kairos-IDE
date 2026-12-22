@@ -1,0 +1,17 @@
+{
+  "type": "project.archive.list",
+  "direction": "response",
+  "body": {
+    "archived": [
+      {
+        "project_id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f7081b1",
+        "name": "Alpha",
+        "archived_at": 1000,
+        "archive_path": null,
+        "archive_bytes": 0,
+        "archive_sha256": null,
+        "summary": null
+      }
+    ]
+  }
+}

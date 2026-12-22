@@ -284,7 +284,7 @@ test("rows show a check for signed in, an x for failed, and Sign in until signed
   assert.equal(shouldPoll({ codex: { kind: "signed-in" } }, new Set()), false);
   assert.equal(shouldPoll({ codex: { kind: "signed-in" } }, new Set(["claude"])), true, "polls while a window is open");
   const none = { kind: "not-installed" };
-  assert.equal(shouldPoll({ codex: none, claude: none, kimi: none, copilot: none, antigravity: none }, new Set()), false, "nothing to wait for without any CLI");
+  assert.equal(shouldPoll({ codex: none, claude: none, kimi: none, copilot: none, antigravity: none, openrouter: none, opencode: none }, new Set()), false, "nothing to wait for without any CLI");
   assert.equal(shouldPoll({ codex: none, claude: none }, new Set()), true, "kimi not yet known");
   const timedOut = { codex: { kind: "signed-in" }, claude: { kind: "failed", reason: "The status check timed out." } };
   assert.equal(shouldPoll(timedOut, new Set(), 0), true, "a failed row is retried on its own");
@@ -295,9 +295,9 @@ test("rows show a check for signed in, an x for failed, and Sign in until signed
 test("the Agents step shows a row per provider, and a plain hint without a sign-in host", () => {
   const withHost = { ...new FakeBridge(), accounts: { status: async () => run(0, ""), signIn: async () => {} } };
   const html = renderToStaticMarkup(createElement(SignInRows, { bridge: withHost }));
-  for (const label of ["Codex", "Claude Code", "Kimi Code", "GitHub Copilot", "Antigravity"]) assert.match(html, new RegExp(`<b>${label}</b>`));
+  for (const label of ["Codex", "Claude Code", "Kimi Code", "GitHub Copilot", "Antigravity", "OpenRouter (Ori)", "OpenCode"]) assert.match(html, new RegExp(`<b>${label.replace(/[()]/g, "\\$&")}</b>`));
   assert.doesNotMatch(html, /Gemini CLI/);
-  assert.equal((html.match(/aria-label="Checking"/g) ?? []).length, 5, "every row starts as checking");
+  assert.equal((html.match(/aria-label="Checking"/g) ?? []).length, 7, "every row starts as checking");
   assert.match(html, /Check again/);
   const without = renderToStaticMarkup(createElement(SignInRows, { bridge: new FakeBridge() }));
   assert.match(without, /claude auth login/);
@@ -349,11 +349,16 @@ test("a missing agent CLI: Linux names the vendor's installer, Mac and Windows k
     assert.deepEqual([row.mark, row.action], ["absent", null], `${provider} on ${platform}`);
     return row.detail;
   };
-  const cli = { codex: "codex", claude: "claude", kimi: "kimi", copilot: "copilot", antigravity: "agy" };
+  const cli = { codex: "codex", claude: "claude", kimi: "kimi", copilot: "copilot", antigravity: "agy", openrouter: "ori", opencode: "opencode" };
+  const macOnlyNoLinuxInstall = new Set(["openrouter", "opencode"]);
   assert.deepEqual(Object.keys(cli).sort(), [...ACCOUNT_PROVIDERS].sort(), "every agent row is checked");
   for (const provider of ACCOUNT_PROVIDERS) {
-    assert.match(LINUX_CLI_INSTALL[provider], /^curl -fsSL https:\/\/\S+ \| (?:ba)?sh$/, ACCOUNT_LABEL[provider]);
-    assert.equal(detail(provider, "linux"), `The ${cli[provider]} CLI isn't installed. Run: ${LINUX_CLI_INSTALL[provider]}`);
+    if (!macOnlyNoLinuxInstall.has(provider)) {
+      assert.match(LINUX_CLI_INSTALL[provider], /^curl -fsSL https:\/\/\S+ \| (?:ba)?sh$/, ACCOUNT_LABEL[provider]);
+      assert.equal(detail(provider, "linux"), `The ${cli[provider]} CLI isn't installed. Run: ${LINUX_CLI_INSTALL[provider]}`);
+    } else {
+      assert.equal(detail(provider, "linux"), `The ${cli[provider]} CLI isn't installed`, ACCOUNT_LABEL[provider]);
+    }
     const elsewhere = provider === "antigravity" ? "The agy CLI isn't installed. Run: brew install --cask antigravity-cli" : `The ${cli[provider]} CLI isn't installed`;
     for (const platform of ["mac", "windows"]) assert.equal(detail(provider, platform), elsewhere, `${provider} on ${platform}`);
   }

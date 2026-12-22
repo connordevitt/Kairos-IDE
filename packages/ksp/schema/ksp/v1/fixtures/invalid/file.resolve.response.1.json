@@ -1,0 +1,12 @@
+{
+  "type": "file.resolve",
+  "direction": "response",
+  "body": {
+    "status": "unknown_status"
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/status",
+    "keyword": "enum"
+  }
+}

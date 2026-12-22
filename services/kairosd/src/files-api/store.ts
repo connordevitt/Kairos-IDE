@@ -10,6 +10,7 @@
 /** Pass this in `openStorage`'s `handlerModules`. */
 export const FILES_HANDLER_MODULE = new URL("./store.js", import.meta.url).href;
 export const FILES_ROOT_QUERY = "files.root";
+export const FILES_ALL_ROOTS_QUERY = "files.all_roots";
 export const FILES_RECORD_COMMAND = "files.record_result";
 export const FILES_RECEIPT_QUERY = "files.receipt";
 
@@ -17,6 +18,13 @@ interface QueryDb {
   get(sql: string, ...params: unknown[]): unknown;
   all(sql: string, ...params: unknown[]): unknown[];
 }
+
+export type AllRootsRow = {
+  workspaces: { agent_id: string; immutable_path: string }[];
+  tasks: { task_id: string; key: string }[];
+  projects: { project_id: string }[];
+  repositories: { project_id: string; primary_path: string }[];
+};
 
 export type RootQuery =
   | { kind: "workspace"; agent_id: string }
@@ -66,6 +74,23 @@ export const queries = {
       return { kind: "repository", project, repository };
     }
     return null;
+  },
+  [FILES_ALL_ROOTS_QUERY](db: QueryDb, raw: unknown): AllRootsRow {
+    const machineId = (raw as { machine_id?: string | null } | null)?.machine_id ?? null;
+    const workspaces = db.all(
+      `SELECT a.agent_id, w.immutable_path FROM workspace_assignments a JOIN workspaces w ON w.id = a.workspace_id
+        WHERE w.state = 'ready' AND (? IS NULL OR w.machine_id = ?)`,
+      machineId, machineId,
+    ) as AllRootsRow["workspaces"];
+    const tasks = db.all("SELECT id AS task_id, key FROM tasks") as AllRootsRow["tasks"];
+    const projects = db.all("SELECT id AS project_id FROM projects") as AllRootsRow["projects"];
+    const repositories = db.all(
+      `SELECT pr.project_id, r.primary_path FROM project_repositories pr JOIN repositories r ON r.id = pr.repository_id
+        WHERE (? IS NULL OR r.machine_id = ?)
+        ORDER BY instr(r.primary_path, '/scratch-workspaces/') > 0, r.id`,
+      machineId, machineId,
+    ) as AllRootsRow["repositories"];
+    return { workspaces, tasks, projects, repositories };
   },
   [FILES_RECEIPT_QUERY](db: QueryDb, raw: unknown): unknown {
     return db.get("SELECT * FROM command_receipts WHERE command_id = ?", (raw as { command_id: string }).command_id) ?? null;

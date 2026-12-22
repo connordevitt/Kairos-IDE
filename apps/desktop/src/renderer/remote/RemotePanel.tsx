@@ -196,9 +196,10 @@ export function RemotePanel(props: {
 
         {/* the maintainer, canvas review 2026-12-01: the switch and the certificate notice lead, then Devices, then setup. */}
         <section className="remote-section">
-          <h3>Devices</h3>
+          <h3>Mobile devices (iPhone &amp; Android)</h3>
+          <p className="muted">iPhone and Android apps view and control this device over Tailscale. They cannot run a session persistence daemon or host their own agent jobs.</p>
           <div className="remote-devices">
-            {devices.length === 0 ? <div className="remote-empty">No paired devices yet.</div> : null}
+            {devices.length === 0 ? <div className="remote-empty">No paired mobile devices yet.</div> : null}
             {devices.map((device) => (
               <div className="remote-device" key={device.device_id} data-device-id={device.device_id}>
                 <div>

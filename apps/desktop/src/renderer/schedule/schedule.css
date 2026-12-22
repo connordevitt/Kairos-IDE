@@ -8,6 +8,10 @@
   background: var(--fq-bg); color: var(--fq-text);
   font: var(--fq-font-size)/1.4 var(--fq-font);
 }
+.schedule-page.embedded {
+  position: relative; inset: auto; z-index: auto;
+  flex: 1; min-height: 0; gap: 8px; padding: 8px 12px 10px;
+}
 .schedule-page:focus { outline: none; }
 .schedule-page button { font: inherit; color: inherit; cursor: pointer; }
 .schedule-page button:focus-visible { outline: none; box-shadow: var(--fq-focus-ring); }

@@ -9,19 +9,19 @@ import { formatShortcut, type Platform } from "../commands/keyboard.js";
 export const KAIROS_SOURCE_VERSION = "0.0.0";
 
 /**
- * The release version package-mac stamps into this build (its --version, which it passes to the
- * renderer build as VITE_KAIROS_APP_VERSION), or null in a build it did not make: tauri dev, the
- * iPhone debug build, the demo, and node tests. Vite replaces import.meta.env; node has none.
+ * The release version package-mac stamps into this build (the Git tags' version and the commit, passed to the
+ * renderer build as VITE_KAIROS_APP_VERSION), or null in a build without one: tauri
+ * dev, the demo, and node tests. with-ios-toolchain.sh passes it to the iPhone build. Vite replaces import.meta.env; node has none.
  */
 export const KAIROS_RELEASE_VERSION: string | null = releaseVersion(
   (import.meta as { env?: { VITE_KAIROS_APP_VERSION?: unknown } }).env?.VITE_KAIROS_APP_VERSION,
 );
 
-/** A version package-mac could have stamped (major.minor.patch, with an optional suffix), or null. */
+/** A version package-mac could have stamped (major.minor.patch, then an optional pre-release and commit), or null. */
 export function releaseVersion(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const version = value.trim();
-  return /^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$/.test(version) ? version : null;
+  return /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/.test(version) ? version : null;
 }
 
 /** The version About shows: the release's, or the source version marked as a development build. */

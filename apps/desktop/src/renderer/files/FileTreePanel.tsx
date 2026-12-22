@@ -7,9 +7,11 @@
 // a dot left of the chevron. The marks come from file.diff and reload with the tree (mount,
 // Refresh, the tab showing again); they never poll.
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type Ref } from "react";
-import { errorMessage, listFiles, type FileEntry } from "../api/files.js";
+import { errorCode, errorDetails, errorMessage, listFiles, openFile, type FileEntry } from "../api/files.js";
 import type { KairosBridge } from "../bridge.js";
 import { listChanges } from "../review/diff-api.js";
+import { uuidv7 } from "../uuid.js";
+import { isMissingService } from "../viewers/service-note.js";
 import { rootKey, type FileRoot, type WorkbenchIntents } from "../workbench/intents.js";
 import { ChevronIcon, FileIcon, FolderIcon, LinkIcon, RefreshIcon, SearchIcon } from "./icons.js";
 import { changeMarks, navigate, PINNED_PLAN, visibleRows, type ChangeMark, type DirState, type TreeRow } from "./tree-model.js";
@@ -146,6 +148,37 @@ function FileTreeFor(props: FileTreePanelProps) {
     else open(row.entry.path, row.entry.name);
   };
 
+  // KAI-338: double-clicking a file in a root-backed tree opens safe types in their native macOS app
+  // via `file.open`; non-openable / executable / unknown types prompt inline with Reveal in Finder.
+  const canOpenNative = root.kind !== "dropped";
+  const [nativePrompt, setNativePrompt] = useState<{ path: string; name: string; message: string; busy: boolean; error: string | null } | null>(null);
+  const [nativeError, setNativeError] = useState<string | null>(null);
+  const onRowDoubleClick = (row: Extract<TreeRow, { type: "entry" }>) => {
+    if (!canOpenNative || row.entry.kind !== "file") return;
+    setNativeError(null);
+    setNativePrompt(null);
+    const { path, name } = row.entry;
+    void openFile(bridge, uuidv7(), { root, path }, "open").catch((error: unknown) => {
+      if (!live.current) return;
+      if (errorCode(error) === "E_INVALID_ARGUMENT" && errorDetails(error)["reason"] === "not_openable") {
+        setNativePrompt({ path, name, message: `${name} is not auto-opened because it may be runnable or unrecognized.`, busy: false, error: null });
+        return;
+      }
+      setNativeError(isMissingService(error) ? "Opening in the default app needs the updated Kairos service." : `Could not open ${name}: ${errorMessage(error)}`);
+    });
+  };
+  const onRevealPrompt = () => {
+    if (nativePrompt === null) return;
+    const { path, name } = nativePrompt;
+    setNativePrompt({ ...nativePrompt, busy: true, error: null });
+    void openFile(bridge, uuidv7(), { root, path }, "reveal").then(
+      () => { if (live.current) setNativePrompt(null); },
+      (error: unknown) => {
+        if (live.current) setNativePrompt((curr) => (curr === null ? null : { ...curr, busy: false, error: `Could not reveal ${name}: ${errorMessage(error)}` }));
+      },
+    );
+  };
+
   return (
     <FileTreeView
       title={title ?? rootLabel(root)}
@@ -155,9 +188,16 @@ function FileTreeFor(props: FileTreePanelProps) {
       selected={selected}
       filter={filter}
       treeRef={treeRef}
+      canOpenNative={canOpenNative}
+      nativePrompt={nativePrompt}
+      nativeError={nativeError}
+      onRevealPrompt={onRevealPrompt}
+      onDismissPrompt={() => setNativePrompt(null)}
+      onDismissError={() => setNativeError(null)}
       onFilter={setFilter}
       onRefresh={refresh}
       onRowClick={onRowClick}
+      onRowDoubleClick={onRowDoubleClick}
       onKeyDown={onKeyDown}
     />
   );
@@ -191,13 +231,21 @@ export type FileTreeViewProps = {
   onFilter: (value: string) => void;
   onRefresh: () => void;
   onRowClick: (row: Extract<TreeRow, { type: "entry" }>) => void;
+  onRowDoubleClick?: (row: Extract<TreeRow, { type: "entry" }>) => void;
   onKeyDown: (event: KeyboardEvent) => void;
+  /** KAI-338: true when double-clicking a file opens it in its native app (or prompts). */
+  canOpenNative?: boolean;
+  nativePrompt?: { path: string; name: string; message: string; busy: boolean; error: string | null } | null;
+  nativeError?: string | null;
+  onRevealPrompt?: () => void;
+  onDismissPrompt?: () => void;
+  onDismissError?: () => void;
 };
 
 const MARK_LABEL: Record<ChangeMark, string> = { modified: "Modified", added: "Added", renamed: "Renamed", deleted: "Deleted", folder: "Contains changes" };
 
 /** The tree's markup, separate from loading so tests render it statically. */
-export function FileTreeView({ title, rows, pinPlan = false, marks, selected, filter, treeRef, onFilter, onRefresh, onRowClick, onKeyDown }: FileTreeViewProps) {
+export function FileTreeView({ title, rows, pinPlan = false, marks, selected, filter, treeRef, onFilter, onRefresh, onRowClick, onRowDoubleClick, onKeyDown, canOpenNative = false, nativePrompt = null, nativeError = null, onRevealPrompt, onDismissPrompt, onDismissError }: FileTreeViewProps) {
   const active = rows.find((r) => r.type === "entry" && r.entry.path === selected);
   const idBase = useId();
   const rowId = (path: string) => `${idBase}-${encodeURIComponent(path).replace(/%/g, "_")}`;
@@ -212,6 +260,24 @@ export function FileTreeView({ title, rows, pinPlan = false, marks, selected, fi
         <SearchIcon />
         <input className="files-input" type="search" placeholder="Filter loaded files" value={filter} onChange={(e) => onFilter(e.target.value)} aria-label="Filter files" />
       </label>
+      {nativePrompt !== null ? (
+        <div className="files-native-notice" role="alertdialog" aria-label={`Open ${nativePrompt.name}`}>
+          <div className="files-native-notice-text">
+            {nativePrompt.message}
+            {nativePrompt.error !== null ? <div className="files-native-notice-error">{nativePrompt.error}</div> : null}
+          </div>
+          <div className="files-native-notice-actions">
+            <button type="button" className="primary" disabled={nativePrompt.busy} onClick={() => onRevealPrompt?.()}>Reveal in Finder</button>
+            <button type="button" onClick={() => onDismissPrompt?.()}>Cancel</button>
+          </div>
+        </div>
+      ) : null}
+      {nativeError !== null ? (
+        <div className="files-native-notice error" role="status">
+          <span className="files-native-notice-text">{nativeError}</span>
+          <button type="button" onClick={() => onDismissError?.()}>Dismiss</button>
+        </div>
+      ) : null}
       <div
         className="files-tree"
         role="tree"
@@ -241,7 +307,8 @@ export function FileTreeView({ title, rows, pinPlan = false, marks, selected, fi
               className={`files-tree-row${pinned ? " files-tree-pinned" : ""}${entry.path === selected ? " files-selected" : ""}`}
               style={{ paddingLeft: 8 + row.depth * 14 }}
               onClick={() => onRowClick(row)}
-              title={pinned ? "The task's central plan, which every agent receives" : entry.path}
+              onDoubleClick={() => onRowDoubleClick?.(row)}
+              title={pinned ? "The task's central plan, which every agent receives" : !isDir && canOpenNative ? `${entry.path}\nClick to view · Double-click to open in default app` : entry.path}
             >
               {marks !== undefined ? <span className="files-tree-mark">{mark !== undefined ? <span className={`files-change-dot change-${mark}`} role="img" aria-label={MARK_LABEL[mark]} title={MARK_LABEL[mark]} /> : null}</span> : null}
               <span className="files-tree-twisty">{isDir ? <ChevronIcon open={row.expanded} /> : null}</span>

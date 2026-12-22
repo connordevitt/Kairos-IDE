@@ -279,7 +279,7 @@ export const queries = {
     // `kept`: this host keeps the project (sync_subscriptions; "All" always; and one sync has not
     // recorded yet, which was made here). `origin`: the host that made the row, null when not recorded.
     projects: db.all(
-      `SELECT p.id, (p.id = ? OR s.project_id IS NOT NULL OR r.row_id IS NULL) AS kept, r.origin_host_id AS origin FROM projects p
+      `SELECT p.id, (p.state = 'active' AND (p.id = ? OR (s.project_id IS NOT NULL AND s.ignored_at IS NULL) OR r.row_id IS NULL)) AS kept, r.origin_host_id AS origin FROM projects p
        LEFT JOIN sync_subscriptions s ON s.project_id = p.id LEFT JOIN sync_rows r ON r.table_name = 'projects' AND r.row_id = p.id`,
       APP_PROJECT_ID,
     ) as OwnerRows["projects"],

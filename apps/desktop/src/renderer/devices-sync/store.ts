@@ -13,7 +13,8 @@ import { eventMeaning } from "../load.js";
 import { uuidv7 } from "../uuid.js";
 import { systemClock, type Clock } from "../remote/store.js";
 import { parseCatalog, parseConflicts, parseGithub, parsePeers, parsePeerState, parsePhones, parseProposal, parseSyncStatus } from "./parse.js";
-import type { AddProgress, CatalogProject, ConflictFile, GithubState, Peers, PhoneDevice, ProposedRepo, RowState, SyncStatus } from "./types.js";
+import type { AddProgress, CatalogProject, ConflictFile, GithubState, Host, Peers, PhoneDevice, ProposedRepo, RowState, SyncStatus } from "./types.js";
+import type { InstallStatus } from "../updates/store.js";
 import { remoteHost } from "@kairos/domain/host";
 
 export const SYNC_POLL_MS = 5_000;
@@ -204,12 +205,17 @@ export class SyncStore {
     return this.configure({ enabled });
   }
 
-  /** "Keep all evidence on this Mac": a peer.configure patch without `enabled`. */
+  /** "Keep all evidence on this device": a peer.configure patch without `enabled`. */
   async setKeepAllEvidence(keep: boolean): Promise<SyncResult> {
     return this.configure({ keep_all_evidence: keep });
   }
 
-  private async configure(patch: { enabled?: boolean; keep_all_evidence?: boolean }): Promise<SyncResult> {
+  /** "Auto-update connected devices after a drain": a peer.configure patch without `enabled`. */
+  async setAutoUpdatePeers(auto: boolean): Promise<SyncResult> {
+    return this.configure({ auto_update_peers: auto });
+  }
+
+  private async configure(patch: { enabled?: boolean; keep_all_evidence?: boolean; auto_update_peers?: boolean }): Promise<SyncResult> {
     this.patch({ saving: true, error: null });
     const result = await this.mutate("peer.configure", "Saving…", patch);
     if (result.ok) {
@@ -364,5 +370,32 @@ export class SyncStore {
     const r = await this.read("sync.files.conflicts", { project_id: projectId }, parseConflicts);
     if (r.value !== null) return { files: r.value };
     return r.row === "missing" ? { missing: true } : { error: r.error ?? "No list" };
+  }
+
+  /** KAI-343: reads install/drain status for this device or any connected peer/linked node. */
+  async installStatus(host: Pick<Host, "hostId" | "kind">): Promise<InstallStatus | { error: string }> {
+    try {
+      const body = host.kind === "this"
+        ? await this.bridge.ksp.call("install.status", { max_age_ms: 0 })
+        : await this.bridge.ksp.call("owner.request", { command_id: uuidv7(), host_id: host.hostId, type: "install.status", body: { max_age_ms: 0 } });
+      return body as unknown as InstallStatus;
+    } catch (error) {
+      const e = asCommandError(error);
+      return { error: `${e.code}: ${e.message}` };
+    }
+  }
+
+  /** KAI-343: starts a drain/update on this device or any connected peer/linked node. */
+  async drainHost(host: Pick<Host, "hostId" | "kind">, expected: string): Promise<SyncResult> {
+    if (host.kind === "this") return this.mutate("install.drain", "Starting drain…", { expected });
+    try {
+      const body = await this.bridge.ksp.call("owner.request", {
+        command_id: uuidv7(), host_id: host.hostId, type: "install.drain", body: { command_id: uuidv7(), expected },
+      });
+      return { ok: true, body: body as Record<string, unknown> };
+    } catch (error) {
+      const e = asCommandError(error);
+      return { ok: false, missing: isMissing(e.code), message: `${e.code}: ${e.message}`, code: e.code, detail: e.message };
+    }
   }
 }

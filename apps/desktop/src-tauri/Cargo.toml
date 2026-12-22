@@ -90,6 +90,12 @@ tauri = { version = "=2.12.7", features = ["test"] }
 [build-dependencies]
 tauri-build = { version = "=2.7.6", features = [] }
 
+# Dependencies build without debug info in dev and test builds (KAI-290). Measured on macos-15 runners,
+# 2026-12-21, four cold builds each way: the target folder is 1,716 MiB instead of 2,480 (31% less),
+# and the build is no slower. A panic still names the function; this crate keeps its full debug info.
+[profile.dev.package."*"]
+debug = false
+
 # Clippy and compiler lints (KAI-290). scripts/rust-checks.mjs runs them with warnings denied.
 # services/kairos-pty/rust and apps/desktop/src-tauri carry the same table: they are separate workspaces.
 [lints.rust]

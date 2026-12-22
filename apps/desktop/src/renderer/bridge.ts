@@ -72,8 +72,8 @@ export interface KairosBridge {
     setGlass?(on: boolean): Promise<void>;
   };
   accounts?: {
-    status(provider: "claude" | "codex" | "kimi" | "copilot" | "gemini" | "antigravity" | "github"): Promise<{ exitCode: number | null; stdout: string; stderr: string; timedOut: boolean }>;
-    signIn(provider: "claude" | "codex" | "kimi" | "copilot" | "gemini" | "antigravity" | "github"): Promise<void>;
+    status(provider: "claude" | "codex" | "kimi" | "copilot" | "gemini" | "antigravity" | "openrouter" | "grok" | "opencode" | "cursor" | "github"): Promise<{ exitCode: number | null; stdout: string; stderr: string; timedOut: boolean }>;
+    signIn(provider: "claude" | "codex" | "kimi" | "copilot" | "gemini" | "antigravity" | "openrouter" | "grok" | "opencode" | "cursor" | "github"): Promise<void>;
     /**
      * KAI-306: opens a terminal window that signs the CLI in on a cluster node (the bundled
      * `kairos node sign-in`), and resolves once it opened. Optional: an older shell has no such command.

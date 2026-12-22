@@ -68,9 +68,15 @@ export function labelsForLayout(layout, env = process.env, home = homedir()) {
 /** The runtime folder a plist names (see rtNamedByArguments in service-units.mjs). */
 export const rtNamedBy = launchd.runtimeOf;
 
+/** SemVer order: a pre-release (0.1.0-dev.5) is older than its release. The commit after "+" only breaks ties. */
 export function compareVersions(a, b) {
-  const pa = a.split(/[.+-]/).map((part) => (/^\d+$/.test(part) ? Number(part) : part));
-  const pb = b.split(/[.+-]/).map((part) => (/^\d+$/.test(part) ? Number(part) : part));
+  const read = (version) => {
+    const [name, build = ""] = version.split("+"), [core, ...pre] = name.split("-");
+    // "~" sorts after "-", so a release is newer than any of its pre-releases.
+    const parts = [...core.split("."), ...(pre.length ? ["-", ...pre.join("-").split(".")] : ["~"])];
+    return { build, parts: parts.map((part) => (/^\d+$/.test(part) ? Number(part) : part)) };
+  };
+  const { parts: pa, build: ba } = read(a), { parts: pb, build: bb } = read(b);
   for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
     if (pa[i] === pb[i]) continue;
     if (pa[i] === undefined) return -1;
@@ -78,7 +84,7 @@ export function compareVersions(a, b) {
     if (typeof pa[i] !== typeof pb[i]) return typeof pa[i] === "number" ? -1 : 1;
     return pa[i] < pb[i] ? -1 : 1;
   }
-  return 0;
+  return ba === bb ? 0 : ba < bb ? -1 : 1;
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -230,11 +236,21 @@ function run(command, args, timeout = 10_000) {
   return { code: result.error ? -1 : result.status, out: `${result.stdout ?? ""}${result.stderr ?? ""}${result.error ? result.error.message : ""}`.trim() };
 }
 
+/** How to run this runtime's CLI: Windows has no executable bin/kairos wrapper, only its node entry. */
+export function runtimeCli(layout, args, platform = process.platform) {
+  return platform === "win32"
+    ? { command: join(layout.rt, "node", "bin", "node.exe"), args: [join(layout.rt, "apps", "cli", "dist", "main.js"), ...args] }
+    : { command: join(layout.rt, "bin", "kairos"), args };
+}
+
 export async function main(argv, scriptPath = fileURLToPath(import.meta.url), env = process.env) {
   const layout = layoutOf(scriptPath);
   const labels = labelsForLayout(layout, env);
   const system = {
-    kairos: (args) => run(join(layout.rt, "bin", "kairos"), args, 30_000),
+    kairos: (args) => {
+      const cli = runtimeCli(layout, args);
+      return run(cli.command, cli.args, 30_000);
+    },
     commandLines: () => {
       // Windows has no ps: the same command lines, one per line, from PowerShell.
       const listed = process.platform === "win32"
