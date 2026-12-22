@@ -185,7 +185,7 @@ export function openEvidence(item: EvidenceItem, deps: OpenEvidenceDeps): void {
   else if (item.target.kind === "path") deps.copy(item.target.path, `Copied the path ${item.target.path}: it is outside the task folder.`);
   else {
     const url = item.target.url;
-    const fallback = () => deps.copy(url, `Copied ${url}: this Kairos build opens only allowlisted pages in the browser.`);
+    const fallback = () => deps.copy(url, `Copied ${url}: Kairos could not open it in the browser.`);
     if (deps.shell === undefined) fallback();
     else void deps.shell.openExternal(url).catch(fallback);
   }
