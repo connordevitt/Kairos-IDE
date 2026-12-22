@@ -23,6 +23,7 @@ import { AttachRetries, BACKOFF_MAX_MS, BACKOFF_MIN_MS, SNAPSHOT_TRIES, type Att
 import { TerminalStream, SNAPSHOT_MAX_BYTES } from "./terminal-stream.js";
 import { TerminalRenderer, onForceDomChange, readForceDom, type RendererState, type WebglAddonLike } from "./terminal-renderer.js";
 import { planMessage } from "./agent-message.js";
+import { TerminalLinkPrompt } from "./terminal-link.js";
 import { EarlierOutput, wheelReport } from "./terminal-alt-history.js";
 import { ReflowLayer, followLayout, reflowPalette, type ReflowHost, type TerminalLike } from "./terminal-reflow.js";
 import { FIRST_PROMPT_ENTER_GAP_MS, checkFirstPrompt, hasFirstPrompt } from "./first-prompt.js";
@@ -195,11 +196,13 @@ export function TerminalView(props: {
   const chatControl = useRef<((on: boolean) => void) | null>(null);
   const [gridNote, setGridNote] = useState<string | null>(null);
   const [notice, setNotice] = useState<TerminalNotice | null>(null);
+  /** The link last clicked in the terminal, until its prompt closes. */
+  const [link, setLink] = useState<{ text: string; click: number } | null>(null);
   const [takeoverOffered, setTakeoverOffered] = useState(false);
   const [retryOffered, setRetryOffered] = useState(false);
   const retryRef = useRef<(() => void) | null>(null);
   const portRef = useRef<TerminalPort | null>(null);
-  const termRef = useRef<{ options: { disableStdin?: boolean } } | null>(null);
+  const termRef = useRef<{ options: { disableStdin?: boolean }; focus(): void } | null>(null);
   const noticeRef = useRef<TerminalNotice | null>(null);
   const rendererRef = useRef<{ renderer: TerminalRenderer; hostVisible: (visible: boolean) => void } | null>(null);
   const callbacks = useRef(props);
@@ -261,6 +264,7 @@ export function TerminalView(props: {
     setTakeoverOffered(false);
     setRetryOffered(false);
     setGridNote(null);
+    setLink(null);
 
     const follow = props.follow === true;
     // KAI-128 / KAI-161: Settings › Terminal (terminal-appearance.ts). In follow mode (phone),
@@ -273,6 +277,7 @@ export function TerminalView(props: {
     const term = new TerminalCtor({
       ...terminalOptions(appearance, readAppTokens(), follow ? { fontSize: false } : {}),
       fontFamily, fontSize, allowProposedApi: true, disableStdin: props.readOnly === true,
+      linkHandler: { activate: (_event: MouseEvent, text: string) => setLink((last) => ({ text, click: (last?.click ?? 0) + 1 })) },
     });
     termRef.current = term;
     const binding: ClientBinding = createClientBinding(term as unknown as ClientTerminal);
@@ -1103,6 +1108,11 @@ export function TerminalView(props: {
               Take over
             </button>
           ) : null}
+        </div>
+      ) : null}
+      {link !== null ? (
+        <div className="terminal-over">
+          <TerminalLinkPrompt key={link.click} text={link.text} shell={props.bridge.shell} onClose={() => { setLink(null); termRef.current?.focus(); }} />
         </div>
       ) : null}
       {props.over != null ? <div className="terminal-over">{props.over}</div> : null}
