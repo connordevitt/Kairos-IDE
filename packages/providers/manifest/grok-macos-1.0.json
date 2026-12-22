@@ -1,0 +1,386 @@
+{
+  "provider": "grok",
+  "adapter": "full",
+  "version_range": ">=1.0.116 <1.0.117",
+  "os": "macos",
+  "version_probe": {
+    "value": [
+      "--version"
+    ],
+    "state": "verified-local",
+    "source": "KAI-344 evidence grok-native-integration-plan.md G1",
+    "note": "Prints \"grok 1.0.116 (d45bc0d81417)\". The program is always `grok`: the name `agent` belongs to Cursor's CLI as well."
+  },
+  "launch": {
+    "supported": {
+      "value": true,
+      "state": "verified-local",
+      "source": "KAI-344 evidence grok-native-integration-plan.md G2-G16",
+      "note": "Verified on Grok's API-key route against a local API stub. The signed-in route is not: finish the live checks L1-L4 before offering Grok to users."
+    },
+    "argv_template": {
+      "value": [
+        "<abs grok path>",
+        "--session-id",
+        "<Kairos-derived UUID>",
+        "<permission flags>",
+        "--rules=<Kairos context>",
+        "<user argv>",
+        "--",
+        "<first prompt>"
+      ],
+      "state": "verified-local",
+      "source": "KAI-344 evidence grok-native-integration-plan.md G2, G5, G6"
+    },
+    "forbidden_flags": {
+      "value": [
+        "-p",
+        "--single",
+        "--prompt-file",
+        "--prompt-json",
+        "-c",
+        "--continue",
+        "-r",
+        "--resume",
+        "-s",
+        "--session-id",
+        "--fork",
+        "--fork-session",
+        "--rules",
+        "--append-system-prompt",
+        "--system-prompt",
+        "--system-prompt-file",
+        "--system-prompt-override",
+        "--permission-mode",
+        "--always-approve",
+        "--yolo",
+        "--allow",
+        "--trust",
+        "--cwd",
+        "--add-dir",
+        "-w",
+        "--worktree",
+        "--minimal",
+        "--fullscreen",
+        "--no-alt-screen",
+        "--output-format",
+        "--leader-socket",
+        "--sandbox"
+      ],
+      "state": "verified-local",
+      "source": "KAI-344 evidence grok-native-integration-plan.md G2 (grok --help)",
+      "note": "The adapter also refuses any option outside its reviewed allow-list."
+    },
+    "prerequisites": {
+      "value": [
+        "xAI sign-in (grok login)"
+      ],
+      "state": "documented",
+      "source": "Grok 1.0.116 user guide 02-authentication.md",
+      "note": "A key in the shell's XAI_API_KEY does not reach agents: Kairos starts them with a fresh environment."
+    },
+    "cwd_flag": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "not used: the PTY spawn sets the working directory"
+    },
+    "config_flag": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "GROK_CONFIG accepts only model, feature and toolset keys; Kairos needs none"
+    },
+    "context_config_key": {
+      "value": "--rules",
+      "state": "verified-local",
+      "source": "KAI-344 evidence grok-native-integration-plan.md G5: 300 KB arrived whole, in the system prompt",
+      "note": "A resume ignores new rules unless --system-prompt-file replaces the saved prompt (G7)."
+    },
+    "context_file_flag": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "not used: --add-dir is refused on the API-key route (G5)"
+    },
+    "sandbox_flag": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "--sandbox qualification"
+    },
+    "sandbox_mode": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "native sandbox qualification"
+    },
+    "approval_flag": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "covered by permission_modes"
+    },
+    "approval_policy": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "covered by permission_modes"
+    },
+    "no_alt_screen_flag": {
+      "value": "--no-alt-screen",
+      "state": "verified-local",
+      "source": "KAI-344 evidence grok-native-integration-plan.md G15",
+      "note": "Not passed: the inline screen redraws in place and adds no scrollback."
+    },
+    "home_env": {
+      "value": "GROK_HOME",
+      "state": "verified-local",
+      "source": "KAI-344 evidence grok-native-integration-plan.md G3: sessions moved with it and ~/.grok was not created"
+    },
+    "permission_modes": {
+      "value": {
+        "ask": [
+          "--permission-mode",
+          "default"
+        ],
+        "acceptEdits": [
+          "--permission-mode",
+          "default",
+          "--allow",
+          "Edit(./**)"
+        ],
+        "plan": [
+          "--permission-mode",
+          "plan"
+        ],
+        "auto": [
+          "--permission-mode",
+          "auto"
+        ],
+        "bypass": [
+          "--permission-mode",
+          "bypassPermissions"
+        ]
+      },
+      "state": "verified-local",
+      "source": "KAI-344 evidence grok-native-integration-plan.md G8, G9",
+      "note": "The TUI ignores --permission-mode acceptEdits, so an allow rule for the worktree stands in. auto starts its reviewer; real verdicts need a live model (L3). Claude's own bypassPermissions default still approves everything in ask mode; the binding warns."
+    }
+  },
+  "identity": {
+    "conversation_id_sources": {
+      "value": [
+        "argv:--session-id",
+        "argv:--resume"
+      ],
+      "state": "verified-local",
+      "source": "KAI-344 evidence grok-native-integration-plan.md G6"
+    },
+    "id_in_child_env": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "GROK_SESSION_ID is documented for hooks only; check a shell command's environment"
+    },
+    "transcript_path_pattern": {
+      "value": "~/.grok/sessions/<encoded cwd>/<session id>/events.jsonl",
+      "state": "verified-local",
+      "source": "KAI-344 evidence grok-native-integration-plan.md G10",
+      "note": "API-key route only. The guide says a session its background service runs has no transcript path (L1)."
+    },
+    "rollout_session_meta_is_thread_id": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Codex-only field"
+    }
+  },
+  "status_sources": [
+    {
+      "kind": "hook",
+      "rank": 4,
+      "available": {
+        "value": false,
+        "state": "verified-local",
+        "source": "KAI-344 evidence grok-native-integration-plan.md G10: Grok's hooks need a file in the user's home or the worktree"
+      },
+      "maps_to_runtime_states": {
+        "value": "unknown",
+        "state": "unknown",
+        "settle_by": "not used"
+      },
+      "expiry_seconds": {
+        "value": "unknown",
+        "state": "unknown",
+        "settle_by": "not used"
+      },
+      "preconditions": {
+        "value": "unknown",
+        "state": "unknown",
+        "settle_by": "not used"
+      }
+    },
+    {
+      "kind": "transcript",
+      "rank": 3,
+      "available": {
+        "value": true,
+        "state": "verified-local",
+        "source": "KAI-344 evidence grok-native-integration-plan.md G10-G13",
+        "note": "API-key route only; see identity.transcript_path_pattern."
+      },
+      "maps_to_runtime_states": {
+        "value": {
+          "turn_started": "running",
+          "permission_requested": "waiting_approval",
+          "ask_user_question": "waiting_input",
+          "turn_ended": "waiting_input",
+          "turn_ended.cancelled": "waiting_input",
+          "turn_ended.error": "waiting_input",
+          "turn_ended.interrupted": "waiting_input"
+        },
+        "state": "verified-local",
+        "source": "KAI-344 evidence grok-native-integration-plan.md G10-G13; grok-transcript.ts keys"
+      },
+      "expiry_seconds": {
+        "value": 300,
+        "state": "inferred",
+        "source": "M8 section 8.2",
+        "settle_by": "not applicable"
+      },
+      "preconditions": {
+        "value": [
+          "the session id came from this runtime's argv",
+          "only records after spawn"
+        ],
+        "state": "verified-local",
+        "source": "KAI-344 evidence grok-native-integration-plan.md G6, G10"
+      }
+    },
+    {
+      "kind": "process",
+      "rank": 2,
+      "available": {
+        "value": true,
+        "state": "verified-local",
+        "source": "M2 kairos-pty host events, Kairos-owned"
+      },
+      "maps_to_runtime_states": {
+        "value": {},
+        "state": "verified-local",
+        "source": "M8 section 8.3 rule 4"
+      },
+      "expiry_seconds": {
+        "value": 5,
+        "state": "inferred",
+        "source": "M8 section 8.2",
+        "settle_by": "outline 4.3 re-baseline"
+      },
+      "preconditions": {
+        "value": [],
+        "state": "verified-local",
+        "source": "M2"
+      }
+    },
+    {
+      "kind": "heuristic",
+      "rank": 1,
+      "available": {
+        "value": true,
+        "state": "verified-local",
+        "source": "M2 session.list head_seq, Kairos-owned"
+      },
+      "maps_to_runtime_states": {
+        "value": {},
+        "state": "verified-local",
+        "source": "M8 section 8.3 rule 5"
+      },
+      "expiry_seconds": {
+        "value": 120,
+        "state": "inferred",
+        "source": "M8 section 8.2",
+        "settle_by": "outline 4.3 re-baseline"
+      },
+      "preconditions": {
+        "value": [],
+        "state": "verified-local",
+        "source": "M2"
+      }
+    }
+  ],
+  "resume": {
+    "supported": {
+      "value": true,
+      "state": "verified-local",
+      "source": "KAI-344 evidence grok-native-integration-plan.md G6, G7"
+    },
+    "by": {
+      "value": "conversation_id",
+      "state": "verified-local",
+      "source": "KAI-344 evidence grok-native-integration-plan.md G6"
+    },
+    "argv_template": {
+      "value": [
+        "--resume",
+        "<exact recorded UUID>",
+        "--system-prompt-file",
+        "<runtime_dir>/grok-system-prompt.txt",
+        "--rules=<current Kairos context>"
+      ],
+      "state": "verified-local",
+      "source": "KAI-344 evidence grok-native-integration-plan.md G7: two resumes in a row each showed only the current rules; no prompt replayed"
+    }
+  },
+  "approvals": {
+    "waiting_observable_via": {
+      "value": [
+        "transcript"
+      ],
+      "state": "verified-local",
+      "source": "KAI-344 evidence grok-native-integration-plan.md G11"
+    },
+    "answer_in_terminal": {
+      "value": true,
+      "state": "verified-local",
+      "source": "KAI-344 evidence grok-native-integration-plan.md G11",
+      "note": "Tested key: 4 rejects at once, and the turn then ends as cancelled."
+    }
+  },
+  "sandbox": {
+    "available": {
+      "value": true,
+      "state": "documented",
+      "source": "grok 1.0.116 --help: --sandbox"
+    },
+    "modes": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "native sandbox qualification"
+    },
+    "default_mode": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "provider user settings; no sandbox guarantee"
+    }
+  },
+  "hooks": {
+    "kairos_policy": {
+      "value": "none",
+      "state": "verified-local",
+      "source": "KAI-344 evidence grok-native-integration-plan.md G10"
+    },
+    "config_override_shape": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "no per-run hook option found"
+    },
+    "sandbox_reaches_sink": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "not used"
+    }
+  },
+  "structured_stream": {
+    "tui_thread_subscription": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "no subscribed native TUI stream qualified"
+    }
+  },
+  "reviewed": {
+    "by_task": "KAI-344",
+    "at": "2026-12-21"
+  }
+}

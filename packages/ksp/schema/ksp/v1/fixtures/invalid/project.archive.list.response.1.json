@@ -1,0 +1,10 @@
+{
+  "type": "project.archive.list",
+  "direction": "response",
+  "body": {},
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/archived",
+    "keyword": "required"
+  }
+}

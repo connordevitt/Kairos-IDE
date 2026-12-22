@@ -27,6 +27,7 @@ import {
   copilotAdapter,
   gatedValue,
   antigravityAdapter, geminiAdapter,
+  openrouterAdapter, grokAdapter, opencodeAdapter, cursorAdapter,
   genericAdapter,
   kimiAdapter,
   heuristicObservation,
@@ -235,7 +236,7 @@ test("C1: every shipped manifest entry is evidence-clean", () => {
 });
 
 test("C2: each shipped adapter kind has a live adapter implementation with the full interface", () => {
-  const implementations = { antigravity: antigravityAdapter, claude: claudeAdapter, codex: codexAdapter, copilot: copilotAdapter, gemini: geminiAdapter, generic: genericAdapter, kimi: kimiAdapter };
+  const implementations = { antigravity: antigravityAdapter, claude: claudeAdapter, codex: codexAdapter, copilot: copilotAdapter, cursor: cursorAdapter, gemini: geminiAdapter, generic: genericAdapter, grok: grokAdapter, kimi: kimiAdapter, opencode: opencodeAdapter, openrouter: openrouterAdapter };
   for (const entry of manifestEntries) {
     const adapter = implementations[entry.provider];
     assert.ok(adapter, `no adapter implementation for provider ${entry.provider}`);

@@ -30,9 +30,9 @@ export const SCHEDULE_REPEAT_MAX_MS = 31 * 86_400_000;
  * its own audited writer lease (KAI-128 lane 5, services/kairosd/src/schedule/deliver.ts). The
  * generic adapter takes no prompt: a generic launch is a command schedule (KAI-156, window.ts).
  */
-export const SCHEDULED_LAUNCH_PROVIDERS: readonly string[] = ["claude", "codex", "kimi", "copilot", "gemini", "antigravity"];
+export const SCHEDULED_LAUNCH_PROVIDERS: readonly string[] = ["claude", "codex", "kimi", "copilot", "gemini", "antigravity", "openrouter", "opencode"];
 /** Providers whose first prompt rides argv as `start_args` (the rest have it typed in once ready). */
-export const ARGV_PROMPT_PROVIDERS: readonly string[] = ["claude", "codex", "copilot", "gemini", "antigravity"];
+export const ARGV_PROMPT_PROVIDERS: readonly string[] = ["claude", "codex", "copilot", "gemini", "antigravity", "openrouter", "opencode"];
 /** A scheduled launch's terminal size (session.create needs one; the desktop resizes on attach). */
 export const SCHEDULE_LAUNCH_COLS = 200;
 export const SCHEDULE_LAUNCH_ROWS = 50;
@@ -124,6 +124,8 @@ export function promptArgs(prompt: string, provider?: string): string[] {
   const text = prompt.trim();
   if (text === "") return [];
   if (provider === "copilot" || provider === "gemini" || provider === "antigravity") return ["-i", text];
+  if (provider === "grok") return ["--", text];
+  if (provider === "opencode") return ["--prompt", text];
   return text.startsWith("-") ? ["--", text] : [text];
 }
 
@@ -164,7 +166,7 @@ export function capDetail(text: string): string {
   return chars.length <= SCHEDULE_DETAIL_MAX ? text : `${chars.slice(0, SCHEDULE_DETAIL_MAX - 1).join("")}…`;
 }
 
-const PROVIDER_NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", kimi: "Kimi", copilot: "Copilot", gemini: "Gemini", antigravity: "Antigravity", generic: "Generic" };
+const PROVIDER_NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", kimi: "Kimi", copilot: "Copilot", gemini: "Gemini", antigravity: "Antigravity", openrouter: "OpenRouter", grok: "Grok", opencode: "OpenCode", cursor: "Cursor", generic: "Generic" };
 /** Focus Queue's ProviderKind.displayName; an unknown provider keeps its own name. */
 export const providerDisplayName = (provider: string): string => PROVIDER_NAMES[provider] ?? provider;
 
@@ -216,5 +218,5 @@ export const SCHEDULE_TEXT = {
   /** KAI-156: a generic launch is a command schedule: no prompt, provider_options { argv, cwd? }. */
   commandTakesNoPrompt: "A command schedule (provider generic) runs provider_options.argv and takes no prompt.",
   providerNotSchedulable: (provider: string) =>
-    `A scheduled launch needs provider claude, codex, kimi, copilot, gemini, or antigravity: kairosd cannot deliver a first prompt to ${providerDisplayName(provider)} unattended.`,
+    `A scheduled launch needs provider claude, codex, kimi, copilot, gemini, antigravity, openrouter, or opencode: kairosd cannot deliver a first prompt to ${providerDisplayName(provider)} unattended.`,
 } as const;

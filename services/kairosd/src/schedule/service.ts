@@ -128,7 +128,7 @@ export interface ScheduleService {
 export const SCHEDULE_LIST_BYTE_BUDGET = 200_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
-const KNOWN_PROVIDERS = ["claude", "codex", "kimi", "copilot", "gemini", "antigravity", "generic"];
+const KNOWN_PROVIDERS = ["claude", "codex", "kimi", "copilot", "gemini", "antigravity", "openrouter", "grok", "opencode", "generic"];
 const ROLES = ["engineering", "orchestrator"];
 
 const invalid = (message: string, details?: Record<string, unknown>): never => failWith(kspError("E_INVALID_ARGUMENT", message, details));

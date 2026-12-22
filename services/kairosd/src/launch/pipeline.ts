@@ -66,7 +66,7 @@ export interface HostPort {
 /** One adapter plus what kairosd resolved for it this launch (probe, binary, Codex inputs). */
 export interface ProviderBinding {
   adapter: ProviderAdapter;
-  prepare(input: { session_id: string; runtime_epoch: number; cwd: string; options: Record<string, unknown> }): Promise<{
+  prepare(input: { session_id: string; runtime_epoch: number; cwd: string; options: Record<string, unknown>; /** A resume's recorded provider conversation. */ provider_session_id?: string | null }): Promise<{
     entry: ManifestEntry;
     version: string | null;
     request?: Record<string, unknown>;
@@ -693,7 +693,7 @@ export class LaunchPipeline {
     if (binding === null) return refused({ code: "E_INVALID_ARGUMENT", message: `no adapter for provider ${agent.provider}` }, REMEDIATION.refused);
     let prepared: Awaited<ReturnType<ProviderBinding["prepare"]>>;
     try {
-      prepared = await binding.prepare({ ...key, cwd, options: payload.provider_options });
+      prepared = await binding.prepare({ ...key, cwd, options: payload.provider_options, ...(payload.resumed === true ? { provider_session_id: payload.provider_session_id ?? null } : {}) });
     } catch (error) {
       return refused({ code: "E_INVALID_ARGUMENT", message: `the provider could not be prepared: ${(error as Error).message}` }, REMEDIATION.refused);
     }

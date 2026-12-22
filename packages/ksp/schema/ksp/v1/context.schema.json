@@ -763,6 +763,30 @@
           ],
           "$comment": "KAI-218: Antigravity CLI modes: ask = its default mode (asks before edits, commands, web and MCP tools), acceptEdits = accept-edits, plan = plan, auto = auto (agy judges what is safe; not for business accounts), bypass = --dangerously-skip-permissions. Antigravity's own approvals, not Kairos OS sandboxing. Optional for older daemons."
         },
+        "permissions.openrouter": {
+          "enum": [
+            "bypass"
+          ],
+          "$comment": "KAI-344: Ori Code has no approval prompts, so Allow all is its only mode."
+        },
+        "permissions.grok": {
+          "enum": [
+            "ask",
+            "acceptEdits",
+            "plan",
+            "auto",
+            "bypass"
+          ],
+          "$comment": "KAI-344: Grok Build CLI modes: ask = default, acceptEdits = default + Edit(./**) allow rule, plan = plan, auto = auto-review, bypass = bypassPermissions."
+        },
+        "permissions.opencode": {
+          "enum": [
+            "ask",
+            "plan",
+            "auto"
+          ],
+          "$comment": "KAI-344: OpenCode 2.6.6 modes: ask = ask rule, plan = built-in plan agent with edit/shell denied, auto = --auto preserving explicit denies."
+        },
         "qchat.provider": {
           "enum": [
             "claude",
@@ -1324,6 +1348,33 @@
                 null
               ],
               "$comment": "Antigravity CLI modes: ask = default, acceptEdits = accept-edits, plan = plan, auto = auto, bypass = --dangerously-skip-permissions. null clears to ask."
+            },
+            "permissions.openrouter": {
+              "enum": [
+                "bypass",
+                null
+              ],
+              "$comment": "Ori Code has no approval prompts. null clears to bypass."
+            },
+            "permissions.grok": {
+              "enum": [
+                "ask",
+                "acceptEdits",
+                "plan",
+                "auto",
+                "bypass",
+                null
+              ],
+              "$comment": "Grok Build CLI modes: ask = default, acceptEdits = default + Edit(./**), plan = plan, auto = auto, bypass = bypassPermissions. null clears to ask."
+            },
+            "permissions.opencode": {
+              "enum": [
+                "ask",
+                "plan",
+                "auto",
+                null
+              ],
+              "$comment": "OpenCode 2.6.6 modes: ask = ask rule, plan = plan agent, auto = --auto. null clears to ask."
             },
             "qchat.provider": {
               "enum": [

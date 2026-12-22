@@ -28,6 +28,7 @@ const REGISTRY = JSON.parse(readFileSync(new URL("../../../packages/ksp/schema/k
  */
 const WRITES = {
   "project.create": "create", "task.create": "create", "project.add_repository": "create", "project.setup": "create",
+  "project.archive": "action", "project.restore": "action", "project.delete": "action", // KAI-340
   "attention.set": "action", "notification.claim": "action", "notification.report": "action",
   "task.update": "patch", "agent.update": "patch", "agent.activity": "patch", "agent.report": "create",
   "session.create": "create", "session.terminate": "action", "session.resume": "action", "session.suspend_for_restart": "action", "session.resume_paused": "action", "session.pause": "action",

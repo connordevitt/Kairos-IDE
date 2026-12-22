@@ -431,8 +431,9 @@ export class RemoteGateway {
     };
     const key = publicJwk(body["public_key_jwk"]);
     const label = typeof body["label"] === "string" ? body["label"].trim().slice(0, 64) : "";
+    const platform = typeof body["platform"] === "string" ? body["platform"].trim().toLowerCase() : null;
     if (typeof body["code"] !== "string" || key === null || label.length === 0) return fail(400, "E_PAIRING_INVALID", "send code, a P-256 public_key_jwk, and a label");
-    const outcome = await this.#options.store.pairComplete({ code: body["code"], public_key_jwk: canonicalJwk(key), key_thumbprint: thumbprint(key), label, tailscale_login: login, tailscale_node: null });
+    const outcome = await this.#options.store.pairComplete({ code: body["code"], public_key_jwk: canonicalJwk(key), key_thumbprint: thumbprint(key), label, tailscale_login: login, tailscale_node: null, platform });
     if (outcome.outcome === "invalid") return fail(400, "E_PAIRING_INVALID", `That code is not right. Check it on your ${THIS_HOST}.`);
     if (outcome.outcome === "expired") {
       return fail(410, "E_PAIRING_EXPIRED", outcome.state === "burned" ? "Too many tries. Make a new code." : `This code expired. Make a new one on your ${THIS_HOST}.`);

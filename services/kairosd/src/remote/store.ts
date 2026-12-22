@@ -169,7 +169,7 @@ export class RemoteStore {
   }
 
   /** POST /api/pair, after the gateway's filters and rate limits. */
-  async pairComplete(input: { code: string; public_key_jwk: string; key_thumbprint: string; label: string; tailscale_login: string | null; tailscale_node: string | null }): Promise<PairOutcome> {
+  async pairComplete(input: { code: string; public_key_jwk: string; key_thumbprint: string; label: string; tailscale_login: string | null; tailscale_node: string | null; platform?: string | null }): Promise<PairOutcome> {
     const normalized = normalizeCode(input.code);
     if (normalized === null) return { outcome: "invalid", reason: "that is not a pairing code" };
     const { code: _code, ...rest } = input;

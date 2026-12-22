@@ -41,7 +41,7 @@ const refuse = (code: string, message: string, details?: Record<string, unknown>
   throw new PeerStoreRefusal(code, message, details);
 };
 
-export type PeerSettingsRow = { enabled: 0 | 1; keep_all_evidence: 0 | 1; peer_set_id: string | null; updated_at: string | null };
+export type PeerSettingsRow = { enabled: 0 | 1; keep_all_evidence: 0 | 1; auto_update_peers?: 0 | 1; peer_set_id: string | null; updated_at: string | null };
 export type PeerHostRow = {
   key_thumbprint: string; host_id: string; label: string; public_key_jwk: string; github_user_id: number; peer_set_id: string;
   approved_by: string; approved_at: string; approver_signature: string; revoked_at: string | null; revoked_by: string | null;
@@ -52,7 +52,7 @@ export type PeerJoinRow = {
   peer_set_id: string; state: "pending" | "approved" | "denied" | "expired"; attention_id: string | null; created_at: string; expires_at: string; decided_at: string | null;
 };
 
-const DEFAULTS: PeerSettingsRow = { enabled: 0, keep_all_evidence: 0, peer_set_id: null, updated_at: null };
+const DEFAULTS: PeerSettingsRow = { enabled: 0, keep_all_evidence: 0, auto_update_peers: 1, peer_set_id: null, updated_at: null };
 /** The attention item's reason; L4's approval sheet opens from it. */
 export const JOIN_ATTENTION_REASON = "peer_join";
 export const joinAttentionKey = (joinId: string) => `peer_join:${joinId}`;
@@ -69,8 +69,17 @@ function int(args: Args, field: string): number {
   return Number.isSafeInteger(value) && (value as number) > 0 ? (value as number) : refuse("E_INVALID_ARGUMENT", `${field} must be a positive integer`);
 }
 
-function settings(db: Pick<QueryDb, "get">): PeerSettingsRow {
-  return (db.get("SELECT enabled, keep_all_evidence, peer_set_id, updated_at FROM peer_settings WHERE id = 1") as PeerSettingsRow | undefined) ?? DEFAULTS;
+function hasAutoUpdateColumn(db: Pick<QueryDb, "all">): boolean {
+  return (db.all("PRAGMA table_info(peer_settings)") as { name: string }[]).some((c) => c.name === "auto_update_peers");
+}
+
+function settings(db: Pick<QueryDb, "get" | "all">): PeerSettingsRow {
+  const auto = hasAutoUpdateColumn(db);
+  const sql = auto
+    ? "SELECT enabled, keep_all_evidence, auto_update_peers, peer_set_id, updated_at FROM peer_settings WHERE id = 1"
+    : "SELECT enabled, keep_all_evidence, peer_set_id, updated_at FROM peer_settings WHERE id = 1";
+  const row = db.get(sql) as PeerSettingsRow | undefined;
+  return row === undefined ? DEFAULTS : { ...row, auto_update_peers: row.auto_update_peers ?? 1 };
 }
 
 const hostRow = (db: Pick<QueryDb, "get">, thumbprint: unknown) => db.get("SELECT * FROM peer_hosts WHERE key_thumbprint = ?", thumbprint) as PeerHostRow | undefined;
@@ -128,14 +137,17 @@ function hostPayload(row: PeerHostRow): Record<string, unknown> {
 
 function configure(tx: DomainTx, raw: unknown): PeerSettingsRow {
   const args = raw as Args;
-  // A patch: each of enabled and keep_all_evidence, when sent, is true or false; at least one is sent.
-  for (const key of ["enabled", "keep_all_evidence"]) {
+  // A patch: each boolean flag, when sent, is true or false; at least one is sent.
+  for (const key of ["enabled", "keep_all_evidence", "auto_update_peers"]) {
     if (args[key] !== undefined && typeof args[key] !== "boolean") return refuse("E_INVALID_ARGUMENT", `${key} must be true or false`);
   }
-  if (args["enabled"] === undefined && args["keep_all_evidence"] === undefined) return refuse("E_INVALID_ARGUMENT", "send enabled or keep_all_evidence");
+  if (args["enabled"] === undefined && args["keep_all_evidence"] === undefined && args["auto_update_peers"] === undefined) {
+    return refuse("E_INVALID_ARGUMENT", "send enabled, keep_all_evidence, or auto_update_peers");
+  }
   const before = settings(tx);
   const enabled = args["enabled"] === undefined ? before.enabled === 1 : args["enabled"] === true;
   const keepAll = args["keep_all_evidence"] === undefined ? before.keep_all_evidence === 1 : args["keep_all_evidence"] === true;
+  const autoUpdate = args["auto_update_peers"] === undefined ? (before.auto_update_peers ?? 1) === 1 : args["auto_update_peers"] === true;
   let peerSetId = before.peer_set_id;
   // The first Mac to turn sync on creates the peer set, and its own row needs no approval.
   if (args["enabled"] === true && peerSetId === null) {
@@ -144,12 +156,20 @@ function configure(tx: DomainTx, raw: unknown): PeerSettingsRow {
     insertHost(tx, self);
   }
   const now = iso(tx.now());
-  tx.run(
-    `INSERT INTO peer_settings (id, enabled, keep_all_evidence, peer_set_id, updated_at) VALUES (1, ?, ?, ?, ?)
-     ON CONFLICT (id) DO UPDATE SET enabled = excluded.enabled, keep_all_evidence = excluded.keep_all_evidence, peer_set_id = excluded.peer_set_id, updated_at = excluded.updated_at`,
-    enabled ? 1 : 0, keepAll ? 1 : 0, peerSetId, now,
-  );
-  tx.appendEvent("peer.configured", { type: "peer_settings", id: "1" }, { enabled, keep_all_evidence: keepAll, peer_set_id: peerSetId });
+  if (hasAutoUpdateColumn(tx)) {
+    tx.run(
+      `INSERT INTO peer_settings (id, enabled, keep_all_evidence, auto_update_peers, peer_set_id, updated_at) VALUES (1, ?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET enabled = excluded.enabled, keep_all_evidence = excluded.keep_all_evidence, auto_update_peers = excluded.auto_update_peers, peer_set_id = excluded.peer_set_id, updated_at = excluded.updated_at`,
+      enabled ? 1 : 0, keepAll ? 1 : 0, autoUpdate ? 1 : 0, peerSetId, now,
+    );
+  } else {
+    tx.run(
+      `INSERT INTO peer_settings (id, enabled, keep_all_evidence, peer_set_id, updated_at) VALUES (1, ?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET enabled = excluded.enabled, keep_all_evidence = excluded.keep_all_evidence, peer_set_id = excluded.peer_set_id, updated_at = excluded.updated_at`,
+      enabled ? 1 : 0, keepAll ? 1 : 0, peerSetId, now,
+    );
+  }
+  tx.appendEvent("peer.configured", { type: "peer_settings", id: "1" }, { enabled, keep_all_evidence: keepAll, auto_update_peers: autoUpdate, peer_set_id: peerSetId });
   return settings(tx);
 }
 

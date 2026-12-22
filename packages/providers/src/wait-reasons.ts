@@ -98,6 +98,33 @@ export const ANTIGRAVITY_WAIT_REASONS: Readonly<Record<string, WaitReason>> = Ob
   ask_question: "question",
 });
 
+/** Ori Code 0.20 (openrouter-transcript.ts): each finished turn, and a turn that waits for an answer. */
+export const OPENROUTER_WAIT_REASONS: Readonly<Record<string, WaitReason>> = Object.freeze({
+  ...AGENT_REPORT_WAIT_REASONS,
+  "turn.completed": "turn_end",
+  "turn.cancelled": "turn_end",
+  "turn.failed": "turn_end",
+  "wait.ask_user": "question",
+  "wait.other": "question",
+});
+
+/** Grok Build CLI 1.0.116 (grok-transcript.ts): each finished turn, and an unanswered ask_user_question. */
+export const GROK_WAIT_REASONS: Readonly<Record<string, WaitReason>> = Object.freeze({
+  ...AGENT_REPORT_WAIT_REASONS,
+  turn_ended: "turn_end",
+  "turn_ended.cancelled": "turn_end",
+  "turn_ended.error": "turn_end",
+  "turn_ended.interrupted": "turn_end",
+  "resume:idle": "turn_end",
+  ask_user_question: "question",
+});
+
+/** OpenCode 2.6.6 SQLite transcript: idle ends a turn; resume:idle and idle_error do not. */
+export const OPENCODE_WAIT_REASONS: Readonly<Record<string, WaitReason>> = Object.freeze({
+  ...AGENT_REPORT_WAIT_REASONS,
+  idle: "turn_end",
+});
+
 /** The map for a provider; any other provider has only the `agent.report` names. */
 export function waitReasonsFor(provider: string): Readonly<Record<string, WaitReason>> {
   switch (provider) {
@@ -113,6 +140,12 @@ export function waitReasonsFor(provider: string): Readonly<Record<string, WaitRe
       return GEMINI_WAIT_REASONS;
     case "antigravity":
       return ANTIGRAVITY_WAIT_REASONS;
+    case "openrouter":
+      return OPENROUTER_WAIT_REASONS;
+    case "grok":
+      return GROK_WAIT_REASONS;
+    case "opencode":
+      return OPENCODE_WAIT_REASONS;
     default:
       return AGENT_REPORT_WAIT_REASONS;
   }

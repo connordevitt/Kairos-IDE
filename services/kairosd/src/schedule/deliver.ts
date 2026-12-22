@@ -49,11 +49,11 @@ export const DRAFT_POLL_MS = 1_000;
  *   retain process-only status. A Kimi resume still never
  *   types while kairosd knows the session is at a dialog (readinessCheck).
  */
-export type ReadinessSignal = "waiting_input" | "kimi_input_box" | "copilot_prompt" | "gemini_prompt" | "antigravity_prompt";
+export type ReadinessSignal = "waiting_input" | "kimi_input_box" | "copilot_prompt" | "gemini_prompt" | "antigravity_prompt" | "openrouter_prompt" | "grok_prompt" | "opencode_prompt";
 export type DeliveryMode = "resume" | "launch";
 
 export function readinessFor(provider: string, _mode: DeliveryMode): ReadinessSignal {
-  return provider === "kimi" ? "kimi_input_box" : provider === "copilot" ? "copilot_prompt" : provider === "gemini" ? "gemini_prompt" : provider === "antigravity" ? "antigravity_prompt" : "waiting_input";
+  return provider === "kimi" ? "kimi_input_box" : provider === "copilot" ? "copilot_prompt" : provider === "gemini" ? "gemini_prompt" : provider === "antigravity" ? "antigravity_prompt" : provider === "openrouter" ? "openrouter_prompt" : provider === "grok" ? "grok_prompt" : provider === "opencode" ? "opencode_prompt" : "waiting_input";
 }
 
 /** Durable states in which typing would answer a dialog instead of starting a turn. */
@@ -71,6 +71,12 @@ export interface ReadinessReads {
   geminiInputBox?(): Promise<boolean>;
   /** Current native Antigravity prompt: its question dialog is also \`waiting_input\`. */
   antigravityInputBox?(): Promise<boolean>;
+  /** Current native Ori Code prompt: an open question is also `waiting_input`. */
+  openrouterInputBox?(): Promise<boolean>;
+  /** Current native Grok Build prompt: an empty bordered prompt box after a finished turn. */
+  grokInputBox?(): Promise<boolean>;
+  /** Current native OpenCode root prompt: rejects dialogs (free-limit, approval, login) and drafts. */
+  opencodeInputBox?(): Promise<boolean>;
 }
 
 /**
@@ -87,9 +93,10 @@ export function readinessCheck(signal: ReadinessSignal, mode: DeliveryMode, runt
     if (row === null || row.epoch !== runtimeEpoch) return false;
     if (signal === "waiting_input") return row.state === "waiting_input";
     if (signal === "antigravity_prompt") return row.state === "waiting_input" && row.wait_reason !== "question" && (await reads.antigravityInputBox?.()) === true;
-    if (signal === "copilot_prompt" || signal === "gemini_prompt") {
+    if (signal === "openrouter_prompt") return row.state === "waiting_input" && row.wait_reason !== "question" && (await reads.openrouterInputBox?.()) === true;
+    if (signal === "copilot_prompt" || signal === "gemini_prompt" || signal === "grok_prompt" || signal === "opencode_prompt") {
       if (row.state !== "waiting_input" || row.wait_reason !== "turn_end" || row.status_source !== "transcript" || row.stale === true) return false;
-      return (await (signal === "copilot_prompt" ? reads.copilotInputBox : reads.geminiInputBox)?.()) === true;
+      return (await (signal === "copilot_prompt" ? reads.copilotInputBox : signal === "gemini_prompt" ? reads.geminiInputBox : signal === "grok_prompt" ? reads.grokInputBox : reads.opencodeInputBox)?.()) === true;
     }
     return !DIALOG_STATES.has(row.state) && (await reads.kimiInputBox());
   };

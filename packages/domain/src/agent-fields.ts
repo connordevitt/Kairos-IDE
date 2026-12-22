@@ -102,6 +102,14 @@ export function launchLabels(provider: string, options: unknown): LaunchLabels {
       return { cli: "gemini", model: label(flagValue(argv, ["-m", "--model"])), effort: null };
     case "antigravity":
       return { cli: "antigravity", model: label(flagValue(argv, ["--model"])), effort: label(flagValue(argv, ["--effort"])) };
+    case "openrouter":
+      return { cli: "openrouter", model: label(flagValue(argv, ["--model"])), effort: label(flagValue(argv, ["--effort"])) };
+    case "grok":
+      return { cli: "grok", model: label(flagValue(argv, ["-m", "--model"])), effort: label(flagValue(argv, ["--effort", "--reasoning-effort"])) };
+    case "opencode":
+      return { cli: "opencode", model: label(flagValue(argv, ["--model"])), effort: null };
+    case "cursor":
+      return { cli: "cursor", model: label(flagValue(argv, ["--model"])), effort: null };
     case "generic":
       return genericLabels(argv, 0);
     default:

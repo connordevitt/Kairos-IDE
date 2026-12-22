@@ -131,8 +131,8 @@ test("panel order: the switch, then the certificate notice, then Devices, the ch
   const html = render(store);
   const at = (needle) => { const i = html.indexOf(needle); assert.ok(i >= 0, needle); return i; };
   assert.ok(at('role="switch"') < at('data-notice="ct"'));
-  assert.ok(at('data-notice="ct"') < at("<h3>Devices</h3>"));
-  assert.ok(at("<h3>Devices</h3>") < at("<h3>Setup checklist</h3>"));
+  assert.ok(at('data-notice="ct"') < at("<h3>Mobile devices (iPhone &amp; Android)</h3>"));
+  assert.ok(at("<h3>Mobile devices (iPhone &amp; Android)</h3>") < at("<h3>Setup checklist</h3>"));
   assert.ok(at("<h3>Setup checklist</h3>") < at("<summary>Advanced</summary>"));
 });
 
@@ -192,8 +192,8 @@ test("devices list active devices with login, access, projects, and last seen; r
   const { store } = await loaded({ devices });
   const html = render(store);
   assert.match(html, /Alex&#x27;s iPhone<\/span><span class="connected">● connected/);
-  assert.match(html, /owner@example.com · Respond · All projects · last seen now/);
-  assert.match(html, /Work laptop[\s\S]*owner@example.com · Observe · Kairos · last seen/);
+  assert.match(html, /iPhone · cannot run sessions · owner@example.com · Respond · All projects · last seen now/);
+  assert.match(html, /Work laptop[\s\S]*Mobile device · cannot run sessions · owner@example.com · Observe · Kairos · last seen/);
   assert.doesNotMatch(html, /Old phone/);
   assert.equal(html.match(/>Revoke</g)?.length, 2);
   assert.match(html, />Pair a device</);
@@ -201,7 +201,7 @@ test("devices list active devices with login, access, projects, and last seen; r
 
   const empty = await loaded({ remote: status({ phase: "degraded", checks: checks("https_certs", null) }) });
   const emptyHtml = render(empty.store);
-  assert.match(emptyHtml, /No paired devices yet/);
+  assert.match(emptyHtml, /No paired mobile devices yet/);
   assert.match(emptyHtml, /disabled="" title="Remote access must be on and reachable">Pair a device/);
   assert.match(emptyHtml, /disabled="">Revoke all/);
 });

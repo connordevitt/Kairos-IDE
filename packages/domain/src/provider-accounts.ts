@@ -60,7 +60,7 @@
 //   @REPORT@ shell code that runs after a failed login (or nothing).
 import scripts from "./provider-scripts.json" with { type: "json" };
 
-export type AccountProvider = "claude" | "codex" | "kimi" | "copilot" | "gemini" | "antigravity" | "github";
+export type AccountProvider = "claude" | "codex" | "kimi" | "copilot" | "gemini" | "antigravity" | "openrouter" | "grok" | "opencode" | "cursor" | "github";
 
 /** One status command's raw outcome, as the host ran it. */
 export type StatusResult = { exitCode: number | null; stdout: string; stderr: string; timedOut: boolean };
@@ -111,6 +111,29 @@ export function accountState(provider: AccountProvider, result: StatusResult): A
     if (found === "setup") return { kind: "signed-out", setup: true };
     return found === undefined ? { kind: "unverified" } : { kind: found === "login" ? "signed-in" : "signed-out" };
   }
+  if (provider === "openrouter" && result.exitCode === 0) {
+    const found = /^kairos-openrouter-auth=(login|none)$/m.exec(result.stdout)?.[1];
+    return found === undefined ? { kind: "unverified" } : { kind: found === "login" ? "signed-in" : "signed-out" };
+  }
+  if (provider === "grok") {
+    if (result.exitCode !== 0) return { kind: "failed", reason: `Grok installation check failed (exit ${result.exitCode ?? "none"}).` };
+    const found = /^kairos-grok-auth=(login|shell|none)$/m.exec(result.stdout)?.[1];
+    if (found === "shell") return { kind: "signed-out", shellOnly: true };
+    return found === undefined ? { kind: "unverified" } : { kind: found === "login" ? "signed-in" : "signed-out" };
+  }
+  if (provider === "opencode") {
+    if (result.exitCode !== 0) return { kind: "failed", reason: `OpenCode installation check failed (exit ${result.exitCode ?? "none"}).` };
+    const found = /^kairos-opencode-auth=(login|shell|none|error)$/m.exec(result.stdout)?.[1];
+    if (found === "none") return { kind: "signed-out" };
+    if (found === "shell") return { kind: "signed-out", shellOnly: true };
+    if (found === "error") return { kind: "unverified" };
+    return found === undefined ? { kind: "unverified" } : { kind: "signed-in" };
+  }
+  if (provider === "cursor" && result.exitCode === 0) {
+    const found = /^kairos-cursor-auth=(login|shell|none)$/m.exec(result.stdout)?.[1];
+    if (found === "shell") return { kind: "signed-out", shellOnly: true };
+    return found === undefined ? { kind: "unverified" } : { kind: found === "login" ? "signed-in" : "signed-out" };
+  }
   // KAI-240: one marker again (GITHUB_STATUS in provider-scripts.json), so no account name or token gets here.
   if (provider === "github" && result.exitCode === 0) {
     const found = /^kairos-github-auth=(login|expired|offline|none)$/m.exec(result.stdout)?.[1];
@@ -140,9 +163,9 @@ export function accountState(provider: AccountProvider, result: StatusResult): A
   return { kind: "failed", reason: `${last.slice(0, 200)} (exit ${result.exitCode ?? "none"})` };
 }
 
-export const ACCOUNT_LABEL: Record<AccountProvider, string> = { codex: "Codex", claude: "Claude Code", kimi: "Kimi Code", copilot: "GitHub Copilot", gemini: "Gemini CLI", antigravity: "Antigravity", github: "GitHub" };
+export const ACCOUNT_LABEL: Record<AccountProvider, string> = { codex: "Codex", claude: "Claude Code", kimi: "Kimi Code", copilot: "GitHub Copilot", gemini: "Gemini CLI", antigravity: "Antigravity", openrouter: "OpenRouter (Ori)", grok: "Grok", opencode: "OpenCode", cursor: "Cursor Agent CLI", github: "GitHub" };
 /** The command each CLI installs. */
-export const ACCOUNT_CLI: Record<AccountProvider, string> = { codex: "codex", claude: "claude", kimi: "kimi", copilot: "copilot", gemini: "gemini", antigravity: "agy", github: "gh" };
+export const ACCOUNT_CLI: Record<AccountProvider, string> = { codex: "codex", claude: "claude", kimi: "kimi", copilot: "copilot", gemini: "gemini", antigravity: "agy", openrouter: "ori", grok: "grok", opencode: "opencode", cursor: "cursor-agent", github: "gh" };
 export const GITHUB_EXPIRED = "GitHub no longer accepts this sign-in. Sign in again.";
 
 /** The `command -v`-guarded status script of one provider, for any POSIX shell. */

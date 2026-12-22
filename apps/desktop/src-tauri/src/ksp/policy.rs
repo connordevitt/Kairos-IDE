@@ -233,6 +233,12 @@ pub const CONTROL_REQUESTS: &[&str] = &[
     "vault.request",
     "vault.dismiss_request",
     "vault.audit",
+    // KAI-340: project archive, restore, preview, list, and permanent deletion.
+    "project.lifecycle.preview",
+    "project.archive.list",
+    "project.archive",
+    "project.restore",
+    "project.delete",
 ];
 
 /// KAI-298's entries above (per-project encrypted Vault).

@@ -39,6 +39,14 @@ export function takePairFragment(location: LocationLike, history: HistoryLike): 
   return code === null ? null : normalizeCode(code) ?? code;
 }
 
+/** Structured platform from the user agent ("iphone", "ipad", "android", or "browser"). */
+export function detectPlatform(userAgent: string): "iphone" | "ipad" | "android" | "browser" {
+  if (/iPhone/.test(userAgent)) return "iphone";
+  if (/iPad/.test(userAgent)) return "ipad";
+  if (/Android/.test(userAgent)) return "android";
+  return "browser";
+}
+
 /** A short device name from the user agent ("iPhone", "iPad", "Android phone", "Mac"). */
 export function defaultLabel(userAgent: string): string {
   if (/iPhone/.test(userAgent)) return "iPhone";
@@ -76,7 +84,8 @@ export async function pairDevice(gateway: GatewayClient, store: DeviceStore, cod
   const trimmed = label.trim().slice(0, LABEL_MAX) || "Browser";
   const key = await generateDeviceKey();
   const publicJwk = await exportPublicJwk(key);
-  const result = await gateway.pair(normalized, publicJwk, trimmed);
+  const ua = typeof globalThis.navigator?.userAgent === "string" ? globalThis.navigator.userAgent : "";
+  const result = await gateway.pair(normalized, publicJwk, trimmed, ua ? detectPlatform(ua) : null);
   const device: StoredDevice = { device_id: result.device_id, key, label: trimmed, paired_at: now().toISOString() };
   await store.save(device);
   return { device, access: result.access, project_scope: result.project_scope };

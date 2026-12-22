@@ -226,7 +226,7 @@ export interface NotifyContext {
 
 export interface NotifyText { title: string; body: string }
 
-const CLI_NAMES: Readonly<Record<string, string>> = { claude: "Claude", codex: "Codex", kimi: "Kimi", copilot: "Copilot", gemini: "Gemini", antigravity: "Antigravity", shell: "Shell", generic: "Command" };
+const CLI_NAMES: Readonly<Record<string, string>> = { claude: "Claude", codex: "Codex", kimi: "Kimi", copilot: "Copilot", gemini: "Gemini", antigravity: "Antigravity", openrouter: "OpenRouter", grok: "Grok", opencode: "OpenCode", cursor: "Cursor", shell: "Shell", generic: "Command" };
 type ContextTask = { title: string; agents?: readonly { agent_id: string; title?: string | null; provider: string; cli?: string | null }[] } | null;
 type ContextCompletion = { claimed_outcome: string; validation_artifacts: readonly { path?: unknown }[] } | null;
 

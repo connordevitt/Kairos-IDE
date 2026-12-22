@@ -35,6 +35,10 @@ export function providerOfAgentName(name: string | null): string | null {
   if (text.includes("codex")) return "codex";
   if (text.includes("copilot")) return "copilot";
   if (text.includes("kimi")) return "kimi";
+  if (text.includes("openrouter")) return "openrouter";
+  if (text.includes("opencode")) return "opencode";
+  if (text.includes("grok")) return "grok";
+  if (text.includes("cursor")) return "cursor";
   if (text.includes("antigravity")) return "antigravity";
   if (text.includes("gemini")) return "gemini";
   return null;

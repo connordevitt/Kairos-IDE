@@ -54,6 +54,10 @@ export function ProviderGlyph(props: { provider: string }) {
   if (p === "copilot") return <Svg size={14} label="Copilot"><rect x="2" y="4" width="12" height="9" rx="4" /><path d="M5 7v2M11 7v2M6 11h4M8 2v2" /></Svg>;
   if (p === "gemini") return <Svg size={14} label="Gemini"><path d="M8 1.5C8 5.5 5.5 8 1.5 8 5.5 8 8 10.5 8 14.5 8 10.5 10.5 8 14.5 8 10.5 8 8 5.5 8 1.5Z" /></Svg>;
   if (p === "antigravity") return <Svg size={14} label="Antigravity"><path d="M2 13C5 13 5.5 3 8 3s3 10 6 10M5.5 9.5h5" /></Svg>;
+  if (p === "openrouter") return <Svg size={14} label="OpenRouter"><path d="M2 8h3c3 0 3-4 6-4h2M5 8c3 0 3 4 6 4h2M11.5 2.5L13.5 4l-2 1.5M11.5 10.5l2 1.5-2 1.5" /></Svg>;
+  if (p === "grok") return <Svg size={14} label="Grok"><path d="M3 13L13 3M12.5 8a4.5 4.5 0 0 1-6.6 4M3.5 8a4.5 4.5 0 0 1 6.6-4" /></Svg>;
+  if (p === "opencode") return <Svg size={14} label="OpenCode"><rect x="2" y="3" width="12" height="10" rx="2" /><path d="M5 7l2 1.5L5 10M8.5 10.5h2.5" /></Svg>;
+  if (p === "cursor") return <Svg size={14} label="Cursor"><path d="M3 2l10 7-5 1-2 5z" /></Svg>;
   if (p === "claude") return <Svg size={14} label="Claude"><path d="M8 2v12M2 8h12M3.8 3.8l8.4 8.4M12.2 3.8l-8.4 8.4" /></Svg>;
   return <Svg size={14} label={p === "generic" ? "Command" : p}><rect x="2" y="3" width="12" height="10" rx="2" /><path d="M5 7l2 1.5L5 10M8.5 10.5h2.5" /></Svg>;
 }

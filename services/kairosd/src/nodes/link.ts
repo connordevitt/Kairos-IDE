@@ -73,6 +73,14 @@ export class NodeLinks {
     return this.#held.get(node)?.view ?? OFF;
   }
 
+  /** KAI-343: returns the SSH node alias linked to `hostId`, or null when `hostId` is not a linked node. */
+  nodeForHost(hostId: string): string | null {
+    for (const [node, held] of this.#held) {
+      if (held.view.host_id === hostId) return node;
+    }
+    return null;
+  }
+
   /** Keeps a link to this node from now on. `ask`: request membership if this node is not a member yet. */
   link(node: string, ask: boolean): void {
     if (!isNodeName(node)) throw new TypeError(`not a node name: ${JSON.stringify(node)}`);

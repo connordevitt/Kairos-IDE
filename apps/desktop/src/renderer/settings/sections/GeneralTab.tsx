@@ -25,6 +25,8 @@ import { ReportsSettings } from "./ReportsSettings.js";
 import { DataFullNotice } from "../../viewers/DataFullNotice.js";
 import { UpdatesCard } from "../../updates/UpdatesCard.js";
 import { capital, remoteHost } from "@kairos/domain/host";
+import { listArchivedProjects, type ArchivedProjectItem } from "../../api/project-lifecycle.js";
+import { ArchivedProjectsList, ArchiveProjectDialog, DeleteProjectDialog } from "./ProjectLifecycleDialogs.js";
 
 async function copyText(text: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(text); return true; } catch { /* The webview may refuse; fall back. */ }
@@ -90,9 +92,19 @@ function ProjectsCard(props: { ctx: SettingsContext; onWizard: () => void }) {
   const projectId = chosen !== null && projects.some((p) => p.project_id === chosen) ? chosen : list.selectedProjectId ?? projects[0]?.project_id ?? null;
   const project = projects.find((p) => p.project_id === projectId) ?? null;
   const [folder, setFolder] = useState<{ projectId: string; path: string | null; error: string | null } | null>(null);
+  const [archived, setArchived] = useState<ArchivedProjectItem[]>([]);
+  const [dialog, setDialog] = useState<{ kind: "archive" | "delete"; projectId: string; name: string; isArchived?: boolean } | null>(null);
+  const [lifecycleNote, setLifecycleNote] = useState<{ text: string; preservedWorkspace: string | null } | null>(null);
   // KAI-187: All has no project folder or process; its folder is the user scope.
   const appScope = isAppProject(projectId);
   const mobile = ctx.mobile === true;
+  const loadArchived = useCallback(() => {
+    if (mobile) return;
+    listArchivedProjects(ctx.bridge)
+      .then((items) => setArchived(items))
+      .catch(() => { /* Older kairosd without archive support: keep list hidden. */ });
+  }, [ctx.bridge, mobile]);
+  useEffect(() => { loadArchived(); }, [loadArchived]);
   useEffect(() => {
     if (mobile || projectId === null || isAppProject(projectId)) return;
     const run = { live: true };
@@ -154,8 +166,64 @@ function ProjectsCard(props: { ctx: SettingsContext; onWizard: () => void }) {
             </div>
           )}
           {!mobile && project.project_id !== list.selectedProjectId && !appScope ? <SettingCaption>Process view makes this project active in the queue; the other buttons do not.</SettingCaption> : null}
+          {!mobile && !appScope ? (
+            <div className="settings-actions general-lifecycle-row" role="group" aria-label="Project lifecycle">
+              <button type="button" onClick={() => setDialog({ kind: "archive", projectId: project.project_id, name: project.name })} title="Condense into cold storage and stop agents/schedules">Archive project…</button>
+              <button type="button" className="general-danger-text" onClick={() => setDialog({ kind: "delete", projectId: project.project_id, name: project.name })} title="Permanently delete Kairos app data and vault secrets for this project">Delete project…</button>
+            </div>
+          ) : null}
         </>
       )}
+      {lifecycleNote !== null ? (
+        <div className="general-lifecycle-warn" role="status">
+          <span>{lifecycleNote.text}</span>
+          {lifecycleNote.preservedWorkspace !== null ? (
+            <span> Preserved workspace: <code className="general-code">{lifecycleNote.preservedWorkspace}</code> <button type="button" onClick={() => void copyText(lifecycleNote.preservedWorkspace!)}>Copy path</button></span>
+          ) : null}
+        </div>
+      ) : null}
+      <ArchivedProjectsList
+        bridge={ctx.bridge}
+        items={archived}
+        mobile={mobile}
+        onRestored={(name) => {
+          setLifecycleNote({ text: `Restored "${name}".`, preservedWorkspace: null });
+          loadArchived();
+          void ctx.model.load();
+        }}
+        onDelete={(item) => setDialog({ kind: "delete", projectId: item.project_id, name: item.name, isArchived: true })}
+      />
+      {dialog?.kind === "archive" ? (
+        <ArchiveProjectDialog
+          bridge={ctx.bridge}
+          projectId={dialog.projectId}
+          projectName={dialog.name}
+          onClose={() => setDialog(null)}
+          onArchived={(info) => {
+            setDialog(null);
+            setLifecycleNote({ text: info.message, preservedWorkspace: info.preservedWorkspace });
+            loadArchived();
+            void ctx.model.load();
+          }}
+        />
+      ) : null}
+      {dialog?.kind === "delete" ? (
+        <DeleteProjectDialog
+          bridge={ctx.bridge}
+          projectId={dialog.projectId}
+          projectName={dialog.name}
+          {...(dialog.isArchived !== undefined ? { archived: dialog.isArchived } : {})}
+          onClose={() => setDialog(null)}
+          {...(dialog.isArchived ? {} : { onSwitchToArchive: () => setDialog({ kind: "archive", projectId: dialog.projectId, name: dialog.name }) })}
+          onCopyPath={(p) => void copyText(p)}
+          onDeleted={(info) => {
+            setDialog(null);
+            setLifecycleNote({ text: info.message, preservedWorkspace: info.preservedWorkspace });
+            loadArchived();
+            void ctx.model.load();
+          }}
+        />
+      ) : null}
       {mobile ? null : (
         <div className="settings-actions">
           <button type="button" onClick={props.onWizard}>Open setup wizard</button>

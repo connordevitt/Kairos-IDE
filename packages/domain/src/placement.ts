@@ -289,7 +289,7 @@ function conflictText(conflict: NonNullable<PlacementPlan["conflict"]>): { messa
 type RepoRow = { project_id: string; id: string; primary_path: string; common_dir: string; integration_ref: string };
 
 function projectFacts(db: Pick<DomainQueryDb, "all">, origins: Record<string, string | null>): ProjectFacts[] {
-  const projects = db.all("SELECT id, name, task_prefix FROM projects ORDER BY id") as { id: string; name: string; task_prefix: string | null }[];
+  const projects = db.all("SELECT id, name, task_prefix FROM projects WHERE state = 'active' ORDER BY id") as { id: string; name: string; task_prefix: string | null }[];
   const repos = db.all(
     "SELECT pr.project_id, r.id, r.primary_path, r.common_dir, r.integration_ref FROM project_repositories pr JOIN repositories r ON r.id = pr.repository_id ORDER BY r.id",
   ) as RepoRow[];

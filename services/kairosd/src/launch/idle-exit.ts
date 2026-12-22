@@ -44,7 +44,7 @@ export const CLAIM_STALE_MS = 2 * 3_600_000;
  * 0.73 and Antigravity CLI 1.5 exit 0 on a `/quit` (KAI-218 evidence, stub-driven TUIs). Other
  * providers have no typed quit here and go straight to the terminate path.
  */
-export const QUIT_INPUT: Readonly<Record<string, string>> = Object.freeze({ codex: "/quit", claude: "/exit", copilot: "/exit", gemini: "/quit", antigravity: "/quit" });
+export const QUIT_INPUT: Readonly<Record<string, string>> = Object.freeze({ codex: "/quit", claude: "/exit", copilot: "/exit", gemini: "/quit", antigravity: "/quit", grok: "/quit" });
 
 /** Why `idle_exit_minutes` is unusable, or null when it is absent or valid. */
 export function idleExitProblem(value: unknown): string | null {

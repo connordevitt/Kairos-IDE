@@ -78,6 +78,8 @@ export function promptArgs(prompt: string, provider?: string): string[] {
   const text = prompt.trim();
   if (text === "") return [];
   if (provider === "copilot" || provider === "gemini" || provider === "antigravity") return ["-i", text];
+  if (provider === "grok") return ["--", text];
+  if (provider === "opencode") return ["--prompt", text];
   return text.startsWith("-") ? ["--", text] : [text];
 }
 
@@ -104,13 +106,13 @@ export function providerCreateBody(input: ProviderCreateInput): Record<string, u
     if (!input.binary || !isAbsolute(input.binary)) throw new UsageError("--provider kimi needs --binary with an absolute path");
     if (input.codexHome !== undefined) throw new UsageError("--codex-home needs --provider codex");
     options = { binary: input.binary, argv: input.argv };
-  } else if (input.provider === "claude" || input.provider === "copilot" || input.provider === "gemini" || input.provider === "antigravity") {
+  } else if (input.provider === "claude" || input.provider === "copilot" || input.provider === "gemini" || input.provider === "antigravity" || input.provider === "openrouter" || input.provider === "grok" || input.provider === "opencode") {
     // KAI-105: the Claude adapter. No --binary means the installed Claude Code (kairosd finds it).
     if (input.binary !== undefined && !isAbsolute(input.binary)) throw new UsageError("this provider takes --binary only as an absolute path");
     if (input.codexHome !== undefined) throw new UsageError("--codex-home needs --provider codex");
     options = { ...(input.binary === undefined ? {} : { binary: input.binary }), argv: input.argv };
   } else {
-    throw new UsageError(`unsupported --provider ${JSON.stringify(input.provider)}; choose generic, codex, kimi, claude, copilot, gemini, or antigravity`);
+    throw new UsageError(`unsupported --provider ${JSON.stringify(input.provider)}; choose generic, codex, kimi, claude, copilot, gemini, antigravity, openrouter, grok, or opencode`);
   }
   if (input.prompt !== undefined && input.prompt.trim() !== "") options["start_args"] = promptArgs(input.prompt, input.provider);
   if (input.role !== undefined) options["role"] = input.role;

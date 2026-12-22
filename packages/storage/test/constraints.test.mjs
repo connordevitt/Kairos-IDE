@@ -256,6 +256,8 @@ const DUPLICATES = {
   "peer_sessions(host_id,id)": `INSERT INTO peer_sessions (host_id, id) VALUES ('h-a', 'x'), ('h-a', 'x')`,
   // Migration 0032 (KAI-327): one folder per project.
   "project_folders(project_id)": `INSERT INTO project_folders (project_id, path) VALUES ('${ID.project}', '/a'), ('${ID.project}', '/b')`,
+  // Migration 0033 (KAI-340): one purge guard row per project.
+  "project_purge_guard(project_id)": `INSERT INTO project_purge_guard (project_id) VALUES ('${ID.project}'), ('${ID.project}')`,
   "peer_workspaces(host_id,id)": `INSERT INTO peer_workspaces (host_id, id) VALUES ('h-a', 'x'), ('h-a', 'x')`,
   "peer_attention(host_id,id)": `INSERT INTO peer_attention (host_id, id) VALUES ('h-a', 'x'), ('h-a', 'x')`,
   "peer_completions(host_id,id)": `INSERT INTO peer_completions (host_id, id) VALUES ('h-a', 'x'), ('h-a', 'x')`,

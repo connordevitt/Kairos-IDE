@@ -91,6 +91,8 @@ export const CALLABLE_TYPES: ReadonlySet<string> = new Set([
   // KAI-298: the Project Vault (Review's Vault tab and Vault Manager); mirrors policy.rs.
   "vault.status", "vault.list", "vault.set", "vault.delete", "vault.reveal", "vault.import_env", "vault.configure",
   "vault.unlock", "vault.lock", "vault.exec", "vault.request", "vault.dismiss_request", "vault.audit",
+  // KAI-340: project archive, restore, preview, list, and permanent deletion; mirrors policy.rs.
+  "project.lifecycle.preview", "project.archive.list", "project.archive", "project.restore", "project.delete",
 ]);
 
 export type BridgeHost = {

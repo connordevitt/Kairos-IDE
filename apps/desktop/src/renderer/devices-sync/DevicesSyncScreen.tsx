@@ -6,11 +6,10 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useNow } from "../hooks.js";
 import { IconRefresh } from "../queue/icons.js";
 import type { FileRoot, WorkbenchIntents } from "../workbench/intents.js";
-import { cellFor, cellText, clockTime, columns, headerFacts, projectRows, repoLine, repoName, syncLiveLine } from "./model.js";
-import { AddToMacSheet, ApproveSheet, JoinSheetBody, RemoveSheet, RevokeSheet, SyncSheet } from "./sheets.js";
+import { cellFor, cellText, clockTime, columns, headerFacts, platformLabel, projectRows, repoLine, repoName, schemaDiffers, syncLiveLine, versionDiffers } from "./model.js";
+import { AddToMacSheet, ApproveSheet, DeviceUpdateSheet, JoinSheetBody, RemoveSheet, RevokeSheet, SyncSheet } from "./sheets.js";
 import type { SyncStore, SyncView } from "./store.js";
 import type { CatalogProject, Cell, ConflictFile, Host, PendingJoin, Peers } from "./types.js";
-import { remoteHost, remoteHostPlural } from "@kairos/domain/host";
 
 export function useSyncView(store: SyncStore): SyncView {
   return useSyncExternalStore((notify) => store.subscribe(notify), () => store.current, () => store.current);
@@ -23,7 +22,8 @@ export type ScreenSheet =
   | { kind: "remove"; projectId: string }
   | { kind: "join" }
   | { kind: "approve"; joinId: string }
-  | { kind: "revoke"; hostId: string };
+  | { kind: "revoke"; hostId: string }
+  | { kind: "update"; hostId: string };
 
 export function DevicesSyncScreen(props: {
   store: SyncStore;
@@ -81,13 +81,14 @@ export function DevicesSyncScreen(props: {
       <section className="settings-card ds-matrix-card" aria-label="Projects on each device">
         <div className="settings-card-title"><h3>Projects on each device</h3></div>
         {view.statusRow === "missing" && view.catalogRow === "missing" ? (
-          <p className="ds-muted" data-state="missing">The device matrix is {NOT_YET} on this {remoteHost()}. It arrives with a Kairos update.</p>
+          <p className="ds-muted" data-state="missing">The device matrix is {NOT_YET} on this device. It arrives with a Kairos update.</p>
         ) : view.statusRow === "loading" && view.catalogRow === "loading" ? (
           <p className="ds-muted">Loading…</p>
         ) : (
           <Matrix cols={cols} rows={rows} view={view} now={now} selected={detail}
             onSelect={(id) => setDetail((d) => (d === id ? null : id))}
             onAdd={(id) => setSheet({ kind: "add", projectId: id })}
+            onUpdate={(hostId) => setSheet({ kind: "update", hostId })}
             {...(view.peers?.member === true ? { onRevoke: (hostId: string) => setSheet({ kind: "revoke", hostId }) } : {})} />
         )}
         {/* R3 L4-m2: the reason is on the line itself, and "previous reading" only when there is one. */}
@@ -104,9 +105,9 @@ export function DevicesSyncScreen(props: {
           onClose={() => setDetail(null)} />
       ) : null}
 
-      <section className="settings-card" aria-label="Phones">
-        <div className="settings-card-title"><h3>Phones</h3></div>
-        <p className="settings-card-detail">A phone pairs with one {remoteHost()} through Remote access and sees the projects that {remoteHost()} holds.</p>
+      <section className="settings-card" aria-label="Mobile devices (iPhone & Android)">
+        <div className="settings-card-title"><h3>Mobile devices (iPhone &amp; Android)</h3></div>
+        <p className="settings-card-detail">iPhone and Android apps connect to one device through Remote access and see the projects that device holds. They cannot run a session persistence daemon or host their own agent jobs.</p>
         {props.onOpenPhones !== undefined ? <div className="settings-card-body"><button type="button" onClick={props.onOpenPhones}>Open Remote access</button></div> : null}
       </section>
 
@@ -116,6 +117,10 @@ export function DevicesSyncScreen(props: {
       {sheet?.kind === "revoke" ? (() => {
         const host = cols.find((h) => h.hostId === sheet.hostId);
         return host === undefined ? null : <RevokeSheet store={store} hostId={host.hostId} label={host.label} onClose={() => setSheet(null)} />;
+      })() : null}
+      {sheet?.kind === "update" ? (() => {
+        const host = cols.find((h) => h.hostId === sheet.hostId && h.kind !== "phone");
+        return host === undefined ? null : <DeviceUpdateSheet store={store} host={host} view={view} onClose={() => setSheet(null)} />;
       })() : null}
       {sheet?.kind === "approve" ? (() => {
         const join = view.peers?.pendingJoins.find((j) => j.joinId === sheet.joinId);
@@ -135,9 +140,9 @@ export function YourMacs(props: {
   // The switch and live health are L2's (peer.list); L1's sync.status feeds the matrix.
   const peers = view.peers;
   return (
-    <section className="settings-card" aria-label={`Your ${remoteHostPlural()}`}>
+    <section className="settings-card" aria-label="Your devices">
       <div className="settings-card-title">
-        <h3>Your {remoteHostPlural()}</h3>
+        <h3>Your devices</h3>
         {/* Outside the peer states below, so it works while sync is missing, loading, or failed. */}
         {props.onReloadQueue !== undefined ? (
           <>
@@ -147,40 +152,52 @@ export function YourMacs(props: {
           </>
         ) : null}
       </div>
-      <p className="settings-card-detail">Keep the same projects, tasks, and task documents on every {remoteHost()} signed in to your GitHub account. {remoteHostPlural()} sync directly over Tailscale.</p>
+      <p className="settings-card-detail">Keep the same projects, tasks, and task documents on every device signed in to your GitHub account. Devices sync directly over Tailscale. Only current Tailnet devices and linked nodes are listed.</p>
       <div className="settings-card-body">
         {view.peersRow === "missing" ? (
-          <p className="ds-muted" data-state="missing">Syncing between {remoteHostPlural()} is {NOT_YET} on this {remoteHost()}. It arrives with a Kairos update.</p>
+          <p className="ds-muted" data-state="missing">Syncing between devices is {NOT_YET} on this device. It arrives with a Kairos update.</p>
         ) : peers !== null && !peers.available ? (
-          <p className="ds-muted" data-state="missing">{peers.note ?? `Syncing between ${remoteHostPlural()} is ${NOT_YET} on this ${remoteHost()}.`}</p>
+          <p className="ds-muted" data-state="missing">{peers.note ?? `Syncing between devices is ${NOT_YET} on this device.`}</p>
         ) : peers === null ? (
           <p className="ds-muted">{view.peersRow === "failed" ? `Sync status did not load${view.readError !== null ? `: ${view.readError}` : "."}` : "Loading…"}</p>
         ) : (
           <>
             <div className="ds-switch-row">
               <label className="settings-toggle-inline">
-                <input type="checkbox" role="switch" aria-label={`Sync projects with my other ${remoteHostPlural()}`} checked={peers.enabled} disabled={view.saving}
+                <input type="checkbox" role="switch" aria-label="Sync projects with my other devices" checked={peers.enabled} disabled={view.saving}
                   onChange={(e) => void store.setEnabled(e.target.checked)} />
-                <span>Sync projects with my other {remoteHostPlural()}</span>
+                <span>Sync projects with my other devices</span>
               </label>
               {view.saving ? <span className="ds-muted">Saving…</span> : null}
             </div>
             {view.error !== null ? <p className="mark-error" role="alert">Could not save: {view.error}</p> : null}
             {/* Live health, kept apart from the saved switch as M12 keeps them. */}
             <div className={`ds-live ${peers.phase}`} data-phase={peers.phase}>{syncLiveLine(peers)}</div>
-            {peers.enabled ? <p className="ds-muted">Sync also keeps Remote access on, so your other {remoteHostPlural()} can reach this one.</p> : null}
+            {peers.enabled ? <p className="ds-muted">Sync also keeps Remote access on, so your other devices can reach this one.</p> : null}
             {/* M21 section 7: large evidence files arrive when opened, unless this is on. */}
             <div className="ds-switch-row ds-sub" data-state={peers.keepAllEvidence === null ? "missing" : undefined}>
               {peers.keepAllEvidence === null ? (
-                <span className="ds-muted">Keep all evidence on this {remoteHost()}: {NOT_YET}</span>
+                <span className="ds-muted">Keep all evidence on this device: {NOT_YET}</span>
               ) : (
                 <label className="settings-toggle-inline">
-                  <input type="checkbox" role="switch" aria-label={`Keep all evidence on this ${remoteHost()}`} checked={peers.keepAllEvidence} disabled={view.saving}
+                  <input type="checkbox" role="switch" aria-label="Keep all evidence on this device" checked={peers.keepAllEvidence} disabled={view.saving}
                     onChange={(e) => void store.setKeepAllEvidence(e.target.checked)} />
-                  <span>Keep all evidence on this {remoteHost()}</span>
+                  <span>Keep all evidence on this device</span>
                 </label>
               )}
               <small className="ds-muted">Otherwise large screenshots and recordings download when you open them.</small>
+            </div>
+            <div className="ds-switch-row ds-sub" data-state={peers.autoUpdatePeers == null ? "missing" : undefined}>
+              {peers.autoUpdatePeers == null ? (
+                <span className="ds-muted">Auto-update connected devices after a drain: {NOT_YET}</span>
+              ) : (
+                <label className="settings-toggle-inline">
+                  <input type="checkbox" role="switch" aria-label="Auto-update connected devices after a drain" checked={peers.autoUpdatePeers} disabled={view.saving}
+                    onChange={(e) => void store.setAutoUpdatePeers(e.target.checked)} />
+                  <span>Auto-update connected devices after a drain</span>
+                </label>
+              )}
+              <small className="ds-muted">After a drain finishes here, connected devices and linked nodes update automatically.</small>
             </div>
           </>
         )}
@@ -200,7 +217,7 @@ function GithubLine(props: { view: SyncView; onRecheck: () => void }) {
       <span className="ds-key">GitHub</span>
       {github.state === "signed_in" ? <span>Signed in as {github.login ?? "your account"}</span>
         : github.state === "missing" ? <span className="ds-warn">GitHub CLI is not installed. In Terminal, run <code>brew install gh</code>, then <code>gh auth login</code>.</span>
-        : github.state === "signed_out" ? <span className="ds-warn">Not signed in. In Terminal, run <code>gh auth login</code> with the account your other {remoteHostPlural()} use.</span>
+        : github.state === "signed_out" ? <span className="ds-warn">Not signed in. In Terminal, run <code>gh auth login</code> with the account your other devices use.</span>
         : <span className="ds-warn">{github.guidance ?? "Kairos could not read your GitHub account."}</span>}
       {github.state !== "signed_in" ? <button type="button" onClick={props.onRecheck}>Check again</button> : null}
     </div>
@@ -220,8 +237,8 @@ function JoinLine(props: { peers: Peers; onJoin: () => void; onReview: (join: Pe
       ))}
       {!peers.member ? (
         <div className="ds-line">
-          <span className="ds-key">Other {remoteHostPlural()}</span>
-          <span>{peers.myJoin?.state === "pending" ? `Waiting for approval on ${peers.myJoin.memberLabel ?? `another ${remoteHost()}`}` : peers.joinable.length > 0 ? `Your other ${remoteHostPlural()} are syncing` : `No other ${remoteHost()} is syncing yet`}</span>
+          <span className="ds-key">Other devices</span>
+          <span>{peers.myJoin?.state === "pending" ? `Waiting for approval on ${peers.myJoin.memberLabel ?? "another device"}` : peers.joinable.length > 0 ? "Your other devices are syncing" : "No other device is syncing yet"}</span>
           <button type="button" onClick={props.onJoin}>{peers.myJoin?.state === "pending" ? "Show code" : "Join"}</button>
         </div>
       ) : null}
@@ -242,12 +259,12 @@ export function JoinSheet(props: { store: SyncStore; view: SyncView; notHere: Ca
     props.onClose();
   };
   return (
-    <SyncSheet title={`Join your other ${remoteHostPlural()}`} onClose={props.onClose}>
+    <SyncSheet title="Join your other devices" onClose={props.onClose}>
       <JoinSheetBody joinable={peers?.joinable ?? []} myJoin={peers?.myJoin ?? null} busy={busy} error={error} addAll={addAll} notInstalled={props.notHere.length}
         onAddAll={setAddAll} onClose={props.onClose} onDone={done}
         onJoin={(id) => {
           setBusy(true);
-          void store.joinRequest(id).then((r) => { setBusy(false); if (!r.ok) setError(r.missing ? `Joining is ${NOT_YET} on this ${remoteHost()}.` : r.message); });
+          void store.joinRequest(id).then((r) => { setBusy(false); if (!r.ok) setError(r.missing ? `Joining is ${NOT_YET} on this device.` : r.message); });
         }} />
     </SyncSheet>
   );
@@ -261,8 +278,10 @@ export function Matrix(props: {
   selected: string | null;
   onSelect: (projectId: string) => void;
   onAdd: (projectId: string) => void;
-  /** Present on a member Mac: each other Mac's header offers Stop syncing (peer.revoke). */
+  /** Present on a member device: each other host's header offers Stop syncing (peer.revoke). */
   onRevoke?: (hostId: string) => void;
+  /** Opens drain & install options for any host device (this device or a connected peer/node). */
+  onUpdate?: (hostId: string) => void;
 }) {
   const { cols, rows, now } = props;
   const me = cols[0]!;
@@ -274,11 +293,21 @@ export function Matrix(props: {
             <th scope="col" className="ds-corner">Project</th>
             {cols.map((host) => (
               <th key={host.hostId} scope="col" className={`ds-host ${host.kind}`} data-host={host.hostId}>
-                <span className="ds-host-name">{host.kind === "this" ? `${host.label} (this ${remoteHost()})` : host.label}</span>
+                <span className="ds-host-name">{host.kind === "this" ? `${host.label} (this device)` : host.kind === "phone" ? `${host.label} (${platformLabel(host.platform, host.label)})` : host.label}</span>
                 {host.model !== null ? <span className="ds-fact">{host.model}</span> : null}
                 {headerFacts(host, me, now).map((f) => <span key={f.text} className={`ds-fact${f.tone !== undefined ? ` ${f.tone}` : ""}`}>{f.text}</span>)}
-                {host.kind === "mac" && props.onRevoke !== undefined ? (
-                  <button type="button" className="ds-link ds-revoke" onClick={() => props.onRevoke!(host.hostId)}>Stop syncing</button>
+                {host.kind !== "phone" && (props.onUpdate !== undefined || (host.kind === "mac" && props.onRevoke !== undefined)) ? (
+                  <div className="ds-host-actions">
+                    {props.onUpdate !== undefined ? (
+                      <button type="button" className={`ds-link ds-update${versionDiffers(host, me) || schemaDiffers(host, me) ? " warn" : ""}`}
+                        onClick={() => props.onUpdate!(host.hostId)}>
+                        {versionDiffers(host, me) ? "Drain / Update…" : "Drain options…"}
+                      </button>
+                    ) : null}
+                    {host.kind === "mac" && props.onRevoke !== undefined ? (
+                      <button type="button" className="ds-link ds-revoke" onClick={() => props.onRevoke!(host.hostId)}>Stop syncing</button>
+                    ) : null}
+                  </div>
                 ) : null}
               </th>
             ))}
@@ -313,7 +342,7 @@ export function MatrixCell(props: { cell: Cell; host: Host; now: number; onAdd?:
       <span className="ds-cell-label">{text.label}</span>
       {text.detail !== null ? <span className="ds-cell-detail">{text.detail}</span> : null}
       {cell.kind === "not_here" && host.kind === "this" && props.onAdd !== undefined ? (
-        <button type="button" className="ds-add" onClick={props.onAdd}>Add to this {remoteHost()}</button>
+        <button type="button" className="ds-add" onClick={props.onAdd}>Add to this device</button>
       ) : null}
       {cell.kind === "conflict" && props.onOpen !== undefined ? <button type="button" className="ds-link" onClick={props.onOpen}>Show copies</button> : null}
     </td>
@@ -362,12 +391,12 @@ export function ProjectDetail(props: {
   const installedHere = hereKind !== "not_here" && hereKind !== "offline";
 
   return (
-    <section className="settings-card ds-detail" aria-label={`${project.name} on each ${remoteHost()}`}>
+    <section className="settings-card ds-detail" aria-label={`${project.name} on each device`}>
       <div className="settings-card-title">
         <h3>{project.name}</h3>
         <span className="ds-spacer" />
-        {installedHere ? <button type="button" className="danger" onClick={props.onRemove}>Remove from this {remoteHost()}</button>
-          : hereKind === "not_here" ? <button type="button" className="primary" onClick={props.onAdd}>Add to this {remoteHost()}</button> : null}
+        {installedHere ? <button type="button" className="danger" onClick={props.onRemove}>Remove from this device</button>
+          : hereKind === "not_here" ? <button type="button" className="primary" onClick={props.onAdd}>Add to this device</button> : null}
         <button type="button" onClick={props.onClose} aria-label="Close project detail">Close</button>
       </div>
       <h4>Repositories</h4>
@@ -397,7 +426,7 @@ export function ProjectDetail(props: {
       </ul>
       <h4>Conflict copies</h4>
       {conflicts === "loading" ? <p className="ds-muted">Loading…</p>
-        : conflicts === "missing" ? <p className="ds-muted" data-state="missing">Conflict copies are {NOT_YET} on this {remoteHost()}.</p>
+        : conflicts === "missing" ? <p className="ds-muted" data-state="missing">Conflict copies are {NOT_YET} on this device.</p>
         : typeof conflicts === "string" ? <p className="ds-muted">Did not load: {conflicts}</p>
         : conflicts.length === 0 ? <p className="ds-muted">None</p>
         : (

@@ -1,0 +1,12 @@
+{
+  "type": "project.restore",
+  "direction": "request",
+  "body": {
+    "command_id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f7081b0"
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/project_id",
+    "keyword": "required"
+  }
+}

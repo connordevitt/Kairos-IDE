@@ -1,7 +1,7 @@
 // Stored ask/auto/bypass values keep their existing behavior; labels belong to each provider.
 export const PERMISSION_MODES = ["ask", "auto", "bypass", "acceptEdits", "plan", "dontAsk"] as const;
 export type PermissionMode = (typeof PERMISSION_MODES)[number];
-export const PERMISSION_PROVIDERS = ["claude", "codex", "kimi", "copilot", "gemini", "antigravity"] as const;
+export const PERMISSION_PROVIDERS = ["claude", "codex", "kimi", "copilot", "gemini", "antigravity", "openrouter", "grok", "opencode"] as const;
 export type PermissionProvider = (typeof PERMISSION_PROVIDERS)[number];
 export const PROVIDER_PERMISSION_MODES: Readonly<Record<PermissionProvider, readonly PermissionMode[]>> = {
   claude: ["ask", "acceptEdits", "plan", "auto", "dontAsk", "bypass"],
@@ -10,6 +10,9 @@ export const PROVIDER_PERMISSION_MODES: Readonly<Record<PermissionProvider, read
   copilot: ["ask", "bypass"],
   gemini: ["ask", "acceptEdits", "plan", "bypass"],
   antigravity: ["ask", "acceptEdits", "plan", "auto", "bypass"],
+  openrouter: ["bypass"],
+  grok: ["ask", "acceptEdits", "plan", "auto", "bypass"],
+  opencode: ["ask", "plan", "auto"],
 };
 export const PERMISSION_LABELS: Readonly<Record<PermissionProvider, Partial<Record<PermissionMode, string>>>> = {
   claude: { ask: "Manual", acceptEdits: "Accept edits", plan: "Plan", auto: "Auto", dontAsk: "Don't ask (deny unapproved tools)", bypass: "Dangerously skip permissions" },
@@ -17,6 +20,9 @@ export const PERMISSION_LABELS: Readonly<Record<PermissionProvider, Partial<Reco
   copilot: { ask: "CLI configured default", bypass: "Allow all" },
   gemini: { ask: "Default (ask)", acceptEdits: "Auto-accept edits", plan: "Plan (read-only)", bypass: "YOLO (allow all)" },
   antigravity: { ask: "Ask", acceptEdits: "Accept edits", plan: "Plan", auto: "Auto", bypass: "Skip permissions" },
+  openrouter: { bypass: "Allow all (Ori never asks)" },
+  grok: { ask: "Ask", acceptEdits: "Accept edits", plan: "Plan", auto: "Auto-review", bypass: "Always approve" },
+  opencode: { ask: "Ask", plan: "Plan", auto: "Auto (preserve denies)" },
   kimi: { ask: "CLI default (usually Always Ask)", auto: "Ask When Needed", bypass: "Never Ask" },
 };
 export const PERMISSION_HELP: Readonly<Record<PermissionProvider, Partial<Record<PermissionMode, string>>>> = {
@@ -49,6 +55,19 @@ export const PERMISSION_HELP: Readonly<Record<PermissionProvider, Partial<Record
     plan: "--mode plan: Antigravity researches and plans before making changes.",
     auto: "--mode auto: Antigravity approves edits and actions it judges safe and asks about the rest. Business and enterprise accounts don't have it; agy then starts in its default mode.",
     bypass: "--dangerously-skip-permissions: every tool runs without asking, except what your own deny rules block.",
+  },
+  openrouter: { bypass: "Ori Code has no approval prompts: every command and edit runs without asking." },
+  grok: {
+    ask: "--permission-mode default: Grok asks before edits and before commands that are not read-only, overriding a saved default. Your saved allow rules, Claude Code's among them, still apply.",
+    acceptEdits: "Asks as Ask does, but file edits inside the worktree run automatically (--allow 'Edit(./**)').",
+    plan: "--permission-mode plan: Grok plans and does not edit files; commands can still ask.",
+    auto: "--permission-mode auto: a reviewer model approves actions it judges safe; Grok asks about the rest.",
+    bypass: "--permission-mode bypassPermissions: tools run without asking, except what your own deny rules block.",
+  },
+  opencode: {
+    ask: "Ask: OpenCode requests approval before running tools.",
+    plan: "Plan: built-in plan agent with edit and shell denied (not an OS sandbox).",
+    auto: "--auto: approves tool requests except explicit provider denies; it is not Bypass.",
   },
   kimi: {
     ask: "No permission flag: Kimi normally starts in Always Ask. Its own default_permission_mode setting takes precedence if configured.",

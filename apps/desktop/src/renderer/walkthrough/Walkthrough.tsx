@@ -490,5 +490,8 @@ const PROFILE_NOTES: Record<LaunchProfile, string> = {
   copilot: "GitHub Copilot CLI. Sign-in and model access are verified by Copilot when you launch.",
   gemini: "Google Gemini CLI, with a Code Assist license, Vertex AI or a Gemini API key; Google checks access when you launch.",
   antigravity: "Google Antigravity CLI (agy), with your Google account; free, AI Pro and Ultra accounts work.",
+  openrouter: "OpenRouter's Ori CLI, with your OpenRouter credits. It never asks before it runs a command.",
+  grok: "xAI's Grok Build CLI, with your xAI account. API-key route verified; signed-in daemon route QA (L1–L4) pending.",
+  opencode: "OpenCode CLI, with OpenRouter or available free models.",
   shell: "Your login shell in the agent's worktree, for any command or script.",
 };

@@ -1,7 +1,7 @@
 // KAI-306: the devices whose settings the desktop's Settings can show: this computer, each paired phone,
 // each other computer in the sync set, and each SSH node. Every fact comes from rows the app already
 // reads (devices-sync/store.ts and launch.devices).
-import { remoteHost, remoteHostPlural } from "@kairos/domain/host";
+import { remoteHost } from "@kairos/domain/host";
 import type { SyncView } from "../../devices-sync/store.js";
 import { lastSeenText, type LaunchDevice } from "../../queue/LaunchDevices.js";
 
@@ -40,8 +40,8 @@ export function settingsTargets(sync: Pick<SyncView, "status" | "phones"> | null
 }
 
 const GROUPS: readonly { kind: SettingsTarget["kind"]; title: () => string }[] = [
-  { kind: "phone", title: () => "Paired phones" },
-  { kind: "host", title: () => `Other ${remoteHostPlural()}` },
+  { kind: "phone", title: () => "Mobile devices (iPhone & Android)" },
+  { kind: "host", title: () => "Other devices" },
   { kind: "node", title: () => "Cluster nodes" },
 ];
 
@@ -54,7 +54,7 @@ export function targetGroups(targets: readonly SettingsTarget[]): { title: strin
 export function whoseSettings(target: SettingsTarget): string | null {
   switch (target.kind) {
     case "this": return null;
-    case "phone": return `These are ${target.label}'s own settings (${target.status}).`;
+    case "phone": return `${target.label} is a mobile companion device (${target.status}). It cannot run a session persistence daemon or host its own agent jobs.`;
     case "host": return `These are ${target.label}'s settings (${target.status}). Changes are saved on ${target.label}, not on this ${remoteHost()}.`;
     case "node": return `${target.label} is a cluster node (${target.status}).`;
   }

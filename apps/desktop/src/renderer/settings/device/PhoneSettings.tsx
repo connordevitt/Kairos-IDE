@@ -59,6 +59,8 @@ export function PhoneSettingsView(props: {
   return (
     <>
       <DeliveryNote label={label} connected={record.connected} waiting={waiting} />
+      <SettingsSection title="Mobile companion device"
+        detail={`${label} connects through Remote access to view and control this ${host}. Mobile apps (iPhone and Android) cannot run a session persistence daemon or host their own agent jobs.`} />
       <SettingsSection title="Terminals on this phone" detail={`How agent terminals are drawn on ${label}. They never resize this ${host}'s terminals.`}>
         <SettingRow label="Line breaks" detail={wrap ? "Agent text wraps at the phone's width." : `Shows this ${host}'s lines as they are, scaled down to fit the phone.`}>
           <div className="settings-line-breaks"><Segmented<LineBreaks> label="Line breaks" value={wrap ? "wrap" : "mac"} choices={lineBreaks()} onChange={(next) => change({ "terminal.line_breaks": next })} /></div>

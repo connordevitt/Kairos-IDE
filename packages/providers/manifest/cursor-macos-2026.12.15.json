@@ -1,0 +1,280 @@
+{
+  "provider": "cursor",
+  "adapter": "full",
+  "version_range": ">=2026.12.15 <2026.12.16",
+  "os": "macos",
+  "version_probe": {
+    "value": [
+      "--version"
+    ],
+    "state": "verified-local",
+    "source": "docs/evidence/cursor-native-integration-plan.md C1"
+  },
+  "launch": {
+    "supported": {
+      "value": false,
+      "state": "verified-local",
+      "source": "docs/evidence/cursor-native-integration-plan.md C4: native instruction/lifecycle qualification incomplete; fail closed"
+    },
+    "argv_template": {
+      "value": [
+        "<abs cursor-agent>",
+        "--trust",
+        "<permission flags>",
+        "--",
+        "<first prompt>"
+      ],
+      "state": "verified-local",
+      "source": "docs/evidence/cursor-native-integration-plan.md C1,C3"
+    },
+    "forbidden_flags": {
+      "value": [
+        "--resume",
+        "--continue",
+        "-p",
+        "--print",
+        "--output-format",
+        "--stream-partial-output",
+        "--workspace",
+        "--add-dir",
+        "--mode",
+        "--plan",
+        "--force",
+        "-f",
+        "--yolo",
+        "--auto-review",
+        "--trust",
+        "--api-key",
+        "--api-key-file",
+        "--endpoint",
+        "--plugin-dir",
+        "--worktree"
+      ],
+      "state": "verified-local",
+      "source": "docs/evidence/cursor-native-integration-plan.md C1"
+    },
+    "prerequisites": {
+      "value": [
+        "Cursor account or supported API credential; live sign-in QA outstanding"
+      ],
+      "state": "verified-local",
+      "source": "docs/evidence/cursor-native-integration-plan.md C2"
+    },
+    "cwd_flag": {
+      "value": "--workspace",
+      "state": "verified-local",
+      "source": "docs/evidence/cursor-native-integration-plan.md C1"
+    },
+    "config_flag": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "No per-run settings override qualified"
+    },
+    "context_config_key": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "No injection config key qualified"
+    },
+    "context_file_flag": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Verify --add-dir instruction marker delivery and resume refresh"
+    },
+    "sandbox_flag": {
+      "value": "--sandbox",
+      "state": "verified-local",
+      "source": "docs/evidence/cursor-native-integration-plan.md C1"
+    },
+    "sandbox_mode": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Qualify enabled/disabled isolation, not just flag parsing"
+    },
+    "approval_flag": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Qualify permission semantics with actual tools"
+    },
+    "approval_policy": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Qualify saved/resumed elevated sessions"
+    },
+    "no_alt_screen_flag": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Post-login TUI not yet qualified"
+    },
+    "home_env": {
+      "value": "HOME",
+      "state": "verified-local",
+      "source": "docs/evidence/cursor-native-integration-plan.md C2"
+    },
+    "permission_modes": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Ask/plan flags parse; live tool and default/reset semantics await QA"
+    }
+  },
+  "identity": {
+    "conversation_id_sources": {
+      "value": [
+        "prompt-stream:system.init.session_id"
+      ],
+      "state": "verified-local",
+      "source": "docs/evidence/cursor-native-integration-plan.md C3"
+    },
+    "id_in_child_env": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "No assignable identity environment qualified"
+    },
+    "transcript_path_pattern": {
+      "value": "~/.cursor/chats/<workspace hash>/<chat UUID>/meta.json",
+      "state": "verified-local",
+      "source": "docs/evidence/cursor-native-integration-plan.md C3: metadata only; no structured transcript qualified"
+    },
+    "rollout_session_meta_is_thread_id": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Codex-specific, not applicable"
+    }
+  },
+  "status_sources": [
+    {
+      "kind": "process",
+      "rank": 2,
+      "available": {
+        "value": true,
+        "state": "verified-local",
+        "source": "docs/evidence/cursor-native-integration-plan.md Kairos generic host channel"
+      },
+      "maps_to_runtime_states": {
+        "value": {},
+        "state": "verified-local",
+        "source": "docs/evidence/cursor-native-integration-plan.md Kairos generic host channel"
+      },
+      "expiry_seconds": {
+        "value": 5,
+        "state": "inferred",
+        "source": "M8 status policy",
+        "settle_by": "Existing generic policy, unchanged"
+      },
+      "preconditions": {
+        "value": [],
+        "state": "verified-local",
+        "source": "docs/evidence/cursor-native-integration-plan.md Kairos generic host channel"
+      }
+    },
+    {
+      "kind": "heuristic",
+      "rank": 1,
+      "available": {
+        "value": true,
+        "state": "verified-local",
+        "source": "docs/evidence/cursor-native-integration-plan.md Kairos generic host channel"
+      },
+      "maps_to_runtime_states": {
+        "value": {},
+        "state": "verified-local",
+        "source": "docs/evidence/cursor-native-integration-plan.md Kairos generic host channel"
+      },
+      "expiry_seconds": {
+        "value": 120,
+        "state": "inferred",
+        "source": "M8 status policy",
+        "settle_by": "Existing generic policy, unchanged"
+      },
+      "preconditions": {
+        "value": [],
+        "state": "verified-local",
+        "source": "docs/evidence/cursor-native-integration-plan.md Kairos generic host channel"
+      }
+    }
+  ],
+  "resume": {
+    "supported": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Verify --resume <UUID> with current instructions and no prompt replay"
+    },
+    "by": {
+      "value": "conversation_id",
+      "state": "documented",
+      "source": "cursor-agent --help"
+    },
+    "argv_template": {
+      "value": [
+        "--resume",
+        "<exact chat UUID>"
+      ],
+      "state": "documented",
+      "source": "cursor-agent --help"
+    }
+  },
+  "approvals": {
+    "waiting_observable_via": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Capture native tool approvals at narrow and wide widths"
+    },
+    "answer_in_terminal": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Verify approval defaults, interrupt and quit"
+    }
+  },
+  "sandbox": {
+    "available": {
+      "value": true,
+      "state": "documented",
+      "source": "cursor-agent --help: --sandbox enabled|disabled"
+    },
+    "modes": {
+      "value": [
+        "enabled",
+        "disabled"
+      ],
+      "state": "documented",
+      "source": "cursor-agent --help"
+    },
+    "default_mode": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Saved config and runtime behavior need qualification"
+    }
+  },
+  "hooks": {
+    "kairos_policy": {
+      "value": "none",
+      "state": "verified-local",
+      "source": "docs/evidence/cursor-native-integration-plan.md C5"
+    },
+    "config_override_shape": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "No per-run hooks override qualified; do not write user/worktree hooks"
+    },
+    "sandbox_reaches_sink": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "No Kairos hook configured"
+    },
+    "reports_interrupt": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "No interrupt event qualified"
+    }
+  },
+  "structured_stream": {
+    "tui_thread_subscription": {
+      "value": "unknown",
+      "state": "unknown",
+      "settle_by": "Print stream is not a native TUI subscription"
+    }
+  },
+  "reviewed": {
+    "by_task": "KAI-344",
+    "at": "2026-12-21"
+  }
+}

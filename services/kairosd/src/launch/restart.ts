@@ -14,7 +14,7 @@
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync } from "node:fs";
 import { homedir, uptime } from "node:os";
 import { join } from "node:path";
-import { antigravityOpenQuestion, antigravityQuestionShown, antigravityTranscriptPath, classifyAntigravityRecord, classifyClaudeRecord, classifyGeminiRecord, classifyKimiRecord, copilotTranscriptPath, claudeSessionIdFor, claudeTranscriptPath, geminiTranscriptPath, locateKimiWire, type ManifestEntry } from "@kairos/providers";
+import { grokSessionIdFor, grokTranscriptPath, grokTurnState, antigravityOpenQuestion, antigravityQuestionShown, antigravityTranscriptPath, classifyAntigravityRecord, classifyClaudeRecord, classifyGeminiRecord, classifyKimiRecord, copilotTranscriptPath, claudeSessionIdFor, claudeTranscriptPath, geminiTranscriptPath, locateKimiWire, type ManifestEntry } from "@kairos/providers";
 import { resumeMode } from "./lifecycle-module.js";
 import { HOST_MAX_SESSIONS } from "./slots.js";
 import type { StopMarker } from "../state.js";
@@ -91,7 +91,7 @@ export const PAUSE_QUESTION_NOTE = "Kairos paused your session while you were wa
  * at an idle prompt Ctrl-C would only arm "Press Ctrl+C again to exit"; KAI-218 evidence), and
  * Antigravity CLI 1.5 and 1.6 the same, except at an edit approval, which Esc does not close.
  */
-export const INTERRUPT_KEYS: Readonly<Record<string, string>> = Object.freeze({ claude: "\u001b", codex: "\u001b", kimi: "\u0003", copilot: "\u0003", gemini: "\u001b", antigravity: "\u001b" });
+export const INTERRUPT_KEYS: Readonly<Record<string, string>> = Object.freeze({ claude: "\u001b", codex: "\u001b", kimi: "\u0003", copilot: "\u0003", gemini: "\u001b", antigravity: "\u001b", grok: "\u0003" });
 /**
  * Each provider's own quit, typed as a prompt. Claude asks "Background work is running" when a
  * background shell lives; its default choice is "Exit and stop tasks", so one more Enter confirms.
@@ -105,6 +105,7 @@ export const QUIT_KEYS: Readonly<Record<string, { text: string; confirm: boolean
   copilot: { text: "/exit", confirm: false },
   gemini: { text: "/quit", confirm: false },
   antigravity: { text: "/quit", confirm: false, prompt_only: true },
+  grok: { text: "/quit", confirm: false, prompt_only: true },
 });
 
 const SIGNAL_EXIT_CODES = new Set([129, 130, 137, 143]);
@@ -427,6 +428,7 @@ export function transcriptPathFor(c: Pick<RestartCandidate, "provider" | "provid
       const path = c.provider_session_id === null ? null : antigravityTranscriptPath(c.provider_home ?? join(home, ".gemini", "antigravity-cli"), c.provider_session_id);
       return path !== null && existsSync(path) ? path : null;
     }
+    if (c.provider === "grok") return grokTranscriptPath(c.provider_home ?? join(home, ".grok"), c.cwd, c.provider_session_id ?? grokSessionIdFor(c.session_id, c.runtime_epoch));
     if (c.provider === "codex") {
       return c.provider_session_id === null ? null : findCodexRollout(c.provider_home ?? join(home, ".codex"), c.provider_session_id);
     }
@@ -442,7 +444,7 @@ export function transcriptPathFor(c: Pick<RestartCandidate, "provider" | "provid
 }
 
 const TURN_READERS: Readonly<Record<string, (lines: readonly string[], whole: boolean) => TurnState>> = {
-  claude: claudeTurnState, codex: codexTurnState, kimi: kimiTurnState, copilot: copilotTurnState, gemini: geminiTurnState, antigravity: antigravityTurnState,
+  claude: claudeTurnState, codex: codexTurnState, kimi: kimiTurnState, copilot: copilotTurnState, gemini: geminiTurnState, antigravity: antigravityTurnState, grok: grokTurnState,
 };
 
 /**

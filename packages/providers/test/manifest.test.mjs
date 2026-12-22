@@ -19,7 +19,7 @@ function facts(node, path = "", out = []) {
 }
 
 test("every shipped manifest entry follows the evidence rules (settle_by on unknown, inferred, reported; a source on verified)", () => {
-  assert.deepEqual(entries.map((e) => `${e.provider}/${e.os}`).sort(), ["antigravity/macos", "antigravity/macos", "claude/macos", "codex/macos", "codex/macos", "copilot/macos", "gemini/macos", "generic/macos", "kimi/macos", "kimi/macos", "kimi/macos", "kimi/macos"]);
+  assert.deepEqual(entries.map((e) => `${e.provider}/${e.os}`).sort(), ["antigravity/macos", "antigravity/macos", "claude/macos", "codex/macos", "codex/macos", "copilot/macos", "cursor/macos", "gemini/macos", "generic/macos", "grok/macos", "kimi/macos", "kimi/macos", "kimi/macos", "kimi/macos", "opencode/macos", "openrouter/macos"]);
   for (const e of entries) assert.deepEqual(manifestProblems(e), [], `${e.provider}`);
 });
 

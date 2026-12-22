@@ -6,7 +6,7 @@ import { realpathSync } from "node:fs";
 import { tmpdir, totalmem } from "node:os";
 import { basename, join, win32 } from "node:path";
 import { resolveGenericArgv } from "./resolve-binary.js";
-import { DEFAULT_TMP_ROOTS, genericAdapter, hookClientProblems, inspectHookClient, kimiAdoptedStatusEntry, loadManifest, onLaunchOutput, selectEntry, startHookHealth, unknownEntry, type HookClientPaths, type HookHealthState, type LaunchSpec, type ManifestEntry, type ProviderAdapter } from "@kairos/providers";
+import { DEFAULT_TMP_ROOTS, genericAdapter, hookClientProblems, inspectHookClient, kimiAdoptedStatusEntry, loadManifest, onLaunchOutput, opencodeAdapter, selectEntry, startHookHealth, unknownEntry, type HookClientPaths, type HookHealthState, type LaunchSpec, type ManifestEntry, type ProviderAdapter } from "@kairos/providers";
 import { isNodeName, nodeTerminalArgv } from "@kairos/remote";
 import { Git, RepoMutex, gitChildEnvironment, locateGit, inspectWorkspace as inspectWorkspaceGit, type CapturedEnvironment, type WorkspaceView } from "@kairos/git";
 import type { CapturedStatusInputs } from "@kairos/domain";
@@ -16,6 +16,10 @@ import type { SessionRecord, SessionState } from "../state.js";
 import { codexBinding, installHookClient } from "./codex.js";
 import { copilotBinding } from "./copilot.js";
 import { geminiBinding } from "./gemini.js";
+import { openrouterBinding } from "./openrouter.js";
+import { grokBinding } from "./grok.js";
+import { opencodeBinding } from "./opencode.js";
+import { cursorBinding } from "./cursor.js";
 import { antigravityBinding } from "./antigravity.js";
 import { kimiBinding } from "./kimi.js";
 import { claudeBinding } from "./claude.js";
@@ -191,7 +195,7 @@ export class LaunchRuntime {
     const env = options.env ?? process.env;
     const git = new Git({ gitPath: options.gitPath ?? DEFAULT_GIT, env: gitChildEnvironment(env, options.captured ?? {}, env["SSH_AUTH_SOCK"] ?? null) });
     this.#git = git;
-    const providers = options.providers ?? { generic: genericBinding(env, { supportDir: options.supportDir, socketPath: options.socketPath, node: options.node, trace: options.trace }), codex: codexBinding({ supportDir: options.supportDir, socketPath: options.socketPath, env, ...(options.node === undefined ? {} : { node: options.node }) }), kimi: kimiBinding({ env }), copilot: copilotBinding({ env }), gemini: geminiBinding({ env }), antigravity: antigravityBinding({ supportDir: options.supportDir, socketPath: options.socketPath, env, trace: options.trace, ...(options.node === undefined ? {} : { node: options.node }) }), claude: claudeBinding({ supportDir: options.supportDir, socketPath: options.socketPath, env, trace: options.trace, ...(options.node === undefined ? {} : { node: options.node }) }) };
+    const providers = options.providers ?? { generic: genericBinding(env, { supportDir: options.supportDir, socketPath: options.socketPath, node: options.node, trace: options.trace }), codex: codexBinding({ supportDir: options.supportDir, socketPath: options.socketPath, env, ...(options.node === undefined ? {} : { node: options.node }) }), kimi: kimiBinding({ env }), copilot: copilotBinding({ env }), gemini: geminiBinding({ env }), openrouter: openrouterBinding({ supportDir: options.supportDir, env, ...(options.node === undefined ? {} : { node: options.node }) }), grok: grokBinding({ env }), opencode: opencodeBinding({ adapter: opencodeAdapter, env }), cursor: cursorBinding({ env }), antigravity: antigravityBinding({ supportDir: options.supportDir, socketPath: options.socketPath, env, trace: options.trace, ...(options.node === undefined ? {} : { node: options.node }) }), claude: claudeBinding({ supportDir: options.supportDir, socketPath: options.socketPath, env, trace: options.trace, ...(options.node === undefined ? {} : { node: options.node }) }) };
     this.#ownIdentity = new OwnRolloutIdentityCoordinator({
       enqueue: (work) => {
         const pending = this.#queue.then(work);

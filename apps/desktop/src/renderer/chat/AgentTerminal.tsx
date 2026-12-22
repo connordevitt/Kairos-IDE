@@ -13,11 +13,11 @@ import type { ChatFileLink } from "./file-links.js";
 import type { ReactNode } from "react";
 
 /** Providers whose screens the chat reads (terminal-chat.ts); a plain command stays a terminal. */
-export const CHAT_PROVIDERS: ReadonlySet<string> = new Set(["claude", "codex", "kimi", "copilot", "gemini", "antigravity"]);
+export const CHAT_PROVIDERS: ReadonlySet<string> = new Set(["claude", "codex", "kimi", "copilot", "gemini", "antigravity", "openrouter", "grok", "opencode"]);
 export const chatSupported = (provider: string): boolean => CHAT_PROVIDERS.has(provider);
 
 const AGENT_NAMES: Readonly<Record<string, string>> = {
-  claude: "Claude", codex: "Codex", kimi: "Kimi", copilot: "Copilot", gemini: "Gemini", antigravity: "Antigravity",
+  claude: "Claude", codex: "Codex", kimi: "Kimi", copilot: "Copilot", gemini: "Gemini", antigravity: "Antigravity", openrouter: "OpenRouter", grok: "Grok", opencode: "OpenCode", cursor: "Cursor",
 };
 export const agentName = (provider: string): string => AGENT_NAMES[provider] ?? "Agent";
 

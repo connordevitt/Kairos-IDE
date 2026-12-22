@@ -230,7 +230,7 @@ export function AgentPane(props: { bridge: KairosBridge; agentId: string; loads:
   // launch that never spawned), the pane falls back to the command field.
   const { runtime: resumable, key: lastRuntimeKey } = relaunchRuntime(agent, resumeUnavailable);
   const relaunchViaResume = agent.provider === "generic" && resumable !== null;
-  const relaunchField = agent.provider === "codex" || agent.provider === "kimi" || agent.provider === "claude" || agent.provider === "copilot" || agent.provider === "gemini" || agent.provider === "antigravity" ? "" : relaunchFields[agent.provider] ?? rememberedField(agent.provider);
+  const relaunchField = agent.provider === "codex" || agent.provider === "kimi" || agent.provider === "claude" || agent.provider === "copilot" || agent.provider === "gemini" || agent.provider === "antigravity" || agent.provider === "openrouter" || agent.provider === "grok" || agent.provider === "opencode" ? "" : relaunchFields[agent.provider] ?? rememberedField(agent.provider);
   const relaunch = (onPhase: (p: CommandPhase) => void): Promise<CommandPhase> => {
     const plan = relaunchPlan({ provider: agent.provider, taskId: agent.task_id, agentId, runtime: agent.provider === "generic" ? resumable : runtime, field: relaunchField, flags: relaunchFlags(agent.provider) });
     if (!plan.ok) {
@@ -377,7 +377,7 @@ export function AgentPane(props: { bridge: KairosBridge; agentId: string; loads:
             <span>
               <ActionButton label="Relaunch (fresh conversation)" progressLabel="Relaunching…" onRun={relaunch} />
               {/* KAI-099: Codex and Kimi relaunch the installed CLI; only a generic command needs typing. */}
-              {relaunchViaResume || agent.provider === "codex" || agent.provider === "kimi" || agent.provider === "claude" || agent.provider === "copilot" || agent.provider === "gemini" || agent.provider === "antigravity" ? null : (
+              {relaunchViaResume || agent.provider === "codex" || agent.provider === "kimi" || agent.provider === "claude" || agent.provider === "copilot" || agent.provider === "gemini" || agent.provider === "antigravity" || agent.provider === "openrouter" || agent.provider === "grok" || agent.provider === "opencode" ? null : (
                 <input className="launch-field" aria-label={fieldLabel(agent.provider)} title={fieldLabel(agent.provider)} placeholder={fieldLabel(agent.provider)}
                   value={relaunchField} spellCheck={false}
                   onChange={(e) => { const value = e.target.value; setRelaunchFields((fields) => ({ ...fields, [agent.provider]: value })); }} />

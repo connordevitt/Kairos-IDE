@@ -85,8 +85,18 @@ export function countdown(ms: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+/** Human-readable platform tag for a paired mobile companion device. */
+export function devicePlatformLabel(device: Pick<Device, "label" | "platform">): string {
+  const explicit = device.platform ?? null;
+  if (explicit === "iphone" || /iphone/i.test(device.label)) return "iPhone";
+  if (explicit === "ipad" || /ipad/i.test(device.label)) return "iPad";
+  if (explicit === "android" || /android/i.test(device.label)) return "Android";
+  if (explicit === "browser" || /browser/i.test(device.label)) return "Browser";
+  return "Mobile device";
+}
+
 export function deviceMeta(device: Device, projects: ReadonlyArray<{ project_id: string; name: string }>, now: number): string {
-  const parts = [device.tailscale_login, ACCESS_LABEL[device.access], scopeLabel(device.project_scope, projects), `last seen ${device.connected ? "now" : ago(device.last_seen_at, now)}`]
+  const parts = [devicePlatformLabel(device), "cannot run sessions", device.tailscale_login, ACCESS_LABEL[device.access], scopeLabel(device.project_scope, projects), `last seen ${device.connected ? "now" : ago(device.last_seen_at, now)}`]
     .filter((part): part is string => part !== null);
   // M20-C14: display parts join through the shared formatter's separator.
   return joinDisplayParts(parts);

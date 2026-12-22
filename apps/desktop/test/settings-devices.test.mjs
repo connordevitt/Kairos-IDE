@@ -51,7 +51,7 @@ test("the menu: this Mac first, then phones, other Macs and nodes, each with its
   assert.deepEqual(targets.map((t) => t.key), ["this", "phone:a", "phone:b", "host:h1", "host:h2", "node:n1", "node:n2"]);
   const menu = html(DevicePicker, { targets, value: "phone:b", onChange() {} });
   assert.match(menu, /<select aria-label="Show settings for">/, "a native select: keyboard and type-ahead come with it");
-  assert.deepEqual([...menu.matchAll(/<optgroup label="(.*?)"/g)].map((m) => m[1]), targetGroups(targets).map((g) => g.title));
+  assert.deepEqual([...menu.matchAll(/<optgroup label="(.*?)"/g)].map((m) => m[1].replaceAll("&amp;", "&")), targetGroups(targets).map((g) => g.title));
   assert.match(menu, /<option value="phone:b" selected="">Phone B \(not connected, last seen 2 h ago\)<\/option>/);
   assert.match(menu, /<option value="host:h2">Laptop \(offline, last seen yesterday\)<\/option>/);
   assert.match(menu, /<option value="node:n2">n2 \(unreachable\)<\/option>/);
@@ -81,7 +81,7 @@ const phonePage = (rec, over = {}) => html(PhoneSettingsView, { label: "Phone A"
 
 test("a phone's page: its own settings are controls, the shared ones are only named", () => {
   const page = phonePage(record());
-  assert.deepEqual(titles(page).map((t) => t.replace(/this (Mac|PC|computer)$/, "this host")), ["Terminals on this phone", "Theme on this phone", "Shared with this host"]);
+  assert.deepEqual(titles(page).map((t) => t.replace(/this (Mac|PC|computer)$/, "this host")), ["Mobile companion device", "Terminals on this phone", "Theme on this phone", "Shared with this host"]);
   assert.match(page, /Phone A is connected\. Changes apply on it at once\./);
   assert.match(page, /role="radiogroup" aria-label="Line breaks"/);
   assert.match(page, /aria-label="Wrapped text size"/);

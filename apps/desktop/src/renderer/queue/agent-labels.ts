@@ -32,9 +32,9 @@ const field = (agent: AgentView, key: string): string | null => {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
 };
 
-const CLI_NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", kimi: "Kimi", copilot: "Copilot", gemini: "Gemini", antigravity: "Antigravity", shell: "Shell" };
+const CLI_NAMES: Record<string, string> = { claude: "Claude", codex: "Codex", kimi: "Kimi", copilot: "Copilot", gemini: "Gemini", antigravity: "Antigravity", openrouter: "OpenRouter", grok: "Grok", opencode: "OpenCode", cursor: "Cursor", shell: "Shell" };
 /** The CLIs that take a model, so a missing model means "the CLI's default", never "no model". */
-const MODEL_CLIS = new Set(["claude", "codex", "kimi", "copilot", "gemini", "antigravity"]);
+const MODEL_CLIS = new Set(["claude", "codex", "kimi", "copilot", "gemini", "antigravity", "openrouter", "grok", "opencode", "cursor"]);
 
 /** "Claude", "Codex", "Kimi", "Shell", or the command's own name; before KAI-104, the provider with generic as "Command". */
 export function cliLabel(agent: AgentView): string {

@@ -2,10 +2,9 @@
 // `unknown`, keeps what it recognizes, and drops what it does not, so a row whose shape
 // grows (or a field another lane has not shipped yet) never breaks the screen.
 import type {
-  CatalogHost, CatalogProject, Cell, CellKind, ConflictFile, GithubState, Host, JoinableSet, MyJoin, PendingJoin, Peers,
+  CatalogHost, CatalogProject, Cell, CellKind, ConflictFile, DevicePlatform, GithubState, Host, JoinableSet, MyJoin, PendingJoin, Peers,
   PhoneDevice, ProposedRepo, Repository, SyncPhase, SyncStatus,
 } from "./types.js";
-import { capital, remoteHost } from "@kairos/domain/host";
 
 type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Rec) : null);
@@ -26,6 +25,15 @@ export function emptyCell(kind: CellKind): Cell {
   return { kind, syncedAt: null, pendingChanges: 0, pendingBytes: 0, conflicts: 0, updateHost: null, lastSeenAt: null, behindBy: null, via: null };
 }
 
+export function inferPlatform(label: string, explicit: unknown): DevicePlatform | null {
+  if (explicit === "iphone" || explicit === "ipad" || explicit === "android" || explicit === "browser") return explicit;
+  if (/iphone/i.test(label)) return "iphone";
+  if (/ipad/i.test(label)) return "ipad";
+  if (/android/i.test(label)) return "android";
+  if (/browser/i.test(label)) return "browser";
+  return null;
+}
+
 function parseHost(v: unknown): Host | null {
   const r = rec(v);
   const hostId = str(r?.["host_id"]);
@@ -33,7 +41,7 @@ function parseHost(v: unknown): Host | null {
   return {
     hostId,
     kind: bool(r["self"]) === true ? "this" : "mac",
-    label: str(r["label"]) ?? capital(remoteHost()),
+    label: str(r["label"]) ?? "Device",
     model: str(r["model"]),
     online: bool(r["online"]),
     lastSeenAt: str(r["last_seen_at"]),
@@ -164,7 +172,7 @@ export function parsePeers(body: unknown): Peers | null {
     const joinId = str(j?.["join_id"]);
     const code = str(j?.["code"]);
     if (j === null || joinId === null || code === null || (j["state"] !== undefined && j["state"] !== "pending")) return [];
-    return [{ joinId, attentionId: str(j["attention_id"]), hostId: str(j["host_id"]) ?? "", label: str(j["label"]) ?? `A ${remoteHost()}`, model: str(j["model"]), code, requestedAt: str(j["created_at"]) }];
+    return [{ joinId, attentionId: str(j["attention_id"]), hostId: str(j["host_id"]) ?? "", label: str(j["label"]) ?? "A device", model: str(j["model"]), code, requestedAt: str(j["created_at"]) }];
   });
   return {
     ...parsePeerState({ ...r, member }, null),
@@ -179,7 +187,7 @@ export function parsePeers(body: unknown): Peers | null {
  * push, or `peer.configure`'s answer (each carries L2's SyncSwitch under `sync`). Fields the body
  * lacks keep `prev`'s values. `peer.state`'s pending_joins is a count, so the list is not read here.
  */
-export function parsePeerState(body: unknown, prev: Peers | null): Pick<Peers, "available" | "note" | "enabled" | "keepAllEvidence" | "phase" | "member" | "peerSetId" | "myJoin" | "connected" | "label"> {
+export function parsePeerState(body: unknown, prev: Peers | null): Pick<Peers, "available" | "note" | "enabled" | "keepAllEvidence" | "autoUpdatePeers" | "phase" | "member" | "peerSetId" | "myJoin" | "connected" | "label"> {
   const r = rec(body) ?? {};
   const s = rec(r["sync"]);
   const enabled = bool(s?.["enabled"]) ?? bool(r["enabled"]) ?? prev?.enabled ?? false;
@@ -189,6 +197,7 @@ export function parsePeerState(body: unknown, prev: Peers | null): Pick<Peers, "
     note: s !== null ? str(s["note"]) : prev?.note ?? null,
     enabled,
     keepAllEvidence: s !== null && "keep_all_evidence" in s ? bool(s["keep_all_evidence"]) : prev?.keepAllEvidence ?? null,
+    autoUpdatePeers: s !== null && "auto_update_peers" in s ? bool(s["auto_update_peers"]) : prev?.autoUpdatePeers ?? null,
     phase,
     member: bool(r["member"]) ?? prev?.member ?? false,
     peerSetId: s !== null && "peer_set_id" in s ? str(s["peer_set_id"]) : "peer_set_id" in r ? str(r["peer_set_id"]) : prev?.peerSetId ?? null,
@@ -225,13 +234,14 @@ export function parseConflicts(body: unknown): ConflictFile[] | null {
   });
 }
 
-/** M12 `device.list`: active phones only. */
+/** M12 `device.list`: active companion devices (iPhone, iPad, Android, browser) only. */
 export function parsePhones(body: unknown): PhoneDevice[] {
   const r = rec(body);
   return arr(r?.["devices"]).flatMap((v): PhoneDevice[] => {
     const d = rec(v);
     const deviceId = str(d?.["device_id"]);
     if (d === null || deviceId === null || d["revoked_at"] !== null && d["revoked_at"] !== undefined) return [];
-    return [{ deviceId, label: str(d["label"]) ?? "Phone", lastSeenAt: str(d["last_seen_at"]), connected: bool(d["connected"]) ?? false }];
+    const label = str(d["label"]) ?? "Phone";
+    return [{ deviceId, label, platform: inferPlatform(label, d["platform"]), lastSeenAt: str(d["last_seen_at"]), connected: bool(d["connected"]) ?? false }];
   });
 }

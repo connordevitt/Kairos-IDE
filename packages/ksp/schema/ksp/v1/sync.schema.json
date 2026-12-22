@@ -461,6 +461,14 @@
             }
           ]
         },
+        "protocol_mismatch": {
+          "type": "boolean",
+          "$comment": "KAI-343: true when the peer's sync protocol major version differs from this host's (sync is paused)."
+        },
+        "schema_skew": {
+          "type": "boolean",
+          "$comment": "KAI-343: true when only the database schema version differs (sync continues; unknown fields park)."
+        },
         "last_error": {
           "anyOf": [
             {

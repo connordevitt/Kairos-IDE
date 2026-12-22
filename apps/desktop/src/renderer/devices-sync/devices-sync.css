@@ -52,7 +52,9 @@
 .ds-cell.muted .ds-cell-label::before { background: var(--fq-text-muted); }
 .ds-cell.warn .ds-cell-label { color: var(--fq-warning); }
 .ds-cell.off .ds-cell-label { color: var(--fq-text-faint); }
-.ds-host .ds-revoke { margin-top: 6px; font-size: 11.5px; padding: 2px 8px; }
+.ds-host .ds-host-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.ds-host .ds-revoke, .ds-host .ds-update { margin-top: 0; font-size: 11.5px; padding: 2px 8px; }
+.ds-host .ds-update.warn { color: var(--fq-warning); border-color: var(--fq-warning); }
 .ds-cell .ds-add, .ds-cell .ds-link { margin-top: 5px; font-size: 11.5px; padding: 2px 8px; }
 .settings-page .devices-sync button.ds-add.ds-add.ds-add.ds-add.ds-add { background: var(--fq-accent); color: var(--fq-on-accent); border-color: transparent; font-weight: 600; }
 .devices-sync .settings-card-body > button, .devices-sync .ds-detail .settings-card-title button { align-self: flex-start; width: auto; }

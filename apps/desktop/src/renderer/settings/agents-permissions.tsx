@@ -6,7 +6,7 @@ import { permissionSetting, type CoreSettings } from "../api/core-agents.js";
 import { isProviderPermissionMode, PERMISSION_HELP, PERMISSION_LABELS, PROVIDER_PERMISSION_MODES, PERMISSION_PROVIDERS, type PermissionProvider } from "../launch-options.js";
 import { SettingCaption, SettingRow, SettingsSection } from "./primitives.js";
 
-export const PERMISSION_PROVIDER_LABEL: Readonly<Record<PermissionProvider, string>> = { claude: "Claude", codex: "Codex", kimi: "Kimi", copilot: "Copilot", gemini: "Gemini", antigravity: "Antigravity" };
+export const PERMISSION_PROVIDER_LABEL: Readonly<Record<PermissionProvider, string>> = { claude: "Claude", codex: "Codex", kimi: "Kimi", copilot: "Copilot", gemini: "Gemini", antigravity: "Antigravity", openrouter: "OpenRouter", grok: "Grok", opencode: "OpenCode" };
 
 export const PERMISSIONS_DETAIL = "The mode each provider's new agents launch in. New Task and New Agent can pick another for one launch, beside model and effort.";
 export const PERMISSIONS_CAPTION = "Each provider uses its own permission modes. These defaults apply to new agents; provider and organization policies still apply.";

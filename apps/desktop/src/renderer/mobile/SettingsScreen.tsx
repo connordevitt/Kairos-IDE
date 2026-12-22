@@ -33,7 +33,7 @@ import {
 import { readForceDom, writeForceDom } from "../terminal-renderer.js";
 import { densityPrefs, type CardMode } from "../queue/density-prefs.js";
 import { terminalColorVars, useTerminalTheme } from "./terminal-theme.js";
-import { capital, remoteHost, remoteHostPlural } from "@kairos/domain/host";
+import { capital, remoteHost } from "@kairos/domain/host";
 
 export type PairedMac = { mac: string; gateway: string; label: string; deviceId: string; pairedAt: string };
 
@@ -333,8 +333,8 @@ function MobileDevicesTab(props: { connection: ConnectionInfo | null }) {
   return (
     <>
       <ConnectionSection connection={props.connection} />
-      <SettingsSection title={`${capital(remoteHostPlural())} and paired phones`}
-        detail={`Device pairing, access levels, revocations, and ${remoteHost()}-to-${remoteHost()} peer sync are managed from your ${remoteHost()} under Settings › Devices and Remote access for security.`}>
+      <SettingsSection title="Devices and paired phones"
+        detail={`Device pairing, access levels, revocations, and device-to-device peer sync are managed from a host computer under Settings › Devices and Remote access for security. Mobile apps (iPhone and Android) cannot run a session persistence daemon or host their own agent jobs.`}>
         <p className="m-set-note">To raise or lower this phone&apos;s access level (Observe, Respond, Operate) or pair another device, open Kairos on your {remoteHost()}.</p>
       </SettingsSection>
     </>

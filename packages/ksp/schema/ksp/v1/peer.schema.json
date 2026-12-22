@@ -92,6 +92,10 @@
         "keep_all_evidence": {
           "type": "boolean",
           "$comment": "L3: sync every evidence file, not just recent ones; default false."
+        },
+        "auto_update_peers": {
+          "type": "boolean",
+          "$comment": "KAI-343: automatically update connected peer devices and linked nodes after a drain succeeds; default true."
         }
       },
       "required": [
@@ -390,12 +394,15 @@
         },
         "keep_all_evidence": {
           "type": "boolean"
+        },
+        "auto_update_peers": {
+          "type": "boolean"
         }
       },
       "required": [
         "command_id"
       ],
-      "$comment": "KAI-193: a patch of the sync switch: enabled (sync.enabled) and/or keep_all_evidence (sync.keep_all_evidence), desktop and cli only.",
+      "$comment": "KAI-193/KAI-343: a patch of the sync switch: enabled, keep_all_evidence, and/or auto_update_peers, desktop and cli only.",
       "anyOf": [
         {
           "required": [
@@ -405,6 +412,11 @@
         {
           "required": [
             "keep_all_evidence"
+          ]
+        },
+        {
+          "required": [
+            "auto_update_peers"
           ]
         }
       ]

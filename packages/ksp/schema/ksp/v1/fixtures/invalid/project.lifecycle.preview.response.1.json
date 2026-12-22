@@ -1,0 +1,13 @@
+{
+  "type": "project.lifecycle.preview",
+  "direction": "response",
+  "body": {
+    "project_id": "0193a6f0-7c1e-7d2a-9b3c-4d5e6f7081b1",
+    "name": "Alpha"
+  },
+  "expect": {
+    "code": "E_SCHEMA",
+    "pointer": "/state",
+    "keyword": "required"
+  }
+}
