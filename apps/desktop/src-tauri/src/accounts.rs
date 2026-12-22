@@ -134,9 +134,8 @@ impl Provider {
     }
     pub fn login_args(self) -> &'static str {
         match self {
-            Self::Claude => "auth login",
+            Self::Claude | Self::OpenCode => "auth login",
             Self::Codex | Self::Kimi | Self::Copilot | Self::Antigravity | Self::OpenRouter | Self::Grok | Self::Cursor => "login",
-            Self::OpenCode => "auth login",
             // Gemini CLI 0.73.0 has no login command: its first interactive run asks how to sign in.
             Self::Gemini => "",
             Self::Github => "auth login --hostname github.com --git-protocol https --web",
