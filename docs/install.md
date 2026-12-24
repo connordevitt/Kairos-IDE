@@ -85,6 +85,8 @@ The workbench also runs from source in Tauri's development mode. A contributor h
 
 On Linux, the remote access buttons still open the Tailscale Mac pages, and the window is opaque.
 
+Under Wayland with NVIDIA's driver (for example Hyprland on Omarchy), WebKitGTK's DMABUF renderer stops the app at its first frame with `Error 71 (Protocol error) dispatching to Wayland display`. There, the app sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` for itself before it opens a window. Set the variable yourself to choose otherwise; the app then leaves it as it is.
+
 ### Windows 11 (experimental)
 
 In PowerShell:

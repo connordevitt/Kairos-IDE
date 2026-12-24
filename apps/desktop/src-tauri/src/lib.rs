@@ -292,9 +292,31 @@ fn web_sandbox_off() -> bool {
     false
 }
 
+/// Linux only: under Wayland with NVIDIA's driver, WebKitGTK's DMABUF renderer stops the app at its
+/// first frame ("Error 71 (Protocol error) dispatching to Wayland display"). Turns that renderer off
+/// there, before GTK starts, unless the user set the variable themselves.
+#[cfg(all(desktop, target_os = "linux"))]
+fn avoid_dmabuf_renderer() {
+    const VAR: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
+    let x11 = std::env::var("GDK_BACKEND").is_ok_and(|backend| backend.starts_with("x11"));
+    let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some() && !x11;
+    let nvidia = std::path::Path::new("/proc/driver/nvidia/version").exists();
+    if dmabuf_renderer_off(std::env::var_os(VAR).is_some(), wayland, nvidia) {
+        // SAFETY: the first thing `run` does, on the main thread, before Tauri, GTK or any other thread starts.
+        unsafe { std::env::set_var(VAR, "1") };
+    }
+}
+
+#[cfg(all(desktop, any(target_os = "linux", test)))]
+fn dmabuf_renderer_off(already_set: bool, wayland: bool, nvidia: bool) -> bool {
+    !already_set && wayland && nvidia
+}
+
 #[cfg(desktop)]
 #[expect(clippy::expect_used, reason = "the app cannot start without Tauri; the message goes to the crash report")]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    avoid_dmabuf_renderer();
     let launched = Instant::now();
     let builder = tauri::Builder::default()
         // Registered first, so a second launch exits before it opens anything.
@@ -509,6 +531,14 @@ mod tests {
         const ACL: &str = include_str!(concat!(env!("OUT_DIR"), "/acl-manifests.json"));
         assert!(!CAPABILITIES.contains("deep-link"), "the desktop compiles no mobile capability");
         assert!(!ACL.contains("deep-link"), "the desktop build has no deep-link plugin");
+    }
+
+    #[test]
+    fn dmabuf_renderer_is_off_only_under_wayland_with_nvidia_and_never_over_the_users_choice() {
+        assert!(dmabuf_renderer_off(false, true, true));
+        assert!(!dmabuf_renderer_off(true, true, true), "the user's own setting stands");
+        assert!(!dmabuf_renderer_off(false, false, true), "X11 keeps the renderer");
+        assert!(!dmabuf_renderer_off(false, true, false), "other drivers keep the renderer");
     }
 
     #[test]
