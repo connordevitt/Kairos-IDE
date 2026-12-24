@@ -114,10 +114,10 @@ test("another Mac: a change that fails with a failed reread leaves the page, and
 test("one device's save status never shows on another's page, above all a cluster node's, which sets none", async (t) => {
   const s = await open(t);
   for (const [refusal, status] of [[null, "Saved"], [new Error("no answer"), "Not saved: no answer"]]) {
-    for (const [other, says] of [["node:n1", "n1 has no settings of its own"], ["phone:b", "These are Phone B's own settings"]]) {
+    for (const [other, says] of [["node:n1", "n1 has no settings of its own"], ["phone:b", "Phone B is a mobile companion device"]]) {
       s.refuse.clear();
       await s.pick(TO, "phone:a");
-      await s.says("These are Phone A's own settings");
+      await s.says("Phone A is a mobile companion device");
       if (refusal !== null) s.refuse.set("a", refusal);
       await s.pick(SIZE, s.settings.a["terminal.text_size"] === 15 ? "16" : "15");
       await until(`Phone A's page says ${status}`, () => s.status() === status);

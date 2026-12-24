@@ -10,6 +10,7 @@ import {
   assignLayers, breakCycles, cleanEdges, components, isotonic, layoutTree, restartsFor, topologicalOrder, transitiveReduction, wrapLayers,
 } from "../dist/renderer/taskmap/tree-layout.js";
 import { readFileSync } from "node:fs";
+import { THIS_HOST } from "@kairos/domain/host";
 import {
   boardColumns, boardMove, byKey, deviceColumns, gridGroups, lineage, mapTasks, openPrerequisites, treeGraph, PROCESS_VIEWS, TASK_MAP_VIEWS,
 } from "../dist/renderer/taskmap/model.js";
@@ -256,7 +257,7 @@ test("the device board puts a task under every device its open agents work on", 
     { ...T("K-5", "backlog"), agents: [] },
   ];
   const columns = deviceColumns(tasks, [], "Studio", "", NOW);
-  assert.deepEqual(columns.map((c) => [c.kind, c.title, c.note]), [["this-mac", "Studio", "This Mac"], ["mac", "Mac mini", "Another Mac"], ["node", "build-2", "Cluster node"], ["none", "No agent", "Not on any device"]]);
+  assert.deepEqual(columns.map((c) => [c.kind, c.title, c.note]), [["this-mac", "Studio", `This ${THIS_HOST}`], ["mac", "Mac mini", `Another ${THIS_HOST}`], ["node", "build-2", "Cluster node"], ["none", "No agent", "Not on any device"]]);
   // K-2's finished node agent no longer counts; K-3 has only finished agents, so they still place it.
   assert.deepEqual(placedIn(columns), { Studio: ["K-1", "K-2"], "Mac mini": ["K-4"], "build-2": ["K-1", "K-3"], "No agent": ["K-5"] });
   const node = columns[2];
@@ -273,11 +274,11 @@ test("the device board lists idle devices Kairos can use, says which Mac is offl
     device({ deviceId: "d4", name: "linux-tower", hostId: null }),
   ];
   const tasks = [{ ...T("K-1", "in-progress"), agents: [A("a1", { host: macTag(false) })] }];
-  const columns = deviceColumns(tasks, known, "This Mac", "", NOW);
-  assert.deepEqual(columns.map((c) => [c.title, c.count, c.offline]), [["This Mac", 0, false], ["Mac mini", 1, true], ["Old MacBook", 0, true], ["build-3", 0, false]], "no column for a computer outside the set or a node that cannot launch");
+  const columns = deviceColumns(tasks, known, `This ${THIS_HOST}`, "", NOW);
+  assert.deepEqual(columns.map((c) => [c.title, c.count, c.offline]), [[`This ${THIS_HOST}`, 0, false], ["Mac mini", 1, true], ["Old MacBook", 0, true], ["build-3", 0, false]], "no column for a computer outside the set or a node that cannot launch");
   assert.equal(columns[0].note, "", "an unnamed Mac does not say This Mac twice");
   assert.match(columns[1].note, /^Offline, last seen /, "the peer link outranks Tailscale");
-  const filtered = deviceColumns(tasks, known, "This Mac", "nothing like it", NOW);
+  const filtered = deviceColumns(tasks, known, `This ${THIS_HOST}`, "nothing like it", NOW);
   assert.deepEqual(filtered.map((c) => c.count), [0, 0, 0, 0]);
 });
 
@@ -329,7 +330,7 @@ test("the unified Process page renders all six tabs (Tree, Board, Grid, Schedule
   assert.doesNotMatch(tree, /class="tm-node |tm-orient/);
   const devices = render("devices");
   assert.match(devices, /Tasks by device/);
-  assert.deepEqual([...devices.matchAll(/class="tm-column-title" title="([^"]+)"/g)].map((m) => m[1]), ["This Mac", "No agent"]);
+  assert.deepEqual([...devices.matchAll(/class="tm-column-title" title="([^"]+)"/g)].map((m) => m[1]), [`This ${THIS_HOST}`, "No agent"]);
   assert.match(devices, /K-2/);
   const labels = { tree: "Tree", board: "Board", grid: "Grid", schedule: "Schedule", devices: "Devices", devplan: "Dev plan" };
   assert.deepEqual(

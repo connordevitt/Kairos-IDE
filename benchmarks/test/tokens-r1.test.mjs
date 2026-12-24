@@ -145,7 +145,9 @@ test("local-store mode joins launches to transcripts read-only and labels them l
   insert.run("e3", 1, now - 1000, "agent_launch", "run-2", 400); // a resume of the same provider session
   insert.run("e4", 1, now - 900, "agent_launch", "run-3", 80); // no provider session bound
   db.close();
-  const local = await runR1({ repeats: 2, store, transcripts: home, sinceDays: 30 });
+  // The transcript fixtures are dated 2026-11-20: a fixed 30-day window stopped reaching them on 2026-12-20.
+  const sinceDays = Math.ceil((now - Date.parse("2026-11-20T00:00:00Z")) / 86_400_000) + 1;
+  const local = await runR1({ repeats: 2, store, transcripts: home, sinceDays });
   assert.deepEqual(validateResult(local), { valid: true, errors: [] });
   assert.equal(local.labels.source, "local-store");
   assert.equal(local.variance.method, "cv");

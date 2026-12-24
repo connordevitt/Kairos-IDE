@@ -7,10 +7,11 @@ import { COPILOT_INSTRUCTIONS_FILE, COPILOT_QCHAT_TOOL_RULES, copilotStructuredP
 
 const byId = (id) => BUILT_IN_PROMPTS.find((p) => p.id === id);
 
-test("all 22 requested categories and six Kairos additions have readable build-owned documents", () => {
+test("all 22 requested categories and ten Kairos additions have readable build-owned documents", () => {
   const ids = ["queue-agent", "task-placement", "data-extraction", "development-steward", "contract-generator",
     "document-editor", "document-reader", "document-fork", "push-review", "daily-classification", "daily-analysis",
-    "claude-editor", "kimi-profiles", "copilot-instructions", "gemini-instructions", "antigravity-instructions", "canvas-feedback", "concept-generator", "research-generator",
+    "claude-editor", "kimi-profiles", "copilot-instructions", "gemini-instructions", "antigravity-instructions",
+    "openrouter-instructions", "grok-instructions", "opencode-instructions", "cursor-instructions", "canvas-feedback", "concept-generator", "research-generator",
     "design-generator", "prd-generator", "technical-design-generator", "module-generator", "devplan-generator", "task-cleaner", "live-status", "kairos-launch", "structured-output"];
   assert.deepEqual(BUILT_IN_PROMPTS.map((p) => p.id), ids);
   assert.equal(new Set(BUILT_IN_PROMPTS.map((p) => p.fileName)).size, ids.length);
@@ -26,7 +27,7 @@ test("all 22 requested categories and six Kairos additions have readable build-o
 
 test("missing workflows explain availability without shipping invented instructions", () => {
   const absent = BUILT_IN_PROMPTS.filter((p) => !p.available);
-  assert.equal(absent.length, 8);
+  assert.equal(absent.length, 9);
   for (const prompt of absent) assert.equal(prompt.text, "Kairos does not run a built-in model prompt for this workflow.");
   assert.match(byId("task-placement").delivery, /deterministically/);
   assert.match(byId("concept-generator").delivery, /no concept-generation model call/);

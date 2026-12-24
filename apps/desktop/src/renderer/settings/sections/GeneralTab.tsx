@@ -375,7 +375,7 @@ export function GeneralTab(props: { ctx: SettingsContext }) {
     return (
       <>
         <RestartCard ctx={ctx} />
-      <BackupCard ctx={ctx} />
+        <BackupCard ctx={ctx} />
         <IdleAgentsCard ctx={ctx} />
         {/* Absent from a Kairos older than KAI-178, which would refuse the change. */}
         {ctx.settings !== null && "sessions.max_agents" in ctx.settings ? <MaxAgentsSetting ctx={ctx} slots={null} /> : null}

@@ -16,7 +16,7 @@ import { HandlerRegistry } from "../dist/ksp/handlers.js";
 import { registerIdentity, storageIdentitySource } from "../dist/ksp/identity.js";
 import { registerSetup, storageSetupSource } from "../dist/ksp/setup.js";
 import { LAUNCH_HANDLER_MODULE } from "../dist/launch/runtime.js";
-import { openIdentityStore, seed, toRunning, trigger } from "./identity-helpers.mjs";
+import { MACHINE, openIdentityStore, seed, toRunning, trigger } from "./identity-helpers.mjs";
 
 const human = { role: "desktop", readonly: false, binding: null };
 const registry = ksp.kspRegistry();
@@ -48,6 +48,17 @@ const agentEvents = async (store, agentId) =>
   (await store.all("SELECT payload_json FROM events WHERE type = 'agent.updated' AND aggregate_id = ? ORDER BY seq", agentId)).map((e) => JSON.parse(e.payload_json));
 const row = async (store, agentId) => (await store.all("SELECT resolution, resolved_at, revision FROM agents WHERE id = ?", agentId))[0];
 
+// The pre-0019 schema has no repositories.origin_url (0024), which project.add_repository now writes,
+// so the old store gets its repository row by hand.
+async function seedBefore0024(store) {
+  const project = await store.run("project.create", { name: "Project" });
+  const repositoryId = uuidv7();
+  await store.sql("INSERT INTO repositories (id, machine_id, common_dir, primary_path, created_at) VALUES (?, ?, ?, ?, ?)",
+    repositoryId, MACHINE, `/repos/${project.project_id}/.git`, `/repos/${project.project_id}`, Date.now());
+  await store.sql("INSERT INTO project_repositories (project_id, repository_id) VALUES (?, ?)", project.project_id, repositoryId);
+  return { task: await store.run("task.create", { project_id: project.project_id, title: "Task 1" }) };
+}
+
 test("migration 0019 adds open (null) resolution columns to existing agents, refuses other values, and a resolution survives a restart", { timeout: 60_000 }, async (t) => {
   const shipped = readdirSync(DEFAULT_MIGRATIONS_DIR).filter((f) => /^\d{4}-.*\.sql$/.test(f)).sort();
   assert.ok(shipped.includes(MIGRATION), `${MIGRATION} ships in migrations/kairos`);
@@ -55,7 +66,7 @@ test("migration 0019 adds open (null) resolution columns to existing agents, ref
   t.after(() => rmSync(before, { recursive: true, force: true }));
   for (const f of shipped.filter((name) => name < MIGRATION)) copyFileSync(join(DEFAULT_MIGRATIONS_DIR, f), join(before, f));
   const old = await openIdentityStore({ migrationsDir: before, modules: [LAUNCH_HANDLER_MODULE] });
-  const { task } = await seed(old);
+  const { task } = await seedBefore0024(old);
   const { agent_id } = await old.run("session.create", { task_id: task.task_id, agent_id: null, provider: "codex", title: "Old agent" });
   assert.equal((await old.all("SELECT name FROM pragma_table_info('agents') WHERE name IN ('resolution', 'resolved_at')")).length, 0);
   await old.close({ keep: true });

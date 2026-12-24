@@ -224,11 +224,12 @@ test("M4-C12: three unknown fields at random depths in every valid request get t
   const strip = (res) => (res.ok ? { ok: true, body: res.body } : { ok: false, code: res.error.code, details: res.error.details ?? null });
   const subscriptionIds = new Set();
   const comparable = async (type, body) => {
-    const clockField = { "schedule.list": "now", "install.status": "checked_at" }[type];
+    const clockField = { "schedule.list": "now", "install.status": "checked_at", "cleaner.run": "started_at", "launch.devices": "observed_at", "peer.list": "observed_at" }[type];
     if (clockField !== undefined) {
-      // schedule.list stamps kairosd's clock in `now` (KAI-128), and install.status stamps when
-      // it read the install state in `checked_at` (KAI-195); the two calls differ by
-      // milliseconds, so compare the stamp's shape and the rest of the body.
+      // schedule.list stamps kairosd's clock in `now` (KAI-128), install.status stamps when
+      // it read the install state in `checked_at` (KAI-195), and cleaner.run starts a new run
+      // once the last one finished (KAI-295), and launch.devices and peer.list stamp each read in `observed_at`;
+      // the two calls differ by milliseconds, so compare the stamp's shape and the rest of the body.
       const res = strip(await c.request(type, body));
       if (!res.ok) return res;
       const { [clockField]: stamp, ...stable } = res.body;
